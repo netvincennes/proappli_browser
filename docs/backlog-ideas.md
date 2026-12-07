@@ -28,6 +28,13 @@
   - pas de DHT/seed auto par défaut
   - dossier de destination explicite
   - module séparé de l’UI navigateur
+- **Assistant IA local (optionnel, plus tard)** :
+  - LLM local embarqué/branché localement, sans cloud par défaut (zéro télémétrie).
+  - Sélection du modèle selon la machine/RAM : petit modèle type **LFM3 (Liquid AI)** pour PC modestes ; modèle plus puissant si **16 Go RAM+** (ou plus selon perf).
+  - Dossier de **skills** local (format simple, style ProAppli Talk) : outils/actions activables, prompts/consignes par compétence, faciles à auditer.
+  - Intégration navigateur via couche d’abstraction (core “assistant”) pour réutiliser la même logique sur Linux/Windows/Android/macOS plus tard.
+  - Permissions explicites : l’assistant ne lit/agît que sur ce que l’utilisateur autorise (page actuelle, favoris, RSS, fichiers locaux choisis, etc.).
+  - Mode “réseau” désactivé par défaut ; tout traitement local d’abord.
 
 ## Principes
 - Local-first, zéro compte, zéro télémétrie.
