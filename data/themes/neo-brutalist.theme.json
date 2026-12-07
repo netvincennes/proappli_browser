@@ -1,0 +1,21 @@
+{
+  "id": "neo-brutalist",
+  "name": "Neo-Brutalist",
+  "bg": "#FAFAFA",
+  "sidebar": "#FEF9C3",
+  "surface": "#FFFFFF",
+  "surface2": "#FFF7CC",
+  "text": "#000000",
+  "muted": "#333333",
+  "accent": "#FACC15",
+  "accent_text": "#000000",
+  "border": "#000000",
+  "danger": "#D62828",
+  "radius": "2px",
+  "button_radius": "2px",
+  "border_width": "2px",
+  "shadow": "3px 3px 0px #000000",
+  "font_ui": "\"Space Grotesk\",\"Inter\",\"Ubuntu\",\"Noto Sans\",\"DejaVu Sans\",sans-serif",
+  "font_mono": "\"IBM Plex Mono\",\"JetBrains Mono\",\"Fira Code\",\"DejaVu Sans Mono\",monospace",
+  "font_title": "\"Space Grotesk\",\"Inter\",\"Ubuntu\",\"Noto Sans\",\"DejaVu Sans\",sans-serif"
+}

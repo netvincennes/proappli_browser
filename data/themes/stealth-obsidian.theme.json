@@ -1,0 +1,21 @@
+{
+  "id": "stealth-obsidian",
+  "name": "Stealth Obsidian",
+  "bg": "#111317",
+  "sidebar": "#16191F",
+  "surface": "#1D2129",
+  "surface2": "#262B36",
+  "text": "#F3F4F6",
+  "muted": "#A7B0BE",
+  "accent": "#00E5FF",
+  "accent_text": "#06272B",
+  "border": "#2B3340",
+  "danger": "#FF6B81",
+  "radius": "8px",
+  "button_radius": "8px",
+  "border_width": "1px",
+  "shadow": "0 2px 10px rgba(0,0,0,0.35)",
+  "font_ui": "\"Inter\",\"Ubuntu\",\"Noto Sans\",\"DejaVu Sans\",sans-serif",
+  "font_mono": "\"JetBrains Mono\",\"Fira Code\",\"DejaVu Sans Mono\",monospace",
+  "font_title": "\"Inter\",\"Ubuntu\",\"Noto Sans\",\"DejaVu Sans\",sans-serif"
+}

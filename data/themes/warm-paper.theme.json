@@ -1,0 +1,21 @@
+{
+  "id": "warm-paper",
+  "name": "Warm Paper",
+  "bg": "#F7F3EA",
+  "sidebar": "#EFE8D8",
+  "surface": "#FCFBF7",
+  "surface2": "#F5EFE3",
+  "text": "#2B2623",
+  "muted": "#6E665F",
+  "accent": "#C85A32",
+  "accent_text": "#FFF8F4",
+  "border": "#DCD3C0",
+  "danger": "#B24C45",
+  "radius": "6px",
+  "button_radius": "6px",
+  "border_width": "1px",
+  "shadow": "0 1px 3px rgba(43,38,35,0.06)",
+  "font_ui": "\"Inter\",\"Ubuntu\",\"Noto Sans\",\"DejaVu Sans\",sans-serif",
+  "font_mono": "\"Fira Code\",\"JetBrains Mono\",\"DejaVu Sans Mono\",monospace",
+  "font_title": "\"Lora\",\"Georgia\",\"Times New Roman\",serif"
+}

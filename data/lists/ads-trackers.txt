@@ -1,0 +1,26 @@
+# source: builtin:ads-trackers
+# updated: 2026-12-06 23:14:19
+ads-twitter.com
+adservice.google.com
+analytics.twitter.com
+bat.bing.com
+clarity.ms
+connect.facebook.net
+criteo.com
+doubleclick.net
+facebook.net
+google-analytics.com
+googleadservices.com
+googlesyndication.com
+googletagmanager.com
+graph.facebook.com
+hotjar.com
+matomo.cloud
+mixpanel.com
+newrelic.com
+outbrain.com
+quantserve.com
+scorecardresearch.com
+segment.io
+sentry.io
+taboola.com

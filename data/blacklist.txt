@@ -1,0 +1,13 @@
+# Domain blacklist (one domain per line). Subdomains are matched.
+ads.yahoo.com
+adservice.google.com
+connect.facebook.net
+doubleclick.net
+facebook.net
+google-analytics.com
+googleadservices.com
+googlesyndication.com
+googletagmanager.com
+outbrain.com
+scorecardresearch.com
+taboola.com

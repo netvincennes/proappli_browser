@@ -1,0 +1,21 @@
+{
+  "id": "catppuccin-mocha",
+  "name": "Catppuccin Mocha",
+  "bg": "#1E1E2E",
+  "sidebar": "#181825",
+  "surface": "#313244",
+  "surface2": "#45475A",
+  "text": "#CDD6F4",
+  "muted": "#A6ADC8",
+  "accent": "#CBA6F7",
+  "accent_text": "#1E1E2E",
+  "border": "#45475A",
+  "danger": "#F38BA8",
+  "radius": "12px",
+  "button_radius": "12px",
+  "border_width": "1px",
+  "shadow": "0 2px 8px rgba(0,0,0,0.25)",
+  "font_ui": "\"Inter\",\"Ubuntu\",\"Noto Sans\",\"DejaVu Sans\",sans-serif",
+  "font_mono": "\"Fira Code\",\"JetBrains Mono\",\"DejaVu Sans Mono\",monospace",
+  "font_title": "\"Space Grotesk\",\"Inter\",\"Ubuntu\",\"Noto Sans\",\"DejaVu Sans\",sans-serif"
+}
