@@ -4,212 +4,180 @@
 
 Private Browser est un navigateur web orienté vie privée. Le projet vise un cœur applicatif réutilisable et des interfaces natives par plateforme, en s’appuyant sur la webview native du système (pas de fork Chromium embarqué).
 
-Cette version est un **MVP Linux** (prototype fonctionnel de base) destiné à valider l’architecture.
+Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l’architecture locale-first et les briques de confidentialité.
+
+- Projet : **Private Browser** (nom produit) / repo GitHub : `proappli_browser`
+- Auteur / écosystème : David J. CHEMLA (Espace Informatique de Vincennes / proappli.com)
+- Statut : MVP Linux (Python + GTK3 + WebKit2GTK 4.1)
 
 ## 2. Objectifs produit
 
-- **Vie privée par défaut** : pas de télémétrie, pas de collecte distante.
-- **Blocage publicitaire/traceurs** : DNS AdGuard (DoH) + filtrage type adblock (listes noires/blanches).
-- **Contrôle utilisateur** : mode privé, nettoyage simple des données, listes modifiables.
-- **Nostr** : intégration future/préparée via NIP-07 (`window.nostr`).
-- **Portabilité** : logique cœur en Python pur, UI spécifique à chaque OS.
+- **Vie privée par défaut** : pas de télémétrie, pas de compte, pas de collecte distante.
+- **Local-first** : paramètres, favoris, historique, stats, flux RSS, radios et thèmes restent en local.
+- **Blocage publicitaire/traceurs** : listes de domaines (allow/deny) + filtre WebKit (optionnel/avancé).
+- **Contrôle utilisateur** : onglets privés, nettoyage global/par site, niveaux de protection, actions simples.
+- **Portabilité** : logique `core/` réutilisable par contrats (formats JSON/SQLite), UI native par OS.
+- **Extensions futures (optionnelles)** : Nostr, I2P, assistant IA local, partage fichiers (Blossom/torrent).
 
-## 3. Périmètre MVP Linux
+## 3. Périmètre MVP actuel (implémenté)
 
-Inclus :
+### Navigation / UI
 - Fenêtre GTK3 + WebKit2 (WebKitGTK 4.1).
-- Navigation : barre d’adresse/recherche, arrière, avant, rechargement, accueil.
-- Onglets (normaux et privés).
-- Mode privé : contexte WebKit éphémère (pas de persistance cookies/cache côté contexte éphémère).
-- Blocage navigation + sous-requêtes via :
-  - règles de contenu WebKit (`UserContentFilterStore` / `UserContentManager`) ;
-  - contrôle de politique de navigation (`decide-policy`) ;
-  - vérification d’URL par listes noires/blanches.
-- Menu : activation/désactivation adblock, rechargement listes/filtres, nettoyage données, sauvegarde paramètres.
-- Résolveur DoH AdGuard dans le cœur (module réutilisable).
-- Stub NIP-07 injecté dans les pages (`window.nostr`).
+- Barre d’adresse/recherche, arrière/avant/recharger/accueil.
+- Onglets normaux et onglets privés (contexte WebKit éphémère).
+- Menu hiérarchique (Fichier, Édition, Affichage, Historique, Marque-pages, Profils, Outils, Paramètres, Aide).
+- Raccourcis clavier de base (Ctrl+L/T/W/R/D/P, etc.).
+- Impression de page et export PDF (via WebKit print operation).
 
-Non inclus (à faire) :
-- Intégration DNS système/DoH au niveau réseau WebKit (WebKitGTK utilise le résolveur système).
-- Filtrage cosmétique (masquage d’éléments) type EasyList cosmetic rules.
-- Signature Nostr réelle (NIP-07 complet, gestion de clé sécurisée, permissions par site).
-- Gestion fine des permissions site (caméra, micro, notifications).
-- Téléchargements, favoris, historique persistant, gestionnaire de profils avancé.
+### Vie privée / blocage
+- Blocage navigation + sous-requêtes via :
+  - contrôle de politique de navigation (`decide-policy`) ;
+  - règles de contenu WebKit (`UserContentFilterStore` / `UserContentManager`, **option avancée, désactivée par défaut** pour stabilité/perf) ;
+  - vérification URL par listes noires/blanches.
+- Niveau de protection : Standard / Strict / Off.
+- HTTPS-only (forcé en mode Strict).
+- Nettoyage des paramètres de tracking (`utm_*`, `fbclid`, `gclid`, etc.).
+- Nettoyage données global, nettoyage par site, option “effacer à la fermeture”.
+- Pages internes locales `pb://home`, `pb://news`, `pb://music`, `pb://about` (rendu HTML local, pas de dépendance distante).
+
+### Données locales / personnalisation
+- Favoris locaux (JSON), historique local (SQLite), stats domaines bloqués (SQLite).
+- Flux RSS locaux (JSON) + page actualités (rafraîchissement manuel à la demande).
+- Webradios locales (JSON) + page musique.
+- Thèmes visuels : 1 fichier JSON par thème, import/export depuis l’UI.
+- Moteurs de recherche configurables (défaut : ProAppli Search).
+- Redirections optionnelles vers frontends alternatifs (YouTube/Reddit/X/Instagram selon réglages).
+
+### Identités / intégrations (scaffolding)
+- Gestion locale de comptes/identités (Nostr + enregistrement compte I2P local associé).
+- Avatar local déterministe généré sans réseau (styles locaux).
+- Stub NIP-07 injecté (`window.nostr`) : pas de signature réelle.
+- Préparation partage fichiers : upload Blossom (best effort, sans auth Nostr réelle) et partage torrent manuel (pas de client embarqué).
 
 ## 4. Architecture
 
 ```text
 private-browser/
-├── core/                  # Logique réutilisable (Python pur)
-│   ├── config.py          # Modèle de configuration + chargement/sauvegarde JSON
-│   ├── blocker.py         # Normalisation domaines + décisions blocage (allow/block)
-│   ├── adblock.py         # Génération de règles WebKit Content Filter JSON
+├── core/                  # Logique réutilisable (Python, majoritairement sans UI)
+│   ├── adblock.py         # Génération règles WebKit Content Filter JSON
+│   ├── alt_frontends.py   # Redirections vers frontends alternatifs
+│   ├── avatars.py         # Génération avatars SVG locaux (déterministes)
+│   ├── blocker.py         # Normalisation domaines + décision allow/block
+│   ├── blossom.py         # Upload Blossom (MVP best effort)
+│   ├── bookmarks.py       # Favoris JSON
+│   ├── config.py          # Settings + chemins + presets
 │   ├── dns_resolver.py    # Résolveur DoH (RFC8484 JSON API)
-│   └── nostr.py           # Identité Nostr (squelette) + script NIP-07 stub
-├── ui_linux/              # Interface Linux
-│   ├── app.py             # Application GTK3/WebKit2
+│   ├── lists.py           # Listes embarquées/cachées/mises à jour
+│   ├── nostr.py           # Identités Nostr/I2P locales + stub NIP-07
+│   ├── privacy.py         # Nettoyage paramètres tracking URL
+│   ├── radios.py          # Radios/presets JSON
+│   ├── rss.py             # Flux RSS JSON + fetch/parse
+│   ├── storage.py         # SQLite historique/stats (tables _history/_blocked_events)
+│   └── themes.py          # Thèmes JSON (load/import/export) + CSS GTK/pages
+├── ui_linux/              # Interface Linux GTK3/WebKit2
+│   ├── app.py             # Application principale
 │   └── __main__.py        # Point d’entrée module
 ├── data/
-│   ├── blacklist.txt      # Domaines bloqués
-│   └── whitelist.txt      # Domaines autorisés (prioritaires)
-├── profiles/              # Données locales (créé à l’exécution)
+│   ├── blacklist.txt / whitelist.txt
+│   ├── lists/             # Listes seed/caches
+│   └── themes/*.theme.json
+├── docs/                  # Backlog / idées
+├── profiles/              # Données locales (créé à l’exécution, non versionné)
 └── browser_technicaldoc.md
 ```
 
-### 4.1 Principe de séparation
+### 4.1 Principe de séparation (important pour la maintenance)
 
-- `core/` ne dépend pas de GTK/WebKit. Il est destiné à être réutilisé par les futures UI Windows/Android.
-- `ui_linux/` contient uniquement l’intégration plateforme (fenêtre, webview, signaux, menus).
+- `core/` contient la logique métier/données réutilisable.
+- `ui_linux/` contient l’intégration plateforme (GTK/WebKit, dialogues, signaux).
+- Objectif : ajouter les fonctionnalités d’abord dans le **core + contrats de données**, puis brancher l’UI.
+- Portages futurs (Windows/Android/macOS) : UI native par plateforme, core réimplémenté ou partagé selon techno, mais avec **mêmes formats/contrats**.
 
-## 5. Composants
+## 5. Contrats de données (à stabiliser)
 
-### 5.1 `core/config.py`
-
-- `Settings` (dataclass) : paramètres persistants.
-- Valeurs par défaut :
-  - page d’accueil : DuckDuckGo ;
-  - endpoint DoH : AdGuard (`https://dns.adguard-dns.com/dns-query`) ;
-  - blocage DNS/adblock activé.
-- Sauvegarde : `profiles/default/settings.json`.
-
-### 5.2 `core/blocker.py`
-
-Responsabilité : décider si une URL/hôte est autorisé.
-
-- Normalise les entrées (URL, domaine, format ABP simplifié `||domain^`, format hosts).
-- Règle de correspondance : domaine exact ou sous-domaine.
-- Priorité : **whitelist > blacklist**.
-- API principale : `Blocker.check_url(url) -> BlockDecision`.
-
-### 5.3 `core/adblock.py`
-
-Génère des règles JSON compatibles WebKit Content Blockers à partir des listes.
-
-- Règles `ignore-previous-rules` pour la whitelist.
-- Règles `block` pour la blacklist.
-- Les règles sont compilées par `WebKit2.UserContentFilterStore` puis appliquées au `UserContentManager` de chaque onglet.
-
-Limite MVP : règles basées sur domaines (pas de règles cosmétiques, pas de syntaxe ABP complète).
-
-### 5.4 `core/dns_resolver.py`
-
-Résolveur DNS-over-HTTPS minimal (API JSON).
-
-- Requête `A` vers endpoint DoH configurable.
-- Détecte les réponses bloquées typiques (`0.0.0.0` / `::`).
-- Usage prévu : contrôle applicatif, diagnostics, et réutilisation par futures UI.
-
-Limite MVP : non branché dans la pile réseau WebKitGTK.
-
-### 5.5 `core/nostr.py`
-
-Prépare l’intégration Nostr.
-
-- Stockage local d’identité (`profiles/default/nostr.json`).
-- Injection d’un stub `window.nostr` (NIP-07) au démarrage des documents :
-  - `getPublicKey()` lit `window.__pb_nostr_pubkey` (si présent) ;
-  - `signEvent()` est un stub non signé (à remplacer par pont natif).
-
-Sécurité à traiter avant production : stockage de clé chiffré, confirmation utilisateur à la signature, permissions par origine.
-
-### 5.6 `ui_linux/app.py`
-
-Application GTK3/WebKit2.
-
-- `BrowserTab` : encapsule un `WebKit2.WebView`, son `UserContentManager`, les signaux.
-- `PrivateBrowser` : fenêtre principale, notebook d’onglets, barre d’outils, statut, menu.
-- Contexte normal : persistant (`WebKit2.WebContext` + `WebsiteDataManager`).
-- Contexte privé : `WebKit2.WebContext.new_ephemeral()`.
-
-Flux de blocage UI :
-1. `decide-policy` (navigation principale) : bloque avant chargement si domaine blacklisté.
-2. `UserContentFilter` : bloque les sous-requêtes correspondantes (scripts/images/iframes, selon règles).
-3. `resource-load-started` : vérification best-effort pour comptage/diagnostic.
-
-## 6. Données et configuration
-
-### 6.1 Fichiers
-
-- `data/blacklist.txt` : domaines bloqués (1 par ligne, `#` commentaire, format hosts accepté).
-- `data/whitelist.txt` : exceptions.
 - `profiles/default/settings.json` : paramètres utilisateur.
-- `~/.config/private-browser/content-filters/` : cache des filtres compilés WebKit.
+- `profiles/default/bookmarks.json` : favoris.
+- `profiles/default/feeds.json` : flux RSS.
+- `profiles/default/radios.json` : radios.
+- `profiles/default/identities.json` : identités/comptes locaux.
+- `profiles/default/browser.db` : SQLite (`_history`, `_blocked_events`).
+- `data/themes/*.theme.json` + `profiles/default/themes/*.theme.json` : thèmes.
+- `data/lists/` : caches/listes de blocage.
 
-### 6.2 Nettoyage des données
+Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolutions.
 
-Le menu "Clear browsing data" efface (profil normal) :
-- cookies ;
-- cache disque ;
-- local storage ;
-- session storage ;
-- IndexedDB ;
-- offline application cache.
+## 6. Composants (résumé)
 
-Les onglets privés utilisent un contexte éphémère : leurs données ne sont pas persistées par ce contexte.
+- **`core/config.py`** : settings par défaut, presets DNS/recherche, flags de fonctionnalités.
+- **`core/blocker.py`** : normalisation domaine/URL, matching exact/sous-domaine, priorité whitelist.
+- **`core/adblock.py`** : règles WebKit content-filter (domaines) à partir des listes.
+- **`core/lists.py`** : chargement listes locales/embarquées/cachées + mise à jour URL.
+- **`core/privacy.py`** : suppression paramètres de tracking.
+- **`core/storage.py`** : historique/stats SQLite local (tables préfixées `_`).
+- **`core/rss.py` / `core/radios.py`** : données locales + fetch RSS.
+- **`core/themes.py`** : thèmes JSON + génération CSS GTK/page.
+- **`core/nostr.py`** : identités locales (Nostr/I2P placeholder), stub NIP-07.
+- **`core/avatars.py`** : avatars SVG locaux (pas de réseau).
+- **`core/blossom.py`** : upload de fichier (MVP best effort).
+- **`ui_linux/app.py`** : fenêtre, onglets, menus, pages `pb://`, actions utilisateur.
 
-## 7. Vie privée et sécurité
+## 7. Vie privée et sécurité (état réel)
 
-Mesures MVP :
-- Politique cookies : refus des cookies tiers (`NO_THIRD_PARTY`) pour le contexte normal.
-- JavaScript clipboard access désactivé.
-- Lecture média automatique limitée (geste utilisateur requis).
+### Mesures en place
 - Pas de télémétrie applicative.
-- Listes de blocage locales.
+- Données locales par défaut.
+- Mode privé (contexte éphémère WebKit).
+- Nettoyage tracking URL, nettoyage données global/par site.
+- Blocage domaines + allow/deny lists.
 
-Risques/limites connus :
-- Le DNS réel du système peut encore résoudre/observer les domaines (DoH cœur non imposé à WebKitGTK).
-- Le blocage est basé sur domaines, pas sur règles adblock complètes.
-- Le stub Nostr ne signe pas cryptographiquement.
-- Pas de sandbox applicative additionnelle au-delà de WebKitGTK.
+### Limites importantes (à documenter honnêtement)
+- **Pas d’anonymat** (pas un Tor Browser).
+- **DoH cœur ≠ DoH imposé à WebKit** : le test DoH fonctionne côté core, mais WebKit peut continuer à utiliser le DNS système dans ce MVP.
+- **Blocage domaines** : pas de filtrage cosmétique EasyList complet.
+- **Nostr** : stub NIP-07, pas de signature réelle sécurisée.
+- **I2P** : enregistrement local/préparation uniquement, pas d’intégration router/proxy WebKit active.
+- **WebView système** : la sécurité dépend de la version WebKitGTK installée.
 
-## 8. Exécution
+## 8. Exécution (Linux)
 
 ### Dépendances (Linux Mint / Ubuntu)
-
 ```bash
 sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
 ```
 
 ### Lancement
-
 ```bash
 cd /home/moi/private-browser
 python3 -m ui_linux.app
 ```
 
-## 9. Portage prévu
+## 9. Packaging / distribution (état)
 
-### Windows
-- UI/hôte : WebView2 (C#/.NET ou Python mince).
-- Réutilisation : `core/` (blocker, config, DNS DoH, Nostr).
+- Build local validé dans ce projet : paquet Debian (`.deb`) + installeur Windows NSIS expérimental + zip source Windows.
+- Fedora `.rpm` : script/spec à prévoir (pas construit sur cette machine au moment du dernier passage).
+- Les artefacts sont publiés via les dossiers de téléchargement du site proappli.com (déploiement serveur).
+- GitHub code source : `https://github.com/netvincennes/proappli_browser`
 
-### Android
-- UI/hôte : Kotlin + Android WebView.
-- Réutilisation : logique `core/` portée (module Python embarqué) ou réimplémentée avec contrats identiques.
+## 10. Roadmap (résumé)
 
-Contrat à stabiliser :
-- format des listes ;
-- format settings JSON ;
-- API de décision blocage ;
-- interface NIP-07/native bridge.
+### Priorité
+- Robustesse blocage (listes, perf, stats, UX).
+- Accessibilité (clavier, Orca/AT-SPI, focus visible).
+- Stabilisation contrats JSON/SQLite (versions de schéma).
+- Packaging Linux/Windows plus reproductible.
 
-## 10. Fonctionnalités ajoutées après le premier squelette
+### Moyen terme
+- DNS DoH effectif selon plateforme.
+- Isolation par onglet/conteneurs.
+- Export page fichier unique (HTML autonome) + fallback MHTML.
+- Partage fichiers (Blossom auth réelle, torrent manuel intégré proprement).
 
-- Bouton bouclier par site (compteur + actions rapides).
-- Autoriser/bloquer le site courant, gestion listes, nettoyage données par site.
-- Niveau de protection simple : Standard / Strict / Off.
-- HTTPS-only (et forcé en mode Strict).
-- Nettoyage des paramètres de tracking courants dans les URL (`utm_*`, `fbclid`, `gclid`, etc.).
-- Moteur de recherche sélectionnable (DuckDuckGo, Startpage, Brave, Qwant).
-- Mise à jour d’une blocklist en ligne (URL hosts/domaines, cache local).
-- Listes locales intégrées (seed) + cache `data/lists/`.
-- Option “effacer les données à la fermeture”.
-
-## 11. Prochaines étapes recommandées
-
-1. **Blocage plus robuste** : support EasyList complet/cosmétique, mises à jour signées/versionnées, stats par domaine.
-2. **DNS AdGuard effectif** : imposer DoH au niveau réseau (proxy local DoH ou backend spécifique) selon plateforme.
-3. **NIP-07 réel** : génération/import nsec/npub, chiffrement local, signature, demande de permission par site.
-4. **UX sécurité** : indicateur HTTPS/certificat, panneau site plus détaillé, permissions caméra/micro.
-5. **Tests** : tests unitaires `core/`, tests manuels UI, profils de test.
-6. **Packaging** : paquet Debian/AppImage pour Linux.
+### Plus tard (optionnel)
+- **Assistant IA local** (désactivé par défaut, zéro télémétrie, local-first) :
+  - sélection modèle selon RAM/machine (petit modèle type LFM3 ; modèle plus puissant si 16 Go+)
+  - dossier de **skills** local (format simple/auditable, style ProAppli Talk)
+  - permissions explicites (page active, favoris, RSS, fichiers choisis…)
+  - couche d’abstraction “assistant” pour portage Linux/Windows/Android/macOS.
+- NIP-07 réel (signature sécurisée, permissions par site).
+- I2P optionnel (profil/réseau isolé).
+- Portage Android/macOS (Android non prioritaire ; priorité à l’architecture portable).
