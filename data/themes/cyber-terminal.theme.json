@@ -1,0 +1,21 @@
+{
+  "id": "cyber-terminal",
+  "name": "Cyber Terminal",
+  "bg": "#090B09",
+  "sidebar": "#0B100B",
+  "surface": "#0F140F",
+  "surface2": "#121A12",
+  "text": "#D1FAE5",
+  "muted": "#7FB095",
+  "accent": "#00FF66",
+  "accent_text": "#001A0A",
+  "border": "#1F3A1F",
+  "danger": "#FF3366",
+  "radius": "0px",
+  "button_radius": "0px",
+  "border_width": "1px",
+  "shadow": "none",
+  "font_ui": "\"JetBrains Mono\",\"IBM Plex Mono\",\"Fira Code\",\"DejaVu Sans Mono\",monospace",
+  "font_mono": "\"JetBrains Mono\",\"IBM Plex Mono\",\"Fira Code\",\"DejaVu Sans Mono\",monospace",
+  "font_title": "\"JetBrains Mono\",\"IBM Plex Mono\",\"Fira Code\",\"DejaVu Sans Mono\",monospace"
+}

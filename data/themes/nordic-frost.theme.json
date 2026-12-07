@@ -1,0 +1,21 @@
+{
+  "id": "nordic-frost",
+  "name": "Nordic Frost",
+  "bg": "#F5F7FA",
+  "sidebar": "#EDF0F5",
+  "surface": "#FFFFFF",
+  "surface2": "#F3F6FB",
+  "text": "#1E293B",
+  "muted": "#64748B",
+  "accent": "#3B82F6",
+  "accent_text": "#FFFFFF",
+  "border": "#D9E2EF",
+  "danger": "#D9534F",
+  "radius": "12px",
+  "button_radius": "20px",
+  "border_width": "1px",
+  "shadow": "0 2px 8px rgba(0,0,0,0.04)",
+  "font_ui": "\"Plus Jakarta Sans\",\"Inter\",\"Ubuntu\",\"Noto Sans\",\"DejaVu Sans\",sans-serif",
+  "font_mono": "\"Fira Code\",\"JetBrains Mono\",\"DejaVu Sans Mono\",monospace",
+  "font_title": "\"Plus Jakarta Sans\",\"Inter\",\"Ubuntu\",\"Noto Sans\",\"DejaVu Sans\",sans-serif"
+}

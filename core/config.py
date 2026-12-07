@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field, asdict
+from pathlib import Path
+from typing import List
+
+DEFAULT_HOME = "pb://home"
+DEFAULT_ADGUARD_DOH = "https://dns.adguard-dns.com/dns-query"
+DEFAULT_ADGUARD_FAMILY_DOH = "https://family.adguard-dns.com/dns-query"
+DEFAULT_ADGUARD_UNFILTERED_DOH = "https://unfiltered.adguard-dns.com/dns-query"
+
+
+@dataclass
+class Settings:
+    home_url: str = DEFAULT_HOME
+    search_url: str = "https://proappli.com/websearch.php?q={query}&type=web&lang=fr&format=html"
+    search_name: str = "ProAppli Search"
+    doh_endpoint: str = DEFAULT_ADGUARD_DOH
+    dns_blocking_enabled: bool = True
+    adblock_enabled: bool = True
+    content_filters_enabled: bool = False  # advanced WebKit content filters; can be slow on some systems
+    https_only: bool = True
+    private_mode: bool = False
+    restore_session: bool = False
+    protection_level: str = "standard"  # standard|strict|off
+    clean_on_exit: bool = False
+    theme_id: str = "nordic-frost"
+    enabled_blocklists: List[str] = field(default_factory=lambda: ["ads-trackers", "phishing-local"])
+    custom_blocklist_url: str = ""
+    phishing_blocklist_url: str = "https://phishing.army/download/phishing_army_blocklist_extended.txt"
+    # Alternative frontends (privacy redirects)
+    alt_frontends_enabled: bool = False
+    redirect_youtube: bool = True
+    redirect_youtube_music: bool = True
+    redirect_reddit: bool = True
+    redirect_twitter: bool = True
+    redirect_instagram: bool = False
+    alt_youtube_instance: str = "https://piped.video"
+    alt_youtube_music_instance: str = "https://hyperpipe.surge.sh"
+    alt_reddit_instance: str = "https://redlib.catsarch.com"
+    alt_twitter_instance: str = "https://nitter.net"
+    alt_instagram_instance: str = ""
+    # File sharing (local-first, manual)
+    blossom_server_url: str = "https://blossom.primal.net"
+    torrent_client_cmd: str = ""  # optional external client command; empty = manual
+    i2p_enabled: bool = False
+    i2p_proxy_host: str = "127.0.0.1"
+    i2p_proxy_port: int = 4444
+    whitelist: List[str] = field(default_factory=list)
+    blacklist: List[str] = field(default_factory=list)
+    blocked_count: int = 0
+
+    @classmethod
+    def load(cls, path: Path) -> "Settings":
+        if not path.exists():
+            return cls()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return cls()
+        known = {f.name for f in cls.__dataclass_fields__.values()}  # type: ignore[attr-defined]
+        filtered = {k: v for k, v in data.items() if k in known}
+        return cls(**filtered)
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(asdict(self), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def default_config_path(base_dir: Path) -> Path:
+    return base_dir / "profiles" / "default" / "settings.json"
+
+
+def default_data_dir(base_dir: Path) -> Path:
+    return base_dir / "data"
+
+
+def list_cache_dir(base_dir: Path) -> Path:
+    return base_dir / "data" / "lists"
+
+
+SEARCH_ENGINES = {
+    "ProAppli Search": "https://proappli.com/websearch.php?q={query}&type=web&lang=fr&format=html",
+    "DuckDuckGo": "https://duckduckgo.com/?q={query}",
+    "Startpage": "https://www.startpage.com/sp/search?query={query}",
+    "Brave Search": "https://search.brave.com/search?q={query}",
+    "Qwant": "https://www.qwant.com/?q={query}",
+}
+
+
+DNS_PRESETS = {
+    "AdGuard (default)": DEFAULT_ADGUARD_DOH,
+    "AdGuard (family)": DEFAULT_ADGUARD_FAMILY_DOH,
+    "AdGuard (unfiltered)": DEFAULT_ADGUARD_UNFILTERED_DOH,
+    "Custom": "",
+}

@@ -1,0 +1,2 @@
+# Phishing/malware domains (local seed). One domain per line.
+# This is a small local safety net; update with trusted lists.

@@ -1,0 +1,2 @@
+# Domain whitelist (one domain per line). Overrides blacklist.
+netvincennes.fr
