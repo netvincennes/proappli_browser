@@ -14,13 +14,10 @@ import html
 import math
 
 
-AVATAR_STYLES = [
-    "lorelei",      # portrait-like, soft faces
-    "open-peeps",   # simple person silhouette
-    "critters",     # cute creature
-    "jonna",        # playful geometric character
-    "jdenticon",    # geometric identicon
-]
+# Simplification: Open Peeps is the only avatar style exposed in the UI.
+# Other generators remain below only so previously generated files keep working.
+AVATAR_STYLES = ["open-peeps"]
+DEFAULT_AVATAR_STYLE = "open-peeps"
 
 PALETTES = [
     ("#FDE68A", "#1F2937", "#F59E0B", "#FFF7ED"),
@@ -228,8 +225,8 @@ def _jonna(seed: str) -> str:
     return "".join(parts)
 
 
-def render_avatar_svg(seed: str, style: str = "lorelei") -> str:
-    style = (style or "lorelei").lower().strip()
+def render_avatar_svg(seed: str, style: str = DEFAULT_AVATAR_STYLE) -> str:
+    style = (style or DEFAULT_AVATAR_STYLE).lower().strip()
     if style == "jdenticon":
         return _jdenticon(seed)
     if style == "open-peeps":
@@ -241,8 +238,8 @@ def render_avatar_svg(seed: str, style: str = "lorelei") -> str:
     return _lorelei(seed)
 
 
-def generate_avatar(base_dir: Path, account_id: str, seed: str, style: str = "lorelei") -> Path:
-    style = style if style in AVATAR_STYLES else "lorelei"
+def generate_avatar(base_dir: Path, account_id: str, seed: str, style: str = DEFAULT_AVATAR_STYLE) -> Path:
+    style = style if style in AVATAR_STYLES else DEFAULT_AVATAR_STYLE
     svg = render_avatar_svg(seed, style)
     path = avatar_path(base_dir, account_id, style)
     path.write_text(svg, encoding="utf-8")
