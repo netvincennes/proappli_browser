@@ -47,6 +47,8 @@ class Settings:
     i2p_enabled: bool = False
     i2p_proxy_host: str = "127.0.0.1"
     i2p_proxy_port: int = 4444
+    mail_last_account: str = ""  # id of the mail account shown last (client mail local-first)
+    language: str = "auto"  # auto|fr|en (extensible)
     whitelist: List[str] = field(default_factory=list)
     blacklist: List[str] = field(default_factory=list)
     blocked_count: int = 0

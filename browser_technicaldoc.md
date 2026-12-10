@@ -9,11 +9,12 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
 - Projet : **Private Browser** (nom produit) / repo GitHub : `proappli_browser`
 - Auteur / écosystème : David J. CHEMLA (Espace Informatique de Vincennes / proappli.com)
 - Statut : MVP Linux (Python + GTK3 + WebKit2GTK 4.1)
+- Version actuelle du paquet : **0.1.2**
 
 ## 2. Objectifs produit
 
 - **Vie privée par défaut** : pas de télémétrie, pas de compte, pas de collecte distante.
-- **Local-first** : paramètres, favoris, historique, stats, flux RSS, radios et thèmes restent en local.
+- **Local-first** : paramètres, favoris, historique, stats, flux RSS, radios, météo, mail (cache léger) et thèmes restent en local.
 - **Blocage publicitaire/traceurs** : listes de domaines (allow/deny) + filtre WebKit (optionnel/avancé).
 - **Contrôle utilisateur** : onglets privés, nettoyage global/par site, niveaux de protection, actions simples.
 - **Portabilité** : logique `core/` réutilisable par contrats (formats JSON/SQLite), UI native par OS.
@@ -25,9 +26,12 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
 - Fenêtre GTK3 + WebKit2 (WebKitGTK 4.1).
 - Barre d’adresse/recherche, arrière/avant/recharger/accueil.
 - Onglets normaux et onglets privés (contexte WebKit éphémère).
+- Sidebar : mode Onglets ou Favoris (affichage/masquage, ajout/édition/suppression/déplacement/dossier).
 - Menu hiérarchique (Fichier, Édition, Affichage, Historique, Marque-pages, Profils, Outils, Paramètres, Aide).
 - Raccourcis clavier de base (Ctrl+L/T/W/R/D/P, etc.).
 - Impression de page et export PDF (via WebKit print operation).
+- Indicateur de chargement + bouton stop ; fermeture d’onglet stoppe le média WebKit (évite son résiduel).
+- Les liens http/https cliqués depuis une page locale `pb://` s’ouvrent dans un nouvel onglet.
 
 ### Vie privée / blocage
 - Blocage navigation + sous-requêtes via :
@@ -38,15 +42,28 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
 - HTTPS-only (forcé en mode Strict).
 - Nettoyage des paramètres de tracking (`utm_*`, `fbclid`, `gclid`, etc.).
 - Nettoyage données global, nettoyage par site, option “effacer à la fermeture”.
-- Pages internes locales `pb://home`, `pb://news`, `pb://music`, `pb://about` (rendu HTML local, pas de dépendance distante).
+- Pages internes locales `pb://home`, `pb://news`, `pb://weather`, `pb://music`, `pb://play`, `pb://mail`, `pb://about` (rendu HTML local, pas de dépendance distante).
 
 ### Données locales / personnalisation
 - Favoris locaux (JSON), historique local (SQLite), stats domaines bloqués (SQLite).
 - Flux RSS locaux (JSON) + page actualités (rafraîchissement manuel à la demande).
 - Webradios locales (JSON) + page musique.
+- Météo locale (`pb://weather`) : ville choisie manuellement, cache local, appel Open-Meteo uniquement à la demande (pas de géolocalisation auto).
 - Thèmes visuels : 1 fichier JSON par thème, import/export depuis l’UI.
-- Moteurs de recherche configurables (défaut : ProAppli Search).
+- Moteurs de recherche configurables (défaut : ProAppli Search) ; choix persisté.
 - Redirections optionnelles vers frontends alternatifs (YouTube/Reddit/X/Instagram selon réglages).
+- Base i18n FR/EN pour les pages locales (`core/i18n.py`, `settings.language = auto|fr|en`) ; extensible à d’autres langues.
+
+### Pages locales (détails récents)
+- `pb://home` : recherche compacte, choix moteur persistant, favoris compacts avec suppression et favicon.
+- `pb://news` : cache session des articles, rechargement d’un flux en place (pas de saut de scroll), actions par icônes.
+- `pb://play` : mini-jeux locaux + cartes de jeux web (échecs/cartes/bricks, Sudoku, Mario, Turbo Tails, Smash Karts, Flipper, jeu bébé, Scratch, Blockyard, etc.), section quiz Quizo par thème, mots croisés par thème.
+- `pb://mail` : client mail local-first (IMAP/SMTP) **à la demande uniquement** (pas de synchro arrière-plan).
+  - Cache local max 100 messages : métadonnées + aperçu 2 lignes (pas de corps/PJ sur disque).
+  - Corps complet chargé à la demande.
+  - HTML sanitisé ; images distantes bloquées par défaut, chargement explicite par message.
+  - Suppression explicite (IMAP `\Deleted` + `EXPUNGE`) avec confirmation UI.
+  - Dossiers IMAP listés dans la sidebar quand la page mail est active (chargement à la demande).
 
 ### Identités / intégrations (scaffolding)
 - Gestion locale de comptes/identités (Nostr + enregistrement compte I2P local associé).
@@ -67,13 +84,16 @@ private-browser/
 │   ├── bookmarks.py       # Favoris JSON
 │   ├── config.py          # Settings + chemins + presets
 │   ├── dns_resolver.py    # Résolveur DoH (RFC8484 JSON API)
+│   ├── i18n.py            # Traductions FR/EN (pages locales), extensible
 │   ├── lists.py           # Listes embarquées/cachées/mises à jour
+│   ├── mail.py            # Client mail local-first (IMAP/SMTP/cache/sanitisation HTML)
 │   ├── nostr.py           # Identités Nostr/I2P locales + stub NIP-07
 │   ├── privacy.py         # Nettoyage paramètres tracking URL
 │   ├── radios.py          # Radios/presets JSON
 │   ├── rss.py             # Flux RSS JSON + fetch/parse
 │   ├── storage.py         # SQLite historique/stats (tables _history/_blocked_events)
-│   └── themes.py          # Thèmes JSON (load/import/export) + CSS GTK/pages
+│   ├── themes.py          # Thèmes JSON (load/import/export) + CSS GTK/pages
+│   └── weather.py         # Météo Open-Meteo (à la demande) + cache local
 ├── ui_linux/              # Interface Linux GTK3/WebKit2
 │   ├── app.py             # Application principale
 │   └── __main__.py        # Point d’entrée module
@@ -99,8 +119,10 @@ private-browser/
 - `profiles/default/bookmarks.json` : favoris.
 - `profiles/default/feeds.json` : flux RSS.
 - `profiles/default/radios.json` : radios.
+- `profiles/default/weather.json` : préférence ville météo + cache.
 - `profiles/default/identities.json` : identités/comptes locaux.
-- `profiles/default/browser.db` : SQLite (`_history`, `_blocked_events`).
+- `profiles/default/mail.json` / secrets mail locaux (profil utilisateur, permissions restreintes).
+- `profiles/default/browser.db` : SQLite (`_history`, `_blocked_events`, tables mail cache `_mail_*`).
 - `data/themes/*.theme.json` + `profiles/default/themes/*.theme.json` : thèmes.
 - `data/lists/` : caches/listes de blocage.
 
@@ -108,13 +130,16 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 
 ## 6. Composants (résumé)
 
-- **`core/config.py`** : settings par défaut, presets DNS/recherche, flags de fonctionnalités.
+- **`core/config.py`** : settings par défaut, presets DNS/recherche, flags de fonctionnalités, langue.
 - **`core/blocker.py`** : normalisation domaine/URL, matching exact/sous-domaine, priorité whitelist.
 - **`core/adblock.py`** : règles WebKit content-filter (domaines) à partir des listes.
 - **`core/lists.py`** : chargement listes locales/embarquées/cachées + mise à jour URL.
 - **`core/privacy.py`** : suppression paramètres de tracking.
 - **`core/storage.py`** : historique/stats SQLite local (tables préfixées `_`).
-- **`core/rss.py` / `core/radios.py`** : données locales + fetch RSS.
+- **`core/rss.py` / `core/radios.py`** : données locales + fetch RSS/radios.
+- **`core/weather.py`** : géocodage/prévision Open-Meteo à la demande + cache local.
+- **`core/mail.py`** : IMAP/SMTP local-first, cache léger, HTML sanitisé, suppression IMAP.
+- **`core/i18n.py`** : traductions FR/EN des pages locales.
 - **`core/themes.py`** : thèmes JSON + génération CSS GTK/page.
 - **`core/nostr.py`** : identités locales (Nostr/I2P placeholder), stub NIP-07.
 - **`core/avatars.py`** : avatars SVG locaux (pas de réseau).
@@ -129,6 +154,7 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - Mode privé (contexte éphémère WebKit).
 - Nettoyage tracking URL, nettoyage données global/par site.
 - Blocage domaines + allow/deny lists.
+- Mail : connexion explicite uniquement ; cache local limité ; corps/PJ non cachés sur disque ; images distantes mail bloquées par défaut.
 
 ### Limites importantes (à documenter honnêtement)
 - **Pas d’anonymat** (pas un Tor Browser).
@@ -137,6 +163,7 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - **Nostr** : stub NIP-07, pas de signature réelle sécurisée.
 - **I2P** : enregistrement local/préparation uniquement, pas d’intégration router/proxy WebKit active.
 - **WebView système** : la sécurité dépend de la version WebKitGTK installée.
+- **Mail** : MVP ; comportement de suppression selon serveur (Gmail peut archiver selon réglage IMAP du compte) ; tests réels fournisseur recommandés.
 
 ## 8. Exécution (Linux)
 
@@ -154,8 +181,9 @@ python3 -m ui_linux.app
 ## 9. Packaging / distribution (état)
 
 - Build local validé dans ce projet : paquet Debian (`.deb`) + installeur Windows NSIS expérimental + zip source Windows.
+- Version buildée : **0.1.2** (artefacts `dist/private-browser_0.1.2_*`).
 - Fedora `.rpm` : script/spec à prévoir (pas construit sur cette machine au moment du dernier passage).
-- Les artefacts sont publiés via les dossiers de téléchargement du site proappli.com (déploiement serveur).
+- Les artefacts sont publiés via les dossiers de téléchargement du site proappli.com (`_resources/download/`).
 - GitHub code source : `https://github.com/netvincennes/proappli_browser`
 
 ## 10. Roadmap (résumé)
@@ -165,12 +193,14 @@ python3 -m ui_linux.app
 - Accessibilité (clavier, Orca/AT-SPI, focus visible).
 - Stabilisation contrats JSON/SQLite (versions de schéma).
 - Packaging Linux/Windows plus reproductible.
+- Mail : tests réels fournisseurs, dossiers IMAP complets, brouillons/PJ (optionnel), diagnostics UX.
 
 ### Moyen terme
 - DNS DoH effectif selon plateforme.
 - Isolation par onglet/conteneurs.
 - Export page fichier unique (HTML autonome) + fallback MHTML.
 - Partage fichiers (Blossom auth réelle, torrent manuel intégré proprement).
+- i18n complète des menus/dialogues GTK (base FR/EN déjà en place).
 
 ### Plus tard (optionnel)
 - **Assistant IA local** (désactivé par défaut, zéro télémétrie, local-first) :
