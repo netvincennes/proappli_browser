@@ -1,0 +1,2013 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Proappli Pingouins — Édition Arcade</title>
+<style>
+  :root {
+    --bg-deep: #091322;
+    --bg-card: #13253e;
+    --ice-border: #8ad6f5;
+    --gold: #ffd54f;
+    --gold-dark: #e69d00;
+    --text-main: #f0f8ff;
+    --text-muted: #9ec5e5;
+    --accent: #38bdf8;
+    --danger: #fb7185;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    background: radial-gradient(circle at top, #183254 0%, var(--bg-deep) 75%);
+    color: var(--text-main);
+    font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 100vh;
+    min-height: 100dvh;
+    height: 100dvh;
+    user-select: none;
+    touch-action: manipulation;
+    overflow: hidden;
+  }
+
+  header {
+    text-align: center;
+    padding: 6px 10px 2px;
+    width: 100%;
+    max-width: 900px;
+    flex-shrink: 0;
+  }
+
+  h1 {
+    margin: 0;
+    background: linear-gradient(180deg, #fff5b8 0%, var(--gold) 55%, var(--gold-dark) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    font-size: clamp(19px, 3.4vh, 30px);
+    font-weight: 900;
+    letter-spacing: 0.5px;
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.5));
+  }
+
+  header p {
+    margin: 2px 0 0;
+    color: var(--text-muted);
+    font-size: clamp(11px, 1.8vh, 13px);
+    font-weight: 500;
+  }
+
+  /* Barre d'informations HUD */
+  #hud {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin: 4px auto;
+    padding: 0 8px;
+    max-width: 900px;
+    flex-shrink: 0;
+  }
+
+  .badge {
+    background: rgba(19, 37, 62, 0.88);
+    border: 1px solid rgba(138, 214, 245, 0.28);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: clamp(11px, 1.8vh, 13px);
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    backdrop-filter: blur(4px);
+  }
+
+  .badge b {
+    color: #fff;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .badge.gold b { color: var(--gold); }
+  .badge.danger b { color: var(--danger); }
+
+  /* Conteneur du jeu adaptatif sans scroll */
+  #gameWrap {
+    position: relative;
+    border-radius: 16px;
+    padding: 4px;
+    background: linear-gradient(145deg, #bae6fd, #38bdf8, #0284c7);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(56, 189, 248, 0.25);
+    flex: 1 1 auto;
+    min-height: 160px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 2px auto;
+    max-width: 96vw;
+  }
+
+  canvas {
+    display: block;
+    background: #a9d8ed;
+    border-radius: 12px;
+    touch-action: none;
+  }
+
+  /* Mode plein écran */
+  :fullscreen body,
+  :-webkit-full-screen body {
+    padding: 4px 0;
+  }
+
+  #gameWrap:fullscreen {
+    width: 100vw;
+    height: 100vh;
+    max-width: 100vw;
+    border-radius: 0;
+    padding: 0;
+    background: #091322;
+  }
+
+  #gameWrap:fullscreen canvas {
+    border-radius: 0;
+  }
+
+  /* Écran superposé (Accueil, Pause, Victoire, Game Over) */
+  #overlay {
+    position: absolute;
+    inset: 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 16px;
+    background: radial-gradient(circle, rgba(9, 22, 42, 0.84) 0%, rgba(5, 13, 26, 0.94) 100%);
+    backdrop-filter: blur(4px);
+    border-radius: 12px;
+    transition: opacity 0.2s ease;
+    z-index: 10;
+  }
+
+  #gameWrap:fullscreen #overlay {
+    inset: 0;
+    border-radius: 0;
+  }
+
+  #overlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  #overlay .emoji-big {
+    font-size: clamp(32px, 6.5vh, 56px);
+    margin-bottom: 6px;
+    animation: floatBounce 2s ease-in-out infinite;
+  }
+
+  #overlay h2 {
+    margin: 0 0 6px;
+    font-size: clamp(18px, 4vh, 30px);
+    color: var(--gold);
+    text-shadow: 0 2px 10px rgba(255, 213, 79, 0.4);
+  }
+
+  #overlay p {
+    margin: 0 0 14px;
+    color: #dbeafe;
+    font-size: clamp(12px, 2.3vh, 16px);
+    line-height: 1.45;
+    max-width: 440px;
+  }
+
+  .btn-primary {
+    background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
+    color: #172033;
+    border: none;
+    border-radius: 12px;
+    padding: 10px 22px;
+    font-size: clamp(13px, 2.2vh, 16px);
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 4px 0 #b45309, 0 8px 18px rgba(0, 0, 0, 0.4);
+    transition: transform 0.1s, box-shadow 0.1s, filter 0.15s;
+  }
+
+  .btn-primary:hover {
+    filter: brightness(1.06);
+  }
+
+  .btn-primary:active {
+    transform: translateY(3px);
+    box-shadow: 0 2px 0 #b45309, 0 4px 10px rgba(0, 0, 0, 0.4);
+  }
+
+  @keyframes floatBounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-6px); }
+  }
+
+  /* Barre d'actions */
+  #actions {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin: 6px 8px 4px;
+    flex-shrink: 0;
+  }
+
+  .btn-action {
+    background: #1e3a5f;
+    color: #e0f2fe;
+    border: 1px solid rgba(138, 214, 245, 0.35);
+    border-radius: 10px;
+    padding: 6px 12px;
+    font-weight: 700;
+    font-size: clamp(11px, 1.8vh, 13px);
+    cursor: pointer;
+    box-shadow: 0 3px 0 #0f213a;
+    transition: transform 0.1s, background 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .btn-action:hover {
+    background: #274b7a;
+  }
+
+  .btn-action:active {
+    transform: translateY(2px);
+    box-shadow: 0 1px 0 #0f213a;
+  }
+
+  .btn-action.active-toggle {
+    background: #0369a1;
+    border-color: #7dd3fc;
+    color: #fff;
+  }
+
+  /* Pad directionnel tactile compact pour éviter le scroll */
+  #controls {
+    display: grid;
+    grid-template-columns: repeat(3, clamp(48px, 11vw, 60px));
+    grid-template-rows: repeat(2, clamp(38px, 5.5vh, 48px));
+    gap: 5px;
+    margin: 4px auto 6px;
+    flex-shrink: 0;
+  }
+
+  #controls button {
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 11px;
+    background: linear-gradient(180deg, #2c4c70 0%, #1c334d 100%);
+    color: #fff;
+    font-size: clamp(16px, 2.6vh, 20px);
+    font-weight: bold;
+    box-shadow: 0 3px 0 #0e1c2e, 0 4px 10px rgba(0, 0, 0, 0.35);
+    touch-action: none;
+    cursor: pointer;
+  }
+
+  #controls button:active {
+    background: #38bdf8;
+    color: #091322;
+    transform: translateY(2px);
+    box-shadow: 0 1px 0 #0e1c2e;
+  }
+
+  #up { grid-column: 2; grid-row: 1; }
+  #left { grid-column: 1; grid-row: 2; }
+  #down { grid-column: 2; grid-row: 2; }
+  #right { grid-column: 3; grid-row: 2; }
+
+  @media (min-width: 760px) {
+    #controls { display: none; }
+  }
+
+  #help {
+    color: var(--text-muted);
+    text-align: center;
+    font-size: clamp(10px, 1.5vh, 12px);
+    padding: 2px 12px 6px;
+    line-height: 1.35;
+    max-width: 760px;
+    flex-shrink: 0;
+  }
+
+  #help strong {
+    color: #e0f2fe;
+  }
+
+  @media (max-height: 540px) {
+    header p, #help { display: none; }
+    #hud { margin: 2px auto; gap: 4px; }
+    .badge { padding: 2px 8px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🐧 Proappli Pingouins</h1>
+  <p>Fais glisser les 3 étoiles d'or pour les aligner ensemble !</p>
+</header>
+
+<div id="hud">
+  <div class="badge gold">⭐ Score : <b id="score">0</b></div>
+  <div class="badge gold">🏆 Record : <b id="highScore">0</b></div>
+  <div class="badge danger">❤️ Vies : <b id="lives">3</b></div>
+  <div class="badge">❄️ Niveau : <b id="level">1</b></div>
+  <div class="badge">👾 Monstres : <b id="monsters">2</b></div>
+</div>
+
+<div id="gameWrap">
+  <canvas id="game" width="650" height="550"></canvas>
+  <div id="overlay">
+    <div class="emoji-big" id="ovEmoji">🐧</div>
+    <h2 id="ovTitle">Proappli Pingouins</h2>
+    <p id="ovText">Pousse les étoiles d'or ou les cubes de glace pour les faire glisser jusqu'à un obstacle. Aligne les 3 étoiles d'or pour gagner !</p>
+    <button class="btn-primary" id="ovBtn">▶ Jouer (Espace / Entrée)</button>
+  </div>
+</div>
+
+<div id="actions">
+  <button class="btn-action active-toggle" id="btnSfx" title="Activer/Couper les bruitages">🔊 Bruitages : ON</button>
+  <button class="btn-action active-toggle" id="btnMusic" title="Activer/Couper la musique">🎵 Musique : ON</button>
+  <button class="btn-action" id="btnFullscreen" title="Mode plein écran (F)">⛶ Plein écran</button>
+  <button class="btn-action" id="btnPause">⏸ Pause</button>
+  <button class="btn-action" id="btnRestart">↻ Recommencer</button>
+</div>
+
+<div id="controls">
+  <button id="up" aria-label="Haut">▲</button>
+  <button id="left" aria-label="Gauche">◀</button>
+  <button id="down" aria-label="Bas">▼</button>
+  <button id="right" aria-label="Droite">▶</button>
+</div>
+
+<div id="help">
+  <strong>Clavier :</strong> Flèches ou ZQSD · <strong>Mobile :</strong> Boutons ou glissement (swipe)<br>
+  Pousse les <strong>étoiles d'or</strong> ou les <strong>cubes de glace</strong> pour les faire <strong>glisser jusqu'à un obstacle</strong> ! Un cube bloqué se brise en 3 coups.
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  // =========================================================================
+  // 1. MOTEUR AUDIO SYNTHÉTISÉ (Web Audio API - 100% autonome)
+  // =========================================================================
+  class ArcadeAudio {
+    constructor() {
+      this.ctx = null;
+      this.sfxEnabled = true;
+      this.musicEnabled = true;
+      this.musicTimer = null;
+      this.stepIndex = 0;
+
+      // Mélodie hivernale entraînante en Do Majeur / La Mineur
+      this.melody = [
+        523.25, 0, 659.25, 783.99, 659.25, 0, 523.25, 392.00,
+        440.00, 0, 523.25, 659.25, 587.33, 0, 493.88, 392.00,
+        523.25, 0, 659.25, 783.99, 880.00, 0, 783.99, 659.25,
+        587.33, 659.25, 587.33, 493.88, 523.25, 0, 0, 0
+      ];
+      this.bass = [
+        130.81, 196.00, 130.81, 196.00, 130.81, 196.00, 130.81, 196.00,
+        110.00, 164.81, 110.00, 164.81, 146.83, 196.00, 146.83, 196.00,
+        130.81, 196.00, 130.81, 196.00, 174.61, 220.00, 174.61, 220.00,
+        196.00, 246.94, 196.00, 146.83, 130.81, 196.00, 130.81, 0
+      ];
+    }
+
+    init() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+        }
+      }
+      if (this.ctx && this.ctx.state === "suspended") {
+        this.ctx.resume();
+      }
+    }
+
+    playTone(freq, type, duration, volume = 0.15, slideTo = null, delay = 0) {
+      if (!this.sfxEnabled || !this.ctx || freq <= 0) return;
+      const t = this.ctx.currentTime + delay;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      if (slideTo) {
+        osc.frequency.exponentialRampToValueAtTime(slideTo, t + duration);
+      }
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(volume, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + duration + 0.02);
+    }
+
+    playNoise(duration, volume = 0.18, filterFreq = 1200) {
+      if (!this.sfxEnabled || !this.ctx) return;
+      const sampleRate = this.ctx.sampleRate;
+      const length = Math.floor(sampleRate * duration);
+      const buffer = this.ctx.createBuffer(1, length, sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (length * 0.35));
+      }
+
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = filterFreq;
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(volume, this.ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      noise.start();
+    }
+
+    sfxPushBlock() {
+      this.playTone(190, "triangle", 0.16, 0.18, 420);
+      this.playNoise(0.14, 0.09, 2400);
+    }
+
+    sfxBlockImpact() {
+      this.playTone(130, "sine", 0.1, 0.2, 55);
+      this.playNoise(0.07, 0.11, 900);
+    }
+
+    sfxCrackIce(stage) {
+      const pitch = 520 + stage * 180;
+      this.playTone(pitch, "sawtooth", 0.08, 0.13, pitch * 0.7);
+      this.playNoise(0.08, 0.16, 2600);
+    }
+
+    sfxBreakIce() {
+      this.playNoise(0.24, 0.26, 3200);
+      this.playTone(880, "triangle", 0.09, 0.15, 440, 0);
+      this.playTone(1174, "sine", 0.11, 0.14, 587, 0.04);
+      this.playTone(1568, "sine", 0.13, 0.12, 784, 0.08);
+    }
+
+    sfxPushStar() {
+      this.playTone(784, "sine", 0.14, 0.16, 1174.66);
+      this.playTone(1046.5, "triangle", 0.16, 0.12, 1567.98, 0.03);
+    }
+
+    sfxSquashEnemy(combo = 1) {
+      const mult = Math.min(combo, 4);
+      this.playTone(260 * mult * 0.7, "square", 0.12, 0.16, 520 * mult * 0.7);
+      this.playTone(523.25 * mult * 0.7, "triangle", 0.18, 0.18, 784 * mult * 0.7, 0.06);
+    }
+
+    sfxLoseLife() {
+      this.playTone(440, "sawtooth", 0.16, 0.18, 370, 0);
+      this.playTone(370, "sawtooth", 0.16, 0.18, 311, 0.14);
+      this.playTone(311, "sawtooth", 0.28, 0.2, 146, 0.28);
+    }
+
+    sfxWinLevel() {
+      const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
+      const times = [0, 0.09, 0.18, 0.27, 0.42, 0.54];
+      notes.forEach((n, idx) => {
+        this.playTone(n, "triangle", 0.22, 0.18, null, times[idx]);
+      });
+    }
+
+    sfxGameOver() {
+      const notes = [392.00, 369.99, 349.23, 329.63, 261.63];
+      notes.forEach((n, idx) => {
+        this.playTone(n, "sawtooth", 0.26, 0.16, n * 0.96, idx * 0.18);
+      });
+    }
+
+    startMusic() {
+      this.stopMusic();
+      if (!this.musicEnabled) return;
+      this.init();
+
+      this.musicTimer = setInterval(() => {
+        if (!this.musicEnabled || !this.ctx || this.ctx.state !== "running") return;
+        const mFreq = this.melody[this.stepIndex % this.melody.length];
+        const bFreq = this.bass[this.stepIndex % this.bass.length];
+
+        if (mFreq > 0) {
+          this.playMusicNote(mFreq, "triangle", 0.17, 0.055);
+        }
+        if (bFreq > 0) {
+          this.playMusicNote(bFreq, "sine", 0.19, 0.065);
+        }
+        this.stepIndex++;
+      }, 210);
+    }
+
+    playMusicNote(freq, type, duration, vol) {
+      if (!this.ctx) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(vol, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + duration + 0.02);
+    }
+
+    stopMusic() {
+      if (this.musicTimer) {
+        clearInterval(this.musicTimer);
+        this.musicTimer = null;
+      }
+    }
+  }
+
+  const sound = new ArcadeAudio();
+
+  // =========================================================================
+  // 2. CONFIGURATION & ÉTAT DU JEU
+  // =========================================================================
+  const gameWrap = document.getElementById("gameWrap");
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const overlay = document.getElementById("overlay");
+  const ovEmoji = document.getElementById("ovEmoji");
+  const ovTitle = document.getElementById("ovTitle");
+  const ovText = document.getElementById("ovText");
+  const ovBtn = document.getElementById("ovBtn");
+
+  const COLS = 13;
+  const ROWS = 11;
+  const TILE = 50;
+  const W = canvas.width;
+  const H = canvas.height;
+  const ASPECT = W / H;
+
+  // Ajuste la taille affichée du plateau pour tenir dans l'écran sans scroll
+  function fitCanvasToViewport() {
+    const isFs = document.fullscreenElement === gameWrap || document.webkitFullscreenElement === gameWrap;
+    let availW, availH;
+
+    if (isFs) {
+      availW = window.innerWidth - 16;
+      availH = window.innerHeight - 16;
+    } else {
+      const rect = gameWrap.getBoundingClientRect();
+      availW = Math.max(220, Math.min(window.innerWidth * 0.96, rect.width || window.innerWidth * 0.96)) - 8;
+      availH = Math.max(140, rect.height || window.innerHeight * 0.65) - 8;
+    }
+
+    let dispW = availW;
+    let dispH = dispW / ASPECT;
+
+    if (dispH > availH) {
+      dispH = availH;
+      dispW = dispH * ASPECT;
+    }
+
+    canvas.style.width = `${Math.floor(dispW)}px`;
+    canvas.style.height = `${Math.floor(dispH)}px`;
+    if (!isFs) {
+      gameWrap.style.width = `${Math.floor(dispW) + 8}px`;
+    } else {
+      gameWrap.style.width = "100vw";
+    }
+  }
+
+  window.addEventListener("resize", fitCanvasToViewport);
+  window.addEventListener("orientationchange", () => setTimeout(fitCanvasToViewport, 80));
+  document.addEventListener("fullscreenchange", () => {
+    updateFullscreenButton();
+    setTimeout(fitCanvasToViewport, 50);
+  });
+  document.addEventListener("webkitfullscreenchange", () => {
+    updateFullscreenButton();
+    setTimeout(fitCanvasToViewport, 50);
+  });
+
+  const MOVE_DURATION = 115;
+  const REPEAT_DELAY = 155;
+  const SLIDE_STEP_DURATION = 46;
+  const RESPAWN_DELAY = 2000;
+  const CRACK_LIMIT = 3;
+
+  const directions = {
+    up: { x: 0, y: -1 },
+    down: { x: 0, y: 1 },
+    left: { x: -1, y: 0 },
+    right: { x: 1, y: 0 }
+  };
+
+  const corners = [
+    { x: 1, y: 1 },
+    { x: COLS - 2, y: 1 },
+    { x: 1, y: ROWS - 2 },
+    { x: COLS - 2, y: ROWS - 2 }
+  ];
+
+  // Valeurs de grille :
+  // 0 = vide, 1 = bloc de glace, 2 = mur fixe, 3 = étoile d'or, 4 = élément en glissade
+  let grid = [];
+  let cracks = [];
+  let activeSlides = [];
+  let player = {};
+  let enemies = [];
+  let particles = [];
+  let floatingTexts = [];
+
+  let score = 0;
+  let highScore = 0;
+  try { highScore = Number(localStorage.getItem("proappli_pingouins_best") || 0) || 0; } catch (e) { highScore = 0; }
+  let lives = 3;
+  let level = 1;
+
+  let running = false;
+  let paused = false;
+  let gameOver = false;
+  let victory = false;
+
+  let lastEnemyMove = 0;
+  let shakeUntil = 0;
+  let shakeIntensity = 0;
+  let heldDirection = null;
+  let heldAt = 0;
+  let nextLevelTimer = null;
+
+  // Flocons décoratifs d'arrière-plan
+  const snowflakes = Array.from({ length: 28 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    r: 1.2 + Math.random() * 2.2,
+    vy: 0.35 + Math.random() * 0.65,
+    vx: (Math.random() - 0.5) * 0.4,
+    alpha: 0.25 + Math.random() * 0.45
+  }));
+
+  // =========================================================================
+  // 3. UTILITAIRES & HUD
+  // =========================================================================
+  function rand(n) {
+    return Math.floor(Math.random() * n);
+  }
+
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = rand(i + 1);
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function inside(x, y) {
+    return x >= 0 && y >= 0 && x < COLS && y < ROWS;
+  }
+
+  function enemyAt(x, y, except = null) {
+    return enemies.find(e => e !== except && e.alive && e.x === x && e.y === y);
+  }
+
+  function emptyCell(x, y) {
+    return (
+      inside(x, y) &&
+      grid[y][x] === 0 &&
+      !(player.x === x && player.y === y) &&
+      !enemyAt(x, y)
+    );
+  }
+
+  function addScore(points, worldX = null, worldY = null, customText = null, color = "#fde047") {
+    score += points;
+    if (score > highScore) {
+      highScore = score;
+      try { localStorage.setItem("proappli_pingouins_best", String(highScore)); } catch (e) {}
+    }
+    if (worldX !== null && worldY !== null) {
+      floatingTexts.push({
+        x: worldX,
+        y: worldY,
+        text: customText || `+${points}`,
+        color,
+        life: 48,
+        maxLife: 48
+      });
+    }
+    updateHUD();
+  }
+
+  function updateHUD() {
+    document.getElementById("score").textContent = score;
+    document.getElementById("highScore").textContent = highScore;
+    document.getElementById("lives").textContent = lives;
+    document.getElementById("level").textContent = level;
+    document.getElementById("monsters").textContent = enemies.filter(e => e.alive).length;
+  }
+
+  function setOverlay(visible, emoji = "🐧", title = "", text = "", btnLabel = "▶ Continuer") {
+    if (!visible) {
+      overlay.classList.add("hidden");
+      return;
+    }
+    ovEmoji.textContent = emoji;
+    ovTitle.textContent = title;
+    ovText.innerHTML = text;
+    ovBtn.textContent = btnLabel;
+    overlay.classList.remove("hidden");
+  }
+
+  function triggerShake(duration = 140, intensity = 5) {
+    shakeUntil = performance.now() + duration;
+    shakeIntensity = intensity;
+  }
+
+  function addParticles(x, y, color, count = 10, burst = true) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = burst ? (1.2 + Math.random() * 3.8) : (0.4 + Math.random() * 1.4);
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - (burst ? 0.8 : 0),
+        size: 2.5 + Math.random() * 3.5,
+        life: 28 + rand(22),
+        maxLife: 50,
+        color
+      });
+    }
+  }
+
+  // =========================================================================
+  // 4. GÉNÉRATION DE NIVEAU & CYCLE DE VIE
+  // =========================================================================
+  function newLevel() {
+    if (nextLevelTimer) {
+      clearTimeout(nextLevelTimer);
+      nextLevelTimer = null;
+    }
+
+    grid = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+    cracks = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+
+    // Bordures et piliers intérieurs fixes
+    for (let x = 0; x < COLS; x++) {
+      grid[0][x] = 2;
+      grid[ROWS - 1][x] = 2;
+    }
+    for (let y = 0; y < ROWS; y++) {
+      grid[y][0] = 2;
+      grid[y][COLS - 1] = 2;
+    }
+    for (let y = 2; y < ROWS - 2; y += 3) {
+      for (let x = 3; x < COLS - 2; x += 4) {
+        grid[y][x] = 2;
+      }
+    }
+
+    const startX = Math.floor(COLS / 2);
+    const startY = Math.floor(ROWS / 2);
+    player = {
+      x: startX,
+      y: startY,
+      dir: "down",
+      fromX: startX,
+      fromY: startY,
+      animUntil: 0,
+      punchUntil: 0,
+      punchDir: { x: 0, y: 0 },
+      invulnUntil: performance.now() + 1400
+    };
+    grid[player.y][player.x] = 0;
+
+    // Cases libres disponibles (en gardant les 4 coins dégagés)
+    const reserved = new Set(corners.map(c => `${c.x},${c.y}`));
+    const available = [];
+    for (let y = 1; y < ROWS - 1; y++) {
+      for (let x = 1; x < COLS - 1; x++) {
+        if (grid[y][x] === 0 && !(x === player.x && y === player.y) && !reserved.has(`${x},${y}`)) {
+          available.push({ x, y });
+        }
+      }
+    }
+    shuffle(available);
+
+    // Placement des 3 étoiles d'or (jamais collées aux bordures)
+    const starCandidates = available.filter(p => p.x >= 2 && p.x <= COLS - 3 && p.y >= 2 && p.y <= ROWS - 3);
+    shuffle(starCandidates);
+    for (let i = 0; i < 3 && starCandidates.length > 0; i++) {
+      const p = starCandidates.pop();
+      grid[p.y][p.x] = 3;
+      const idx = available.findIndex(a => a.x === p.x && a.y === p.y);
+      if (idx !== -1) available.splice(idx, 1);
+    }
+
+    // Placement des blocs de glace (~36% des cases restantes pour laisser de beaux couloirs de glissade)
+    for (const p of available) {
+      if (Math.random() < 0.36) {
+        grid[p.y][p.x] = 1;
+      }
+    }
+
+    // Placement des monstres à bonne distance du pingouin
+    enemies = [];
+    const enemyCount = Math.min(2 + level, 7);
+    const spawnPositions = available.filter(
+      p => grid[p.y][p.x] === 0 && (Math.abs(p.x - player.x) + Math.abs(p.y - player.y) >= 4)
+    );
+    shuffle(spawnPositions);
+
+    for (let i = 0; i < enemyCount && i < spawnPositions.length; i++) {
+      const p = spawnPositions[i];
+      enemies.push({
+        x: p.x,
+        y: p.y,
+        fromX: p.x,
+        fromY: p.y,
+        animUntil: 0,
+        alive: true,
+        respawnAt: 0,
+        spawnCorner: null
+      });
+    }
+
+    activeSlides = [];
+    particles = [];
+    floatingTexts = [];
+    updateHUD();
+  }
+
+  function startGame() {
+    sound.init();
+    if (sound.musicEnabled) sound.startMusic();
+
+    score = 0;
+    lives = 3;
+    level = 1;
+    gameOver = false;
+    victory = false;
+    paused = false;
+    running = true;
+    lastEnemyMove = performance.now();
+
+    newLevel();
+    setOverlay(false);
+  }
+
+  function restartLevel() {
+    sound.init();
+    if (sound.musicEnabled && !sound.musicTimer) sound.startMusic();
+    newLevel();
+    running = true;
+    paused = false;
+    victory = false;
+    lastEnemyMove = performance.now();
+    setOverlay(false);
+  }
+
+  function togglePause() {
+    if (gameOver || victory || (!running && !paused)) return;
+    paused = !paused;
+    if (paused) {
+      running = false;
+      sound.stopMusic();
+      setOverlay(true, "⏸️", "Jeu en pause", "Prends ton souffle sur la banquise !", "▶ Reprendre");
+    } else {
+      running = true;
+      if (sound.musicEnabled) sound.startMusic();
+      setOverlay(false);
+    }
+  }
+
+  function loseLife() {
+    const now = performance.now();
+    if (now < player.invulnUntil) return;
+
+    lives--;
+    sound.sfxLoseLife();
+    triggerShake(260, 8);
+    addParticles(player.x * TILE + 25, player.y * TILE + 25, "#fb7185", 24);
+    updateHUD();
+
+    if (lives <= 0) {
+      gameOver = true;
+      running = false;
+      paused = false;
+      sound.stopMusic();
+      sound.sfxGameOver();
+      setOverlay(
+        true,
+        "💔",
+        "Partie terminée",
+        `Score final : <strong>${score} pts</strong> · Record : <strong>${highScore} pts</strong>`,
+        "↻ Rejouer"
+      );
+    } else {
+      const cx = Math.floor(COLS / 2);
+      const cy = Math.floor(ROWS / 2);
+      if (grid[cy][cx] === 1) {
+        grid[cy][cx] = 0;
+        cracks[cy][cx] = 0;
+      }
+      player.x = cx;
+      player.y = cy;
+      player.fromX = cx;
+      player.fromY = cy;
+      player.invulnUntil = now + 2200;
+      addParticles(cx * TILE + 25, cy * TILE + 25, "#ffffff", 18);
+    }
+  }
+
+  // =========================================================================
+  // 5. PHYSIQUE DES BLOCS & ÉTOILES (Glissade continue jusqu'à un obstacle)
+  // =========================================================================
+  function breakIce(x, y) {
+    grid[y][x] = 0;
+    cracks[y][x] = 0;
+    sound.sfxBreakIce();
+    triggerShake(110, 3.5);
+    addParticles(x * TILE + 25, y * TILE + 25, "#bae6fd", 22, true);
+    addScore(25, x * TILE + 25, y * TILE + 20, "+25", "#7dd3fc");
+  }
+
+  // Démarre la glissade continue d'un cube de glace (1) ou d'une étoile d'or (3)
+  function startSlide(startX, startY, dir, itemType) {
+    const nextX = startX + dir.x;
+    const nextY = startY + dir.y;
+    const crackVal = itemType === 1 ? (cracks[startY][startX] || 0) : 0;
+
+    grid[startY][startX] = 0;
+    if (itemType === 1) cracks[startY][startX] = 0;
+    grid[nextY][nextX] = 4; // Réserve la case cible pendant la glissade
+
+    const slide = {
+      itemType, // 1 = cube de glace, 3 = étoile d'or
+      fromX: startX,
+      fromY: startY,
+      toX: nextX,
+      toY: nextY,
+      dx: dir.x,
+      dy: dir.y,
+      crack: crackVal,
+      stepStart: performance.now(),
+      stepDuration: itemType === 3 ? 52 : SLIDE_STEP_DURATION,
+      killsInSlide: 0
+    };
+
+    // Un cube de glace ou une étoile écrase immédiatement un monstre présent sur la première case
+    checkSlideSquash(slide, nextX, nextY, performance.now());
+    activeSlides.push(slide);
+  }
+
+  function checkSlideSquash(slide, cellX, cellY, now) {
+    const victim = enemyAt(cellX, cellY);
+    if (victim) {
+      slide.killsInSlide++;
+      victim.alive = false;
+      victim.respawnAt = now + RESPAWN_DELAY;
+      victim.spawnCorner = null;
+
+      const mult = Math.pow(2, slide.killsInSlide - 1);
+      const pts = 100 * mult;
+      const label = mult > 1 ? `+${pts} (x${mult}!)` : `+${pts}`;
+
+      sound.sfxSquashEnemy(slide.killsInSlide);
+      triggerShake(160, 6);
+      addParticles(cellX * TILE + 25, cellY * TILE + 25, "#fb7185", 22);
+      addScore(pts, cellX * TILE + 25, cellY * TILE + 15, label, "#fda4af");
+      updateHUD();
+    }
+  }
+
+  // Met à jour la physique de tous les cubes et étoiles en glissade continue
+  function updateSlides(now) {
+    for (let i = activeSlides.length - 1; i >= 0; i--) {
+      const s = activeSlides[i];
+      const elapsed = now - s.stepStart;
+
+      // Traînée visuelle (givre pour les cubes, étincelles dorées pour les étoiles)
+      if (Math.random() < 0.5) {
+        const t = Math.min(1, elapsed / s.stepDuration);
+        const curX = (s.fromX + (s.toX - s.fromX) * t) * TILE + 25;
+        const curY = (s.fromY + (s.toY - s.fromY) * t) * TILE + 25;
+        const trailColor = s.itemType === 3 ? "#fde047" : "#e0f2fe";
+        addParticles(curX + (Math.random() - 0.5) * 18, curY + (Math.random() - 0.5) * 18, trailColor, 1, false);
+      }
+
+      if (elapsed >= s.stepDuration) {
+        const nextX = s.toX + s.dx;
+        const nextY = s.toY + s.dy;
+
+        // Les cubes de glace et les étoiles traversent et écrasent les monstres sur leur passage
+        const canContinue =
+          inside(nextX, nextY) &&
+          grid[nextY][nextX] === 0 &&
+          !(player.x === nextX && player.y === nextY);
+
+        if (canContinue) {
+          grid[s.toY][s.toX] = 0;
+          s.fromX = s.toX;
+          s.fromY = s.toY;
+          s.toX = nextX;
+          s.toY = nextY;
+          grid[s.toY][s.toX] = 4;
+          s.stepStart = now;
+
+          checkSlideSquash(s, nextX, nextY, now);
+        } else {
+          // Obstacle atteint : arrêt net de l'élément à sa position finale
+          grid[s.toY][s.toX] = s.itemType;
+          if (s.itemType === 1) {
+            cracks[s.toY][s.toX] = s.crack;
+            sound.sfxBlockImpact();
+            addParticles(
+              s.toX * TILE + 25 + s.dx * 16,
+              s.toY * TILE + 25 + s.dy * 16,
+              "#bae6fd",
+              8,
+              false
+            );
+          } else {
+            // Arrêt d'une étoile d'or : tintement cristallin et vérification d'alignement des 3 étoiles !
+            sound.playTone(1046.5, "sine", 0.1, 0.1, 1318.5);
+            addParticles(s.toX * TILE + 25, s.toY * TILE + 25, "#fde047", 10, false);
+          }
+
+          activeSlides.splice(i, 1);
+
+          if (s.itemType === 3) {
+            checkWin();
+          }
+        }
+      }
+    }
+  }
+
+  function movePlayer(dir) {
+    if (!running || paused || gameOver || victory) return;
+    const d = directions[dir];
+    if (!d) return;
+
+    const now = performance.now();
+    player.dir = dir;
+
+    const nx = player.x + d.x;
+    const ny = player.y + d.y;
+    if (!inside(nx, ny)) return;
+
+    // 1. Mur indestructible ou élément actuellement en glissade : impossible de traverser
+    if (grid[ny][nx] === 2 || grid[ny][nx] === 4) {
+      player.punchUntil = now + 110;
+      player.punchDir = d;
+      return;
+    }
+
+    // 2. ÉTOILE D'OR :
+    // - Si la case derrière est libre (ou occupée par un monstre), l'étoile GLISSE jusqu'au prochain obstacle !
+    // - Si plusieurs étoiles sont déjà collées et qu'on les pousse en bloc, la chaîne avance d'une case si le bout est libre.
+    if (grid[ny][nx] === 3) {
+      const bx = nx + d.x;
+      const by = ny + d.y;
+
+      // Cas A : case juste derrière libre (ou avec un monstre à écraser) -> l'étoile glisse jusqu'à l'obstacle
+      if (inside(bx, by) && grid[by][bx] === 0) {
+        startSlide(nx, ny, d, 3);
+
+        player.fromX = player.x;
+        player.fromY = player.y;
+        player.x = nx;
+        player.y = ny;
+        player.animUntil = now + MOVE_DURATION;
+        sound.sfxPushStar();
+        addParticles(nx * TILE + 25, ny * TILE + 25, "#fde047", 8);
+        return;
+      }
+
+      // Cas B : chaîne d'étoiles collées poussée d'une case pour ajuster l'alignement final
+      const chain = [];
+      let cx = nx;
+      let cy = ny;
+      while (inside(cx, cy) && grid[cy][cx] === 3) {
+        chain.push({ x: cx, y: cy });
+        cx += d.x;
+        cy += d.y;
+      }
+
+      if (!inside(cx, cy) || grid[cy][cx] !== 0) {
+        player.punchUntil = now + 120;
+        player.punchDir = d;
+        return;
+      }
+
+      const endVictim = enemyAt(cx, cy);
+      if (endVictim) {
+        endVictim.alive = false;
+        endVictim.respawnAt = now + RESPAWN_DELAY;
+        endVictim.spawnCorner = null;
+        sound.sfxSquashEnemy(1);
+        triggerShake(160, 6);
+        addParticles(cx * TILE + 25, cy * TILE + 25, "#fb7185", 22);
+        addScore(100, cx * TILE + 25, cy * TILE + 15, "+100", "#fda4af");
+        updateHUD();
+      }
+
+      for (let i = chain.length - 1; i >= 0; i--) {
+        const p = chain[i];
+        grid[p.y + d.y][p.x + d.x] = 3;
+        grid[p.y][p.x] = 0;
+        addParticles((p.x + d.x) * TILE + 25, (p.y + d.y) * TILE + 25, "#fde047", 6);
+      }
+
+      player.fromX = player.x;
+      player.fromY = player.y;
+      player.x = nx;
+      player.y = ny;
+      player.animUntil = now + MOVE_DURATION;
+      sound.sfxPushStar();
+      checkWin();
+      return;
+    }
+
+    // 3. BLOC DE GLACE :
+    // - Si la case suivante (bx, by) est libre (0), le cube part en GLISSADE CONTINUE jusqu'à un obstacle !
+    // - Sinon (bloqué par bord, mur, autre cube ou étoile), il ne peut pas bouger -> on le FISSURE (3 coups pour briser).
+    if (grid[ny][nx] === 1) {
+      const bx = nx + d.x;
+      const by = ny + d.y;
+      const canSlide = inside(bx, by) && grid[by][bx] === 0;
+
+      if (canSlide) {
+        startSlide(nx, ny, d, 1);
+
+        player.fromX = player.x;
+        player.fromY = player.y;
+        player.x = nx;
+        player.y = ny;
+        player.animUntil = now + MOVE_DURATION;
+
+        sound.sfxPushBlock();
+        addParticles(nx * TILE + 25, ny * TILE + 25, "#e0f2fe", 7);
+        return;
+      } else {
+        // Cube bloqué : coup de nageoire pour le fissurer puis le briser
+        player.punchUntil = now + 130;
+        player.punchDir = d;
+
+        cracks[ny][nx] = (cracks[ny][nx] || 0) + 1;
+        if (cracks[ny][nx] >= CRACK_LIMIT) {
+          breakIce(nx, ny);
+        } else {
+          sound.sfxCrackIce(cracks[ny][nx]);
+          addParticles(nx * TILE + 25, ny * TILE + 25, "#e0f2fe", 8);
+        }
+        return;
+      }
+    }
+
+    // 4. Collision directe avec un monstre
+    if (enemyAt(nx, ny)) {
+      loseLife();
+      return;
+    }
+
+    // 5. Déplacement libre
+    if (grid[ny][nx] === 0) {
+      player.fromX = player.x;
+      player.fromY = player.y;
+      player.x = nx;
+      player.y = ny;
+      player.animUntil = now + MOVE_DURATION;
+    }
+  }
+
+  function checkWin() {
+    const stars = [];
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        if (grid[y][x] === 3) stars.push({ x, y });
+      }
+    }
+
+    for (const s of stars) {
+      const horiz =
+        stars.some(t => t.x === s.x + 1 && t.y === s.y) &&
+        stars.some(t => t.x === s.x + 2 && t.y === s.y);
+      const vert =
+        stars.some(t => t.x === s.x && t.y === s.y + 1) &&
+        stars.some(t => t.x === s.x && t.y === s.y + 2);
+
+      if (horiz || vert) {
+        winLevel();
+        return;
+      }
+    }
+  }
+
+  function winLevel() {
+    if (victory) return;
+    victory = true;
+    running = false;
+    activeSlides = [];
+
+    const bonus = 500 + level * 100;
+    addScore(bonus, player.x * TILE + 25, player.y * TILE + 15, `+${bonus}`, "#fde047");
+    sound.sfxWinLevel();
+    addParticles(player.x * TILE + 25, player.y * TILE + 25, "#fde047", 55);
+
+    setOverlay(
+      true,
+      "🏆",
+      `Niveau ${level} terminé !`,
+      `Trois étoiles alignées !<br>Bonus de niveau : <strong>+${bonus} points</strong>`,
+      "⏭ Niveau suivant..."
+    );
+
+    nextLevelTimer = setTimeout(() => {
+      if (!victory) return;
+      level++;
+      victory = false;
+      restartLevel();
+    }, 2300);
+  }
+
+  // =========================================================================
+  // 6. INTELLIGENCE ARTIFICIELLE & RÉAPPARITION DES MONSTRES
+  // =========================================================================
+  function checkRespawns(now) {
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e.alive) continue;
+
+      if (!e.respawnAt) {
+        e.respawnAt = now + RESPAWN_DELAY;
+        continue;
+      }
+
+      if (!e.spawnCorner && now >= e.respawnAt - 900) {
+        const choices = shuffle(corners.slice());
+        e.spawnCorner = choices.find(c => emptyCell(c.x, c.y)) || null;
+      }
+
+      if (now < e.respawnAt) continue;
+
+      let place = e.spawnCorner && emptyCell(e.spawnCorner.x, e.spawnCorner.y) ? e.spawnCorner : null;
+      if (!place) {
+        place = shuffle(corners.slice()).find(c => emptyCell(c.x, c.y)) || null;
+      }
+
+      if (place) {
+        enemies[i] = {
+          x: place.x,
+          y: place.y,
+          fromX: place.x,
+          fromY: place.y,
+          animUntil: 0,
+          alive: true,
+          respawnAt: 0,
+          spawnCorner: null
+        };
+        addParticles(place.x * TILE + 25, place.y * TILE + 25, "#fb7185", 14);
+        updateHUD();
+      } else {
+        e.respawnAt = now + 700;
+        e.spawnCorner = null;
+      }
+    }
+  }
+
+  function moveEnemies(now) {
+    const interval = Math.max(380, 860 - level * 42);
+    if (now - lastEnemyMove < interval) return;
+    lastEnemyMove = now;
+
+    for (const e of enemies) {
+      if (!e.alive) continue;
+
+      let opts = Object.keys(directions).map(k => ({ dir: k, ...directions[k] }));
+      opts.sort((a, b) => {
+        const da = Math.abs(e.x + a.x - player.x) + Math.abs(e.y + a.y - player.y);
+        const db = Math.abs(e.x + b.x - player.x) + Math.abs(e.y + b.y - player.y);
+        return da - db;
+      });
+
+      if (Math.random() < 0.28) shuffle(opts);
+
+      for (const d of opts) {
+        const nx = e.x + d.x;
+        const ny = e.y + d.y;
+        if (!inside(nx, ny) || grid[ny][nx] === 2 || grid[ny][nx] === 3 || grid[ny][nx] === 4) continue;
+
+        if (player.x === nx && player.y === ny) {
+          e.fromX = e.x;
+          e.fromY = e.y;
+          e.x = nx;
+          e.y = ny;
+          e.animUntil = now + 150;
+          loseLife();
+          break;
+        }
+
+        if (enemyAt(nx, ny, e)) continue;
+
+        // Interaction monstre -> bloc de glace (glisse jusqu'à l'obstacle si libre, fissure si bloqué)
+        if (grid[ny][nx] === 1) {
+          const bx = nx + d.x;
+          const by = ny + d.y;
+          if (inside(bx, by) && grid[by][bx] === 0 && !(player.x === bx && player.y === by) && !enemyAt(bx, by, e)) {
+            startSlide(nx, ny, d, 1);
+            sound.sfxPushBlock();
+
+            e.fromX = e.x;
+            e.fromY = e.y;
+            e.x = nx;
+            e.y = ny;
+            e.animUntil = now + 160;
+            break;
+          } else {
+            cracks[ny][nx] = (cracks[ny][nx] || 0) + 1;
+            if (cracks[ny][nx] >= CRACK_LIMIT) {
+              breakIce(nx, ny);
+            } else {
+              addParticles(nx * TILE + 25, ny * TILE + 25, "#e0f2fe", 4);
+            }
+            break;
+          }
+        }
+
+        if (grid[ny][nx] === 0) {
+          e.fromX = e.x;
+          e.fromY = e.y;
+          e.x = nx;
+          e.y = ny;
+          e.animUntil = now + 160;
+          break;
+        }
+      }
+    }
+    updateHUD();
+  }
+
+  // =========================================================================
+  // 7. RENDU GRAPHIQUE HAUTE DÉFINITION
+  // =========================================================================
+  function drawBackground(now) {
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+    bgGrad.addColorStop(0, "#bae6fd");
+    bgGrad.addColorStop(1, "#7dd3fc");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        const px = x * TILE;
+        const py = y * TILE;
+        ctx.fillStyle = (x + y) % 2 === 0 ? "rgba(255, 255, 255, 0.34)" : "rgba(224, 242, 254, 0.22)";
+        ctx.fillRect(px, py, TILE, TILE);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
+      }
+    }
+
+    ctx.fillStyle = "#ffffff";
+    for (const s of snowflakes) {
+      s.x += s.vx + Math.sin(now / 1200 + s.y * 0.02) * 0.2;
+      s.y += s.vy;
+      if (s.y > H) { s.y = -4; s.x = Math.random() * W; }
+      if (s.x > W) s.x = 0;
+      if (s.x < 0) s.x = W;
+
+      ctx.globalAlpha = s.alpha;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawSpawnPortals(now) {
+    for (const e of enemies) {
+      if (!e.alive && e.spawnCorner && now >= e.respawnAt - 900) {
+        const cx = e.spawnCorner.x * TILE + 25;
+        const cy = e.spawnCorner.y * TILE + 25;
+        const pulse = (Math.sin(now / 70) + 1) * 0.5;
+        ctx.save();
+        ctx.strokeStyle = `rgba(251, 113, 133, ${0.45 + pulse * 0.5})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 10 + pulse * 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawWall(x, y) {
+    const px = x * TILE;
+    const py = y * TILE;
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
+    ctx.beginPath();
+    ctx.roundRect(px + 3, py + 5, 44, 44, 8);
+    ctx.fill();
+
+    const grad = ctx.createLinearGradient(px, py, px, py + TILE);
+    grad.addColorStop(0, "#648dae");
+    grad.addColorStop(0.5, "#476c8a");
+    grad.addColorStop(1, "#2f4d66");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(px + 2, py + 2, 46, 46, 8);
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(224, 242, 254, 0.55)";
+    ctx.beginPath();
+    ctx.roundRect(px + 5, py + 4, 40, 10, 5);
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(px + 2.5, py + 2.5, 45, 45, 8);
+    ctx.stroke();
+  }
+
+  function drawIceBlockAt(px, py, crackStage) {
+    ctx.fillStyle = "rgba(14, 116, 144, 0.22)";
+    ctx.beginPath();
+    ctx.roundRect(px + 5, py + 7, 40, 40, 9);
+    ctx.fill();
+
+    const grad = ctx.createLinearGradient(px + 4, py + 4, px + 46, py + 46);
+    grad.addColorStop(0, "#e0f7ff");
+    grad.addColorStop(0.45, "#7dd3fc");
+    grad.addColorStop(1, "#0284c7");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(px + 4, py + 4, 42, 42, 9);
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.beginPath();
+    ctx.roundRect(px + 8, py + 7, 34, 11, 5);
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(px + 4.5, py + 4.5, 41, 41, 9);
+    ctx.stroke();
+
+    if (crackStage > 0) {
+      ctx.save();
+      ctx.strokeStyle = "#0c4a6e";
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(px + 24, py + 6);
+      ctx.lineTo(px + 19, py + 18);
+      ctx.lineTo(px + 28, py + 26);
+      if (crackStage >= 2) {
+        ctx.lineTo(px + 15, py + 37);
+        ctx.moveTo(px + 28, py + 26);
+        ctx.lineTo(px + 39, py + 38);
+        ctx.moveTo(px + 19, py + 18);
+        ctx.lineTo(px + 10, py + 22);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawStarAt(px, py, now) {
+    const cx = px + 25;
+    const cy = py + 25 + Math.sin(now / 260 + px * 0.05 + py * 0.05) * 2.2;
+    const pulse = 1 + Math.sin(now / 200 + px * 0.02) * 0.06;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(pulse, pulse);
+
+    const halo = ctx.createRadialGradient(0, 0, 3, 0, 0, 23);
+    halo.addColorStop(0, "rgba(254, 240, 138, 0.85)");
+    halo.addColorStop(1, "rgba(250, 204, 21, 0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, 23, 0, Math.PI * 2);
+    ctx.fill();
+
+    function drawTriangle(rot) {
+      ctx.save();
+      ctx.rotate(rot);
+      ctx.beginPath();
+      ctx.moveTo(0, -18);
+      ctx.lineTo(16, 10);
+      ctx.lineTo(-16, 10);
+      ctx.closePath();
+
+      const g = ctx.createLinearGradient(0, -18, 0, 14);
+      g.addColorStop(0, "#fef9c3");
+      g.addColorStop(0.5, "#facc15");
+      g.addColorStop(1, "#d97706");
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.strokeStyle = "#fef08a";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawTriangle(0);
+    drawTriangle(Math.PI);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawPenguin(now) {
+    if (now < player.invulnUntil && Math.floor(now / 80) % 2 === 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.45;
+    } else {
+      ctx.save();
+    }
+
+    let drawX = player.x * TILE + 25;
+    let drawY = player.y * TILE + 25;
+
+    if (now < player.animUntil) {
+      const progress = 1 - (player.animUntil - now) / MOVE_DURATION;
+      const smooth = progress * progress * (3 - 2 * progress);
+      drawX = (player.fromX + (player.x - player.fromX) * smooth) * TILE + 25;
+      drawY = (player.fromY + (player.y - player.fromY) * smooth) * TILE + 25;
+    }
+
+    if (now < player.punchUntil) {
+      const pProg = Math.sin(((player.punchUntil - now) / 130) * Math.PI);
+      drawX += player.punchDir.x * pProg * 7;
+      drawY += player.punchDir.y * pProg * 7;
+    }
+
+    const moving = now < player.animUntil;
+    const walkPhase = moving ? Math.sin(now / 38) : 0;
+    const bob = moving ? Math.abs(walkPhase) * 2.5 : Math.sin(now / 420) * 1.4;
+
+    ctx.translate(drawX, drawY + bob);
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.25)";
+    ctx.beginPath();
+    ctx.ellipse(0, 19 - bob, 16, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const footSwing = moving ? walkPhase * 5 : 0;
+    ctx.fillStyle = "#f97316";
+    ctx.beginPath();
+    ctx.ellipse(-7 + footSwing, 18, 7, 4, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(7 - footSwing, 18, 7, 4, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#1e293b";
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 17, 21, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.rotate(moving ? walkPhase * 0.28 : 0.05);
+    ctx.fillStyle = "#334155";
+    ctx.beginPath();
+    ctx.ellipse(-16, 2, 5.5, 12, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.rotate(moving ? -walkPhase * 0.28 : -0.05);
+    ctx.fillStyle = "#334155";
+    ctx.beginPath();
+    ctx.ellipse(16, 2, 5.5, 12, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.beginPath();
+    ctx.ellipse(0, 5, 11.5, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath();
+    ctx.roundRect(-12, -5, 24, 5, 2.5);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(5, -3, 5, 10 + Math.sin(now / 180) * 1.5, 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#1e293b";
+    ctx.beginPath();
+    ctx.ellipse(0, -13, 14.5, 13.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const lookX = player.dir === "left" ? -3 : player.dir === "right" ? 3 : 0;
+    const lookY = player.dir === "up" ? -2 : player.dir === "down" ? 1 : 0;
+
+    if (player.dir !== "up") {
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.ellipse(-4.8 + lookX * 0.6, -14 + lookY, 3.8, 4.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(4.8 + lookX * 0.6, -14 + lookY, 3.8, 4.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.arc(-4.2 + lookX, -13.5 + lookY, 1.8, 0, Math.PI * 2);
+      ctx.arc(4.2 + lookX, -13.5 + lookY, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#f59e0b";
+      ctx.beginPath();
+      ctx.moveTo(-5 + lookX, -8 + lookY);
+      ctx.lineTo(5 + lookX, -8 + lookY);
+      ctx.lineTo(lookX * 1.2, -2.5 + lookY);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawMonster(e, now) {
+    let drawX = e.x * TILE + 25;
+    let drawY = e.y * TILE + 25;
+
+    if (now < e.animUntil) {
+      const progress = 1 - (e.animUntil - now) / 160;
+      const smooth = progress * progress * (3 - 2 * progress);
+      drawX = (e.fromX + (e.x - e.fromX) * smooth) * TILE + 25;
+      drawY = (e.fromY + (e.y - e.fromY) * smooth) * TILE + 25;
+    }
+
+    const bob = Math.sin(now / 160 + e.x * 1.3) * 2.2;
+    ctx.save();
+    ctx.translate(drawX, drawY + bob);
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
+    ctx.beginPath();
+    ctx.ellipse(0, 19 - bob, 15, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const grad = ctx.createLinearGradient(0, -18, 0, 18);
+    grad.addColorStop(0, "#fb7185");
+    grad.addColorStop(1, "#e11d48");
+    ctx.fillStyle = grad;
+
+    ctx.beginPath();
+    ctx.arc(0, -1, 17, Math.PI, 0);
+    ctx.lineTo(17, 12);
+    const wave = Math.sin(now / 110) * 1.5;
+    ctx.lineTo(11, 17 + wave);
+    ctx.lineTo(5.5, 12);
+    ctx.lineTo(0, 17 - wave);
+    ctx.lineTo(-5.5, 12);
+    ctx.lineTo(-11, 17 + wave);
+    ctx.lineTo(-17, 12);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#fff1f2";
+    ctx.beginPath();
+    ctx.moveTo(-10, -14);
+    ctx.lineTo(-14, -22);
+    ctx.lineTo(-5, -16);
+    ctx.moveTo(10, -14);
+    ctx.lineTo(14, -22);
+    ctx.lineTo(5, -16);
+    ctx.fill();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(-6, -4, 4.8, 0, Math.PI * 2);
+    ctx.arc(6, -4, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    const dx = Math.sign(player.x - e.x) * 1.4;
+    const dy = Math.sign(player.y - e.y) * 1.4;
+    ctx.fillStyle = "#1e1b4b";
+    ctx.beginPath();
+    ctx.arc(-6 + dx, -4 + dy, 2.1, 0, Math.PI * 2);
+    ctx.arc(6 + dx, -4 + dy, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#881337";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-10, -10);
+    ctx.lineTo(-3, -7);
+    ctx.moveTo(10, -10);
+    ctx.lineTo(3, -7);
+    ctx.stroke();
+
+    ctx.fillStyle = "#881337";
+    ctx.beginPath();
+    ctx.roundRect(-5, 4, 10, 4, 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawEffects() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.08;
+      p.life--;
+
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.roundRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size, 1.5);
+      ctx.fill();
+
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.font = "900 15px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.y -= 0.75;
+      ft.life--;
+      const alpha = Math.min(1, ft.life / 18);
+
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.75)";
+      ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.x, ft.y);
+
+      if (ft.life <= 0) floatingTexts.splice(i, 1);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function draw(now) {
+    ctx.save();
+
+    if (now < shakeUntil) {
+      const mag = shakeIntensity * ((shakeUntil - now) / 200);
+      ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+    }
+
+    drawBackground(now);
+    drawSpawnPortals(now);
+
+    // Dessin de la grille statique
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        const cell = grid[y][x];
+        if (cell === 2) {
+          drawWall(x, y);
+        } else if (cell === 1) {
+          drawIceBlockAt(x * TILE, y * TILE, cracks[y][x] || 0);
+        } else if (cell === 3) {
+          drawStarAt(x * TILE, y * TILE, now);
+        }
+      }
+    }
+
+    // Dessin des cubes de glace et étoiles d'or en glissade continue
+    for (const s of activeSlides) {
+      const t = Math.min(1, (now - s.stepStart) / s.stepDuration);
+      const ix = (s.fromX + (s.toX - s.fromX) * t) * TILE;
+      const iy = (s.fromY + (s.toY - s.fromY) * t) * TILE;
+      if (s.itemType === 3) {
+        drawStarAt(ix, iy, now);
+      } else {
+        drawIceBlockAt(ix, iy, s.crack);
+      }
+    }
+
+    // Entités
+    for (const e of enemies) {
+      if (e.alive) drawMonster(e, now);
+    }
+    drawPenguin(now);
+    drawEffects();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 8. BOUCLE PRINCIPALE & CONTRÔLES (Clavier, Tactile, Boutons)
+  // =========================================================================
+  function loop(now) {
+    if (running && !paused && !gameOver && !victory) {
+      updateSlides(now);
+      if (heldDirection && now - heldAt >= REPEAT_DELAY) {
+        movePlayer(heldDirection);
+        heldAt = now;
+      }
+      moveEnemies(now);
+      checkRespawns(now);
+    }
+    draw(now);
+    requestAnimationFrame(loop);
+  }
+
+  // Clavier
+  window.addEventListener("keydown", e => {
+    const key = e.key.toLowerCase();
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " ", "enter"].includes(key)) {
+      e.preventDefault();
+    }
+
+    if (key === " " || key === "enter") {
+      if (gameOver || (!running && !paused && !victory)) {
+        startGame();
+      } else if (!victory) {
+        togglePause();
+      }
+      return;
+    }
+
+    if (key === "p") {
+      togglePause();
+      return;
+    }
+
+    if (key === "f") {
+      toggleFullscreen();
+      return;
+    }
+
+    const keyMap = {
+      arrowup: "up", z: "up", w: "up",
+      arrowdown: "down", s: "down",
+      arrowleft: "left", q: "left", a: "left",
+      arrowright: "right", d: "right"
+    };
+
+    if (keyMap[key]) {
+      sound.init();
+      const dir = keyMap[key];
+      if (heldDirection !== dir) {
+        heldDirection = dir;
+        heldAt = performance.now();
+        movePlayer(dir);
+      }
+    }
+  });
+
+  window.addEventListener("keyup", e => {
+    const key = e.key.toLowerCase();
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", "z", "q", "s", "d", "w", "a"].includes(key)) {
+      heldDirection = null;
+    }
+  });
+
+  window.addEventListener("blur", () => {
+    heldDirection = null;
+  });
+
+  // Pad tactile
+  function bindPadButton(id, dir) {
+    const btn = document.getElementById(id);
+    btn.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      sound.init();
+      heldDirection = dir;
+      heldAt = performance.now();
+      movePlayer(dir);
+    });
+    for (const ev of ["pointerup", "pointercancel", "pointerleave"]) {
+      btn.addEventListener(ev, e => {
+        e.preventDefault();
+        if (heldDirection === dir) heldDirection = null;
+      });
+    }
+  }
+  bindPadButton("up", "up");
+  bindPadButton("down", "down");
+  bindPadButton("left", "left");
+  bindPadButton("right", "right");
+
+  // Glissement tactile (Swipe) directement sur le canvas
+  let touchStart = null;
+  canvas.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse") return;
+    sound.init();
+    touchStart = { x: e.clientX, y: e.clientY };
+  });
+
+  canvas.addEventListener("pointerup", e => {
+    if (!touchStart) return;
+    const dx = e.clientX - touchStart.x;
+    const dy = e.clientY - touchStart.y;
+    touchStart = null;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      movePlayer(dx > 0 ? "right" : "left");
+    } else {
+      movePlayer(dy > 0 ? "down" : "up");
+    }
+  });
+
+  // Boutons UI
+  ovBtn.addEventListener("click", () => {
+    if (paused) togglePause();
+    else startGame();
+  });
+
+  document.getElementById("btnPause").addEventListener("click", togglePause);
+  document.getElementById("btnRestart").addEventListener("click", startGame);
+
+  const btnFullscreen = document.getElementById("btnFullscreen");
+  function updateFullscreenButton() {
+    const isFs = document.fullscreenElement === gameWrap || document.webkitFullscreenElement === gameWrap;
+    btnFullscreen.textContent = isFs ? "🗗 Quitter plein écran" : "⛶ Plein écran";
+    btnFullscreen.classList.toggle("active-toggle", isFs);
+  }
+
+  function toggleFullscreen() {
+    const isFs = document.fullscreenElement === gameWrap || document.webkitFullscreenElement === gameWrap;
+    if (!isFs) {
+      const req = gameWrap.requestFullscreen || gameWrap.webkitRequestFullscreen;
+      if (req) {
+        req.call(gameWrap).catch(() => {
+          document.body.classList.toggle("pseudo-fullscreen");
+          fitCanvasToViewport();
+        });
+      }
+    } else {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) {
+        exit.call(document).catch(() => {});
+      }
+    }
+  }
+
+  btnFullscreen.addEventListener("click", toggleFullscreen);
+
+  const btnSfx = document.getElementById("btnSfx");
+  btnSfx.addEventListener("click", () => {
+    sound.sfxEnabled = !sound.sfxEnabled;
+    btnSfx.textContent = sound.sfxEnabled ? "🔊 Bruitages : ON" : "🔇 Bruitages : OFF";
+    btnSfx.classList.toggle("active-toggle", sound.sfxEnabled);
+    if (sound.sfxEnabled) sound.sfxPushStar();
+  });
+
+  const btnMusic = document.getElementById("btnMusic");
+  btnMusic.addEventListener("click", () => {
+    sound.musicEnabled = !sound.musicEnabled;
+    btnMusic.textContent = sound.musicEnabled ? "🎵 Musique : ON" : "🎵 Musique : OFF";
+    btnMusic.classList.toggle("active-toggle", sound.musicEnabled);
+    if (sound.musicEnabled) {
+      sound.init();
+      sound.startMusic();
+    } else {
+      sound.stopMusic();
+    }
+  });
+
+  // Démarrage initial en mode aperçu sur la grille
+  newLevel();
+  running = false;
+  updateHUD();
+  fitCanvasToViewport();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
