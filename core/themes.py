@@ -218,6 +218,31 @@ treeview:selected, treeview:selected:focus {{
   background: {theme.accent};
   color: {theme.accent_text};
 }}
+#pb-side-tabs, #pb-side-bookmarks {{
+  border-radius: 10px;
+  padding: 4px 8px;
+}}
+#pb-side-tabs:checked, #pb-side-bookmarks:checked {{
+  color: {theme.accent_text};
+  border-color: {theme.accent};
+}}
+#pb-side-tabs:checked {{
+  background: alpha({theme.accent}, 0.82);
+}}
+#pb-side-bookmarks:checked {{
+  background: alpha({theme.accent}, 0.62);
+}}
+.sidebar-tabs {{
+  background: alpha({theme.accent}, 0.06);
+}}
+.sidebar-bookmarks {{
+  background: alpha({theme.accent}, 0.12);
+}}
+.sidebar-mail {{
+  background: alpha({theme.accent}, 0.18);
+  border-radius: 10px;
+  padding: 4px;
+}}
 label {{
   color: {theme.text};
 }}
@@ -276,8 +301,18 @@ button {{ margin-top: 6px; padding: 10px 14px; border: var(--border-width) solid
 button:hover {{ filter: brightness(1.05); }}
 .empty {{ color: var(--muted); }}
 .links a {{ margin-right: 12px; }}
-.topnav {{ margin: 10px 0 18px 0; }}
-.topnav a {{ display:inline-block; margin: 4px 8px 4px 0; padding: 8px 12px; background: var(--surface2); border: var(--border-width) solid var(--border); border-radius: var(--btn-radius); text-decoration:none; color: var(--accent); font-weight:600; box-shadow: var(--shadow); }}
+.topnav {{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin: 10px 0 18px 0; }}
+.topnav .navicon {{ display:flex; align-items:center; justify-content:center; width:42px; height:42px; margin:0; padding:0; box-sizing:border-box; background: var(--surface2); border: var(--border-width) solid var(--border); border-radius: var(--btn-radius); text-decoration:none; color: var(--text); font-size:13px; font-weight:700; box-shadow: var(--shadow); cursor:pointer; list-style:none; }}
+.topnav .navicon::-webkit-details-marker {{ display:none; }}
+.topnav .navicon:hover, .topnav .navicon:focus-visible {{ border-color: var(--accent); }}
+.topnav .navicon:focus-visible {{ outline:2px solid var(--accent); outline-offset:2px; }}
+.topnav .navicon[aria-current] {{ background: var(--accent); color: var(--accent-text); }}
+.topnav .navicon svg {{ display:block; flex:none; }}
+.topnav .navlang {{ margin-left:auto; }}
+.topnav .navmenu {{ position:relative; }}
+.topnav .navdrop {{ position:absolute; left:0; top:48px; z-index:20; min-width:170px; padding:6px; background: var(--surface2); border: var(--border-width) solid var(--border); border-radius: var(--btn-radius); box-shadow: 0 8px 20px rgba(0,0,0,.18); }}
+.topnav .navdrop a {{ display:block; margin:0; padding:8px 10px; color: var(--text); text-decoration:none; font-weight:600; }}
+.topnav .navdrop a:hover {{ text-decoration:underline; }}
 .lang a,.links a {{ margin-right:12px; }}
 .warn {{ background: var(--surface2); border: var(--border-width) solid var(--accent); }}
 audio {{ width:100%; margin-top:8px; }}

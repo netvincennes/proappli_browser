@@ -67,14 +67,67 @@ def _new_id() -> str:
     return secrets.token_hex(8)
 
 
+def _is_real_nsec(value: str) -> bool:
+    v = (value or "").strip()
+    if not v.lower().startswith('nsec1'):
+        return False
+    try:
+        from core.nostr_nip import privhex_from_nsec
+        privhex_from_nsec(v)
+        return True
+    except Exception:
+        return False
+
+def _is_real_npub(value: str) -> bool:
+    v = (value or "").strip()
+    if not v.lower().startswith('npub1'):
+        return False
+    try:
+        from core.nostr_nip import pubhex_from_npub
+        pubhex_from_npub(v)
+        return True
+    except Exception:
+        return False
+
 def _placeholder_nostr(name: str) -> tuple[str, str]:
-    # Local placeholder only. NOT real secp256k1/nip19.
-    seed = secrets.token_bytes(16)
-    pub = hashlib.sha256(seed + name.encode("utf-8")).hexdigest()
-    sec = hashlib.sha256(seed + b"nsec" + name.encode("utf-8")).hexdigest()
-    npub = "npub_placeholder_" + pub[:32]
-    nsec = "nsec_placeholder_" + sec[:32]
-    return npub, nsec
+    # Real local Nostr keypair (NIP-19 bech32 + secp256k1) for NIP-07 signing.
+    try:
+        from core.nostr_nip import keypair_nip19
+        nsec, npub, _sk, _pk = keypair_nip19()
+        return npub, nsec
+    except Exception:
+        # Fallback: placeholder (cannot sign)
+        seed = secrets.token_bytes(16)
+        pub = hashlib.sha256(seed + name.encode("utf-8")).hexdigest()
+        sec = hashlib.sha256(seed + b"nsec" + name.encode("utf-8")).hexdigest()
+        npub = "npub_placeholder_" + pub[:32]
+        nsec = "nsec_placeholder_" + sec[:32]
+        return npub, nsec
+
+def ensure_real_nostr_keys(ident: Identity) -> bool:
+    """Upgrade placeholder/missing keys to real keys. Returns True if changed."""
+    try:
+        from core.nostr_nip import ensure_nostr_keys
+    except Exception:
+        return False
+    npub = (ident.npub or '').strip()
+    nsec = (ident.nsec or '').strip()
+    # keep existing real keys
+    if _is_real_nsec(nsec) or _is_real_npub(npub):
+        try:
+            npub2, nsec2, _sk, _pk = ensure_nostr_keys(npub, nsec)
+            changed = (npub2 != ident.npub) or (nsec2 != ident.nsec)
+            ident.npub, ident.nsec = npub2, nsec2
+            return changed
+        except Exception:
+            return False
+    # placeholder or empty -> generate real
+    try:
+        npub2, nsec2, _sk, _pk = ensure_nostr_keys('', '')
+        ident.npub, ident.nsec = npub2, nsec2
+        return True
+    except Exception:
+        return False
 
 
 def _placeholder_i2p_destination(name: str) -> str:
@@ -183,7 +236,26 @@ def save_identity_store(base_dir: Path, store: IdentityStore) -> None:
         "active_id": store.active_id,
         "identities": [asdict(i) for i in store.identities],
     }
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # Contains nsec (private key): write with restrictive permissions.
+    import os
+    tmp = path.with_suffix('.json.tmp')
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(str(tmp), str(path))
+        try:
+            os.chmod(str(path), 0o600)
+        except Exception:
+            pass
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except Exception:
+            pass
 
 
 def get_active_identity(store: IdentityStore) -> Optional[Identity]:
@@ -243,23 +315,62 @@ def generate_placeholder_identity() -> Identity:
 
 NIP07_STUB_JS = r"""
 (function() {
-  if (window.nostr) return;
-  const pubkey = window.__pb_nostr_pubkey || null;
+  if (window.nostr && !window.nostr._isPrivateBrowserStub) return;
+  const pubkey = window.__pb_nostr_pubkey_hex || null;
+  const canSign = !!window.__pb_nostr_can_sign;
+  const pending = new Map();
+  window.__pb_nostr_resolve = function(id, payload) {
+    const p = pending.get(id);
+    if (!p) return;
+    pending.delete(id);
+    try { p.resolve(typeof payload === 'string' ? JSON.parse(payload) : payload); }
+    catch(e) { p.resolve(payload); }
+  };
+  window.__pb_nostr_reject = function(id, err) {
+    const p = pending.get(id);
+    if (!p) return;
+    pending.delete(id);
+    p.reject(new Error(String(err || 'Nostr signing failed')));
+  };
+  function callNative(method, params) {
+    return new Promise((resolve, reject) => {
+      try {
+        const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        pending.set(id, {resolve, reject});
+        const msg = JSON.stringify({id, method, params: params || {}});
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pbNostr) {
+          window.webkit.messageHandlers.pbNostr.postMessage(msg);
+        } else {
+          pending.delete(id);
+          reject(new Error('Private Browser Nostr bridge unavailable'));
+        }
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
   window.nostr = {
-    _isPrivateBrowserStub: true,
+    _isPrivateBrowser: true,
     async getPublicKey() {
       if (!pubkey) throw new Error('Nostr key not configured in Private Browser');
       return pubkey;
     },
     async signEvent(event) {
-      // MVP stub: signing bridge not implemented yet.
-      // This preserves API shape for future native integration.
-      throw new Error('NIP-07 signing not implemented yet (Private Browser MVP stub)');
+      if (!pubkey) throw new Error('Nostr key not configured in Private Browser');
+      if (!canSign) throw new Error('Nostr private key not available in Private Browser');
+      const ev = Object.assign({}, event || {});
+      // NIP-07: pubkey is set by the signer
+      ev.pubkey = pubkey;
+      if (!ev.created_at) ev.created_at = Math.floor(Date.now() / 1000);
+      if (!ev.tags) ev.tags = [];
+      if (typeof ev.content !== 'string') ev.content = String(ev.content ?? '');
+      const signed = await callNative('signEvent', {event: ev});
+      return signed;
     },
     async getRelays() { return {}; },
     nip04: {
-      async encrypt() { throw new Error('nip04.encrypt not implemented'); },
-      async decrypt() { throw new Error('nip04.decrypt not implemented'); }
+      async encrypt(pubkey, plaintext) { return await callNative('nip04.encrypt', {pubkey, plaintext}); },
+      async decrypt(pubkey, ciphertext) { return await callNative('nip04.decrypt', {pubkey, ciphertext}); }
     }
   };
 })();

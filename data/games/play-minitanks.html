@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#101820">
+<title>Tank Hero</title>
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+:root{--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+html,body{height:100%}
+body{margin:0;background:#101820;color:#fff;font-family:Arial,sans-serif;overflow:hidden;touch-action:none;overscroll-behavior:none}
+#game{position:fixed;left:0;top:0;display:block;background:#101820}
+#hud{position:absolute;top:calc(8px + var(--st));left:calc(8px + var(--sl));right:calc(8px + var(--sr));display:flex;align-items:center;gap:6px;pointer-events:none;font-weight:bold;text-shadow:1px 2px 3px #000;font-size:15px;z-index:5}
+.stat{background:#101820cc;border:1px solid #ffffff33;border-radius:8px;padding:7px 11px;white-space:nowrap}
+.sp{flex:1}
+.hbtn{pointer-events:auto;background:#101820cc;border:1px solid #ffffff55;color:#fff;border-radius:8px;padding:0;width:40px;height:34px;font-size:16px;line-height:1;cursor:pointer}
+.s{display:none}
+body.compact #hud{font-size:12px;gap:4px}
+body.compact .stat{padding:5px 7px}
+body.compact .l{display:none}
+body.compact .s{display:inline}
+body.compact .hbtn{width:34px;height:28px;font-size:14px}
+#message{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;background:#101820ed;padding:22px;border:2px solid #83d483;border-radius:15px;width:min(90%,440px);max-height:calc(100% - 16px);overflow:auto;z-index:10;display:none}
+#message h1{font-size:34px;margin:0 0 6px;color:#8ee58e}
+#message h2{font-size:18px;margin:0 0 12px;color:#ffd27a;font-weight:normal}
+#message p{line-height:1.5;color:#ddd}
+#message .legend{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;text-align:left;font-size:14px;color:#ccc;margin:10px auto 16px;max-width:320px}
+#message .sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:middle}
+#message .rot{color:#ffd27a;font-size:14px}
+body.compact #message{padding:14px}
+body.compact #message h1{font-size:26px}
+body.compact #message p,body.compact #message .legend{font-size:13px;margin:6px auto}
+#message button{border:0;border-radius:10px;padding:13px 26px;background:#80d878;color:#102010;font-weight:bold;font-size:17px;cursor:pointer}
+#controls{display:none;position:absolute;inset:0;pointer-events:none;z-index:3}
+body.touch #controls{display:block}
+body.touch #help{display:none}
+#stickzone{position:absolute;left:0;top:0;bottom:0;width:55%;pointer-events:auto;touch-action:none}
+#stick{position:absolute;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;background:#ffffff14;border:2px solid #ffffff55;pointer-events:none;transition:opacity .2s}
+#stick.idle{opacity:.45}
+#knob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:#ffffff55;border:2px solid #ffffffaa}
+#fire{position:absolute;right:calc(24px + var(--sr));bottom:calc(24px + var(--sb));width:96px;height:96px;border-radius:50%;background:#c94736;color:#fff;border:3px solid #ffb09f;font-size:18px;font-weight:bold;padding:0;pointer-events:auto;touch-action:none}
+#fire.active{filter:brightness(1.4);transform:scale(.94)}
+#toast{position:absolute;left:50%;top:calc(58px + var(--st));transform:translateX(-50%);background:#101820ee;border:1px solid #ffffff44;border-radius:10px;padding:8px 14px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:8;white-space:nowrap}
+#toast.show{opacity:1}
+#help{position:absolute;bottom:calc(8px + var(--sb));left:50%;transform:translateX(-50%);font-size:12px;color:#aaa;white-space:nowrap;pointer-events:none}
+#safe{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="safe"></div>
+
+<div id="hud">
+ <div class="stat"><span class="l">Niveau </span><span class="s">Niv </span><span id="level">1</span></div>
+ <div class="stat"><span class="l">Score </span><span class="s">★ </span><span id="score">0</span></div>
+ <div class="stat"><span class="l">Vie </span><span class="s">♥ </span><span id="health">100</span>%</div>
+ <div class="stat"><span class="l">Ennemis </span><span class="s">✖ </span><span id="remaining">0</span></div>
+ <div class="sp"></div>
+ <button class="hbtn" id="pausebtn" title="Pause (P)">❚❚</button>
+ <button class="hbtn" id="fsbtn" title="Plein écran">⛶</button>
+</div>
+
+<div id="message"></div>
+<div id="toast"></div>
+
+<div id="controls">
+ <div id="stickzone"><div id="stick" class="idle"><div id="knob"></div></div></div>
+ <button id="fire">TIR</button>
+</div>
+<div id="help">Flèches ou ZQSD : déplacement · Espace : tir · P : pause · manette compatible · la tourelle vise toute seule</div>
+
+<script>
+(()=>{
+"use strict";
+
+/* ================== RÉGLAGES ================== */
+const T=40, COLS=20, ROWS=13, WW=COLS*T, WH=ROWS*T;   // carte fixe 20x13 tuiles
+const BRICK_HP=2;
+const BOUNCES=1;           // nombre de rebonds par obus
+const BOUNCE_ON_BRICK=false; // true : rebondit aussi sur les briques (en les abîmant)
+const PLAYER_SPEED=140;      // vitesse du joueur (avant : 175)
+const HULL_TURN=13;        // vitesse de rotation de la caisse (rad/s)
+const TURRET_TURN=15;      // vitesse de rotation de la tourelle (rad/s) — avant : 3.5
+const AIM_ASSIST=true;     // la tourelle se verrouille sur l'ennemi visible le plus proche dans l'axe
+const ASSIST_CONE=0.5;     // demi-angle du cône de verrouillage en mouvement (rad, ~28°)
+const AUTO_TARGET_IDLE=true; // à l'arrêt, la tourelle vise d'elle-même l'ennemi visible le plus proche
+
+const FLOOR=0,BRICK=1,STEEL=2,WATER=3,BUSH=4;
+const CHARS={".":FLOOR,"#":BRICK,"X":STEEL,"~":WATER,"B":BUSH,"E":FLOOR,"P":FLOOR};
+const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
+
+const THEMES={
+ foret:{bg:"#1b2a1d",floor:"#3e5e35",floor2:"#3a5831",speck:"#4c6e40",brick:"#a85b3b",mortar:"#d1ad86",steel:"#9aa3a8",steelDark:"#596166",water:"#2b6c97",water2:"#5aa0cc",bush:"#2c7a2a",bush2:"#45a03b"},
+ desert:{bg:"#2b2417",floor:"#c9a96e",floor2:"#c3a266",speck:"#b48f55",brick:"#b5643a",mortar:"#e8cfa2",steel:"#a3a39a",steelDark:"#66655d",water:"#2f7f9a",water2:"#6cc0d6",bush:"#6f8a32",bush2:"#93ad45"},
+ ville:{bg:"#16191d",floor:"#5e6369",floor2:"#595e64",speck:"#6b7177",brick:"#9e4b3a",mortar:"#c7b8a8",steel:"#aab3ba",steelDark:"#5a6168",water:"#2c5d86",water2:"#5c8fbd",bush:"#3b6e35",bush2:"#56904a"},
+ banquise:{bg:"#1a2630",floor:"#dbe6ed",floor2:"#d2dee7",speck:"#c3d2dc",brick:"#8a6a5a",mortar:"#efe7df",steel:"#8f9ba5",steelDark:"#56626c",water:"#2a6e9e",water2:"#7fc0e6",bush:"#5f8a6e",bush2:"#86b294"},
+ usine:{bg:"#121318",floor:"#33363f",floor2:"#30333b",speck:"#3c3f49",brick:"#8c4a33",mortar:"#7b7066",steel:"#b0b5bd",steelDark:"#5b6068",water:"#3a5a2a",water2:"#7aa33f",bush:"#3c5a37",bush2:"#557a4c"}
+};
+
+const TYPES={
+ n:{name:"char",      speed:70, hp:1,cd:1.6,bs:260,range:430,keep:150,r:16,pts:100,dmg:10,color:"#b64c3c",barrel:"#e7a08a"},
+ s:{name:"éclaireur", speed:118,hp:1,cd:1.25,bs:270,range:380,keep:0,  r:14,pts:150,dmg:10,color:"#d08a2e",barrel:"#f3cf8f"},
+ h:{name:"lourd",     speed:45, hp:3,cd:2.0,bs:230,range:430,keep:110,r:18,pts:300,dmg:20,color:"#6f4a8c",barrel:"#c9a6e3"},
+ a:{name:"artilleur", speed:55, hp:2,cd:2.4,bs:430,range:700,keep:330,r:16,pts:250,dmg:15,color:"#3c6fb6",barrel:"#a6c6f0"}
+};
+
+/* ================== NIVEAUX ==================
+ Lignes de 9 caractères = moitié gauche, reflétée en miroir (carte symétrique).
+ Lignes de 18 caractères = ligne complète. 11 lignes. Bordure d'acier ajoutée automatiquement.
+ .  sol   # brique (cassable)   X acier   ~ eau (bloque les tanks, pas les obus)
+ B  buisson (cache les tanks)   E apparition ennemie   P joueur
+*/
+/*LEVELS*/
+const LEVELS=[
+{name:"Le lotissement",theme:"foret",enemies:"nn",map:[
+"E........",
+".##..##..",
+".##..##..",
+".........",
+".##..##..",
+".##..##..",
+".........",
+".BB..##..",
+".BB..##..",
+".........",
+"........P"]},
+{name:"Le pont",theme:"foret",enemies:"nsn",map:[
+"E.......E",
+".........",
+".##.BB.##",
+".##.BB.##",
+".........",
+"~~~~..~~~",
+".........",
+".##.BB.XX",
+".##.BB.XX",
+".........",
+"........P"]},
+{name:"La place du village",theme:"ville",enemies:"nsns",map:[
+"E........",
+".###.###.",
+".###.###.",
+".........",
+".##.....X",
+".##..B...",
+".##.....X",
+".........",
+".###.###.",
+".###.###.",
+"........P"]},
+{name:"Fort Sable",theme:"desert",enemies:"nnhs",map:[
+"E.......E",
+".........",
+".X...X...",
+".........",
+".X...X...",
+".........",
+"...~~~~..",
+".........",
+".....####",
+".....#...",
+".....#..P"]},
+{name:"L'oasis",theme:"desert",enemies:"nsnah",map:[
+"E........",
+".........",
+".##......",
+".##.....~",
+"......B~~",
+".XX..B~~~",
+"......B~~",
+".##.....~",
+".##......",
+".........",
+"........P"]},
+{name:"Le quartier",theme:"ville",enemies:"nnshsa",map:[
+"E........",
+".##.XX.#.",
+".##.XX.#.",
+".........",
+".XX.##.#.",
+".XX.##.#.",
+".........",
+".##.##.X.",
+".##.##.X.",
+".........",
+"........P"]},
+{name:"Les croix de glace",theme:"banquise",enemies:"snashn",map:[
+"E........",
+"...~.....",
+"..~~~..X.",
+"...~...X.",
+".......XX",
+".#.......",
+"###...B..",
+".#...BBB.",
+"......B..",
+".........",
+"........P"]},
+{name:"Les anneaux",theme:"usine",enemies:"nhsahn",map:[
+"E........",
+".XXXX.XXX",
+".X.......",
+".X..###.#",
+"....#....",
+"....#..XX",
+"....#....",
+".X..###.#",
+".X.......",
+".XXXX.XXX",
+"........P"]},
+{name:"Le bocage",theme:"foret",enemies:"ssnnhaa",map:[
+"E........",
+".BBB.BBBB",
+".B.....#.",
+".B.##..#.",
+"...##....",
+".BBB.BBB.",
+".........",
+".##.BBB.X",
+".##.B...X",
+".........",
+"........P"]},
+{name:"La citadelle",theme:"usine",enemies:"hhaassnnh",map:[
+"E.......E",
+".........",
+".X.~~~~~.",
+"...X####.",
+"...#.....",
+"...#..XX.",
+"...#.....",
+"...X##.##",
+".........",
+".BB...BB.",
+"........P"]}
+];
+/*END*/
+
+/* ================== OUTILS ================== */
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const $=id=>document.getElementById(id);
+const levelEl=$("level"),scoreEl=$("score"),healthEl=$("health"),remainingEl=$("remaining");
+const message=$("message");
+const TAU=Math.PI*2;
+const rand=(a,b)=>a+Math.random()*(b-a);
+const randi=(a,b)=>Math.floor(rand(a,b+1));
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const angleDiff=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+const rotateToward=(a,b,s)=>a+clamp(angleDiff(a,b),-s,s);
+const idx=(c,r)=>r*COLS+c;
+const inb=(c,r)=>c>=0&&r>=0&&c<COLS&&r<ROWS;
+const hash=(a,b)=>{let h=a*374761393+b*668265263;h=(h^(h>>13))*1274126177;return ((h^(h>>16))>>>0)/4294967295};
+
+let W=0,H=0,dpr=1,view={s:1,ox:0,oy:0};
+let running=false,paused=false,inGame=false,msgAction=null;
+let level=1,score=0,health=100,best=0;
+let player=null,enemies=[],bullets=[],particles=[],tracks=[];
+let grid=new Uint8Array(COLS*ROWS),brickHp=new Uint8Array(COLS*ROWS);
+let field=new Float32Array(COLS*ROWS),fieldDirty=true,fieldTimer=0,fieldTile=-1;
+let spawns=[],queue=[],spawnTimer=0,theme=THEMES.foret,levelDef=null;
+let keys={},lastTime=0,clock=0,shake=0,audio=null,floorCv=null,floorKey="";
+
+try{best=+localStorage.getItem("tankhero.best")||0}catch(e){best=0}
+
+let touchMode=false,controlsReady=false;
+try{touchMode=matchMedia("(pointer:coarse)").matches||(navigator.maxTouchPoints>0&&!matchMedia("(hover:hover)").matches)}catch(e){}
+document.body.classList.toggle("touch",touchMode);
+
+function readSafe(){
+ const cs=getComputedStyle($("safe"));
+ return {t:parseFloat(cs.paddingTop)||0,r:parseFloat(cs.paddingRight)||0,b:parseFloat(cs.paddingBottom)||0,l:parseFloat(cs.paddingLeft)||0};
+}
+function resize(){
+ dpr=Math.min(window.devicePixelRatio||1,2);
+ W=window.innerWidth;H=window.innerHeight;
+ canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
+ canvas.style.width=W+"px";canvas.style.height=H+"px";
+ document.body.classList.toggle("compact",Math.min(W,H)<520||W<640);
+ const sf=readSafe();
+ const hud=$("hud");
+ let top=sf.t+8+(hud?hud.offsetHeight:40)+6,L=sf.l+6,R=sf.r+6,bottom=sf.b+6;
+ if(touchMode){
+  if(W>=H){L=sf.l+clamp(W*.16,100,170);R=sf.r+clamp(W*.15,120,150)}   // paysage : commandes sur les côtés
+  else bottom=sf.b+200;                                                  // portrait : commandes en dessous
+ }else bottom=sf.b+24;
+ const aw=Math.max(50,W-L-R),ah=Math.max(50,H-top-bottom);
+ const s=Math.min(aw/WW,ah/WH);
+ const portrait=touchMode&&H>W;
+ view={s,ox:L+(aw-WW*s)/2,oy:portrait?top+4:top+(ah-WH*s)/2};   // portrait : carte en haut, commandes dessous
+ if(controlsReady)placeStickIdle();
+}
+window.addEventListener("resize",resize);
+window.addEventListener("orientationchange",()=>setTimeout(resize,150));
+resize();
+
+function sound(freq=250,duration=.08,type="square",volume=.04,slide=0){
+ try{
+  if(!audio){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audio=new AC()}
+  if(audio.state==="suspended")audio.resume();
+  const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+  o.type=type;o.frequency.setValueAtTime(freq,t);
+  if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(20,freq*slide),t+duration);
+  g.gain.setValueAtTime(volume,t);g.gain.exponentialRampToValueAtTime(.001,t+duration);
+  o.connect(g);g.connect(audio.destination);o.start();o.stop(t+duration);
+ }catch(e){}
+}
+
+/* ================== CARTE ================== */
+function expandRows(map){return map.map(r=>r.length===9?r+[...r].reverse().join(""):r)}
+const tileAt=(c,r)=>inb(c,r)?grid[idx(c,r)]:STEEL;
+const tankSolid=t=>t===BRICK||t===STEEL||t===WATER;
+const shotSolid=t=>t===BRICK||t===STEEL;
+const tileOfXY=(x,y)=>idx(Math.floor(x/T),Math.floor(y/T));
+const center=i=>({x:(i%COLS+.5)*T,y:(Math.floor(i/COLS)+.5)*T});
+
+// Vérifie qu'une carte est jouable : chaque apparition ennemie peut rejoindre le joueur
+// (en traversant éventuellement des briques, qui se cassent).
+function validRows(rows){
+ if(rows.length!==11||rows.some(r=>r.length!==18))return false;
+ const ok=(c,r)=>c>=0&&r>=0&&c<18&&r<11&&!"X~".includes(rows[r][c]);
+ let start=null;const es=[];
+ rows.forEach((row,r)=>[...row].forEach((ch,c)=>{if(ch==="P"&&!start)start=[c,r];if(ch==="E")es.push(c+","+r)}));
+ if(!start||!es.length)return false;
+ const seen=new Set([start+""]),q=[start];
+ while(q.length){const [c,r]=q.shift();for(const [dc,dr] of DIRS){const k=(c+dc)+","+(r+dr);if(!seen.has(k)&&ok(c+dc,r+dr)){seen.add(k);q.push([c+dc,r+dr])}}}
+ return es.every(e=>seen.has(e));
+}
+
+function loadMap(def){
+ const rows=expandRows(def.map);
+ grid.fill(STEEL);brickHp.fill(0);spawns=[];
+ const ps=[];
+ for(let r=0;r<11;r++)for(let c=0;c<18;c++){
+  const ch=rows[r][c],C=c+1,R=r+1,t=CHARS[ch]??FLOOR;
+  grid[idx(C,R)]=t;
+  if(t===BRICK)brickHp[idx(C,R)]=BRICK_HP;
+  if(ch==="E")spawns.push(idx(C,R));
+  if(ch==="P")ps.push(center(idx(C,R)));
+ }
+ theme=THEMES[def.theme]||THEMES.foret;
+ const px=ps.reduce((s,p)=>s+p.x,0)/ps.length,py=ps.reduce((s,p)=>s+p.y,0)/ps.length;
+ return {x:px,y:py};
+}
+
+// Niveaux générés après le dernier niveau dessiné : construits à partir de plans ordonnés
+// (quartier en damier, anneaux concentriques, colonnade), symétriques et vérifiés.
+function generateLevel(n){
+ const themes=Object.keys(THEMES);
+ const mat=()=>pick(["#","#","#","X","B"]);
+ for(let tries=0;tries<80;tries++){
+  const half=Array.from({length:11},()=>Array(9).fill("."));
+  const put=(x,y,w,h,ch)=>{for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)if(j>=0&&j<11&&i>=0&&i<9)half[j][i]=ch};
+  const style=pick(["quartier","quartier","anneaux","colonnade"]);
+  if(style==="quartier"){
+   // îlots d'immeubles alignés, séparés par des rues d'une case
+   const cols=pick([[[1,2],[4,5],[7,7]],[[1,2],[4,6]],[[1,3],[5,6]],[[2,3],[5,6]]]);
+   const rows=pick([[[1,2],[4,5],[7,8]],[[1,1],[3,4],[6,7]],[[2,3],[5,6],[8,8]]]);
+   const plaza=Math.random()<.5?randi(0,rows.length-1):-1;   // une place sans immeuble
+   rows.forEach(([r0,r1],ri)=>cols.forEach(([c0,c1],ci)=>{
+    if(ri===plaza&&ci===cols.length-1)return;
+    if(Math.random()<.12)return;
+    put(c0,r0,c1-c0+1,r1-r0+1,mat());
+   }));
+  }else if(style==="anneaux"){
+   const m1=pick(["X","#"]),m2=pick(["#","B","#"]);
+   put(1,1,8,1,m1);put(1,9,8,1,m1);put(1,1,1,9,m1);              // anneau extérieur
+   put(4,3,5,1,m2);put(4,7,5,1,m2);put(4,3,1,5,m2);              // anneau intérieur
+   put(7,5,2,1,pick(["X","~"]));                                   // cœur
+   half[randi(4,6)][1]=".";half[1][randi(3,6)]=".";half[9][randi(3,6)]=".";   // portes
+   half[3][randi(5,7)]=".";half[7][randi(5,7)]=".";
+  }else{
+   // colonnade : piliers réguliers
+   const sx=pick([2,3]),sy=pick([2,3]),m=pick(["X","#"]);
+   for(let r=2;r<=8;r+=sy)for(let c=1;c<=8;c+=sx)put(c,r,1,1,(r+c)%2&&Math.random()<.3?"B":m);
+  }
+  put(6,9,3,2,".");                                                // zone du joueur dégagée
+  if(Math.random()<.4){put(5,8,4,1,"#");put(5,9,1,2,"#")}          // petit fort autour du joueur
+  put(0,0,1,1,"E");if(Math.random()<.5)half[0][randi(4,7)]="E";
+  half[10][8]="P";
+  const rows=half.map(r=>r.join(""));
+  if(!validRows(expandRows(rows)))continue;
+  const count=Math.min(14,6+Math.floor((n-LEVELS.length)/2));
+  let en="";for(let i=0;i<count;i++)en+=pick(["n","n","s","s","h","a"]);
+  return {name:style[0].toUpperCase()+style.slice(1)+" "+(n-LEVELS.length),theme:themes[n%themes.length],enemies:en,map:rows};
+ }
+ return LEVELS[n%LEVELS.length];
+}
+
+/* ================== CHAMP DE NAVIGATION (IA) ==================
+ Dijkstra depuis la case du joueur. Les briques coûtent plus cher :
+ un ennemi contourne s'il peut, sinon il casse le mur. */
+function computeField(){
+ field.fill(Infinity);
+ const start=tileOfXY(player.x,player.y);
+ field[start]=0;
+ const open=[start];
+ while(open.length){
+  let bi=0;for(let i=1;i<open.length;i++)if(field[open[i]]<field[open[bi]])bi=i;
+  const cur=open[bi];open[bi]=open[open.length-1];open.pop();
+  const c=cur%COLS,r=Math.floor(cur/COLS);
+  for(const [dc,dr] of DIRS){
+   const nc=c+dc,nr=r+dr;if(!inb(nc,nr))continue;
+   const ni=idx(nc,nr),t=grid[ni];
+   if(t===STEEL||t===WATER)continue;
+   const nd=field[cur]+(t===BRICK?6:1);
+   if(nd<field[ni]){if(field[ni]===Infinity)open.push(ni);field[ni]=nd}
+  }
+ }
+ fieldTile=start;fieldDirty=false;fieldTimer=.5;
+}
+
+function los(ax,ay,bx,by){
+ const d=Math.hypot(bx-ax,by-ay),n=Math.ceil(d/10);
+ for(let i=1;i<n;i++){
+  const x=ax+(bx-ax)*i/n,y=ay+(by-ay)*i/n;
+  if(shotSolid(tileAt(Math.floor(x/T),Math.floor(y/T))))return false;
+ }
+ return true;
+}
+const playerHidden=d=>tileAt(Math.floor(player.x/T),Math.floor(player.y/T))===BUSH&&d>90;
+
+/* ================== NIVEAU ================== */
+function getLevelDef(n){return n<=LEVELS.length?LEVELS[n-1]:generateLevel(n)}
+
+function newLevel(){
+ levelDef=getLevelDef(level);
+ const p=loadMap(levelDef);
+ player={x:p.x,y:p.y,r:15,seed:77,angle:-Math.PI/2,turret:-Math.PI/2,moveDir:-Math.PI/2,cooldown:0,invulnerable:1,trackAcc:0};
+ enemies=[];bullets=[];particles=[];tracks=[];
+ queue=[...levelDef.enemies];
+ spawnTimer=.6;
+ computeField();
+ updateHud();
+}
+
+function maxActive(){return Math.min(5,2+Math.floor(level/3))}
+
+function spawnEnemy(){
+ const type=queue[0];
+ const free=spawns.filter(i=>{
+  const c=center(i);
+  return Math.hypot(c.x-player.x,c.y-player.y)>120&&!enemies.some(e=>Math.hypot(e.x-c.x,e.y-c.y)<T);
+ });
+ if(!free.length)return false;
+ queue.shift();
+ const i=pick(free),c=center(i),tp=TYPES[type];
+ const lv=level-1;
+ enemies.push({
+  type,t:tp,x:c.x,y:c.y,r:tp.r,hp:tp.hp,
+  angle:Math.PI/2,turret:Math.PI/2,
+  speed:tp.speed*(1+Math.min(.35,lv*.03)),
+  cdMul:Math.max(.55,1-lv*.035),
+  cooldown:rand(1,2),spawning:.9,seed:randi(1,9999),tgt:null,brickAim:null,think:0,stuck:0,flash:0,trackAcc:0
+ });
+ return true;
+}
+
+function updateHud(){
+ levelEl.textContent=level;
+ scoreEl.textContent=score;
+ healthEl.textContent=Math.max(0,Math.ceil(health));
+ remainingEl.textContent=enemies.length+queue.length;
+}
+
+/* ================== TIR / EFFETS ================== */
+function fire(tank,isPlayer){
+ if(tank.cooldown>0)return;
+ const tp=isPlayer?null:tank.t;
+ tank.cooldown=isPlayer?.28:tp.cd*tank.cdMul;
+ const a=tank.turret,sp=isPlayer?460:tp.bs,off=tank.r*1.45;
+ bullets.push({x:tank.x+Math.cos(a)*off,y:tank.y+Math.sin(a)*off,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,
+  life:2.2,bounces:BOUNCES,owner:isPlayer?"player":"enemy",dmg:isPlayer?1:tp.dmg,r:isPlayer?4:(tp===TYPES.h?5.5:4)});
+ burst(tank.x+Math.cos(a)*off,tank.y+Math.sin(a)*off,"#fff3b0",3,60);
+ sound(isPlayer?420:180,.07,"square",.025,.6);
+}
+
+function burst(x,y,color,count=12,speed=190){
+ for(let i=0;i<count;i++){
+  const a=rand(0,TAU),s=rand(speed*.2,speed);
+  particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:rand(.25,.65),max:.65,color,size:rand(2,5)});
+ }
+}
+function ring(x,y,color,max=40){particles.push({ring:true,x,y,r:4,max,life:.35,color})}
+
+function hitBrick(i,x,y){
+ if(grid[i]===BRICK){
+  brickHp[i]--;
+  burst(x,y,theme.brick,6,120);
+  sound(140,.06,"triangle",.04);
+  if(brickHp[i]<=0){
+   grid[i]=FLOOR;fieldDirty=true;
+   const c=center(i);burst(c.x,c.y,theme.mortar,14,150);burst(c.x,c.y,theme.brick,10,170);
+  }
+ }else{
+  burst(x,y,"#e6eef5",4,90);
+  sound(900,.03,"square",.015);
+ }
+}
+
+/* ================== DÉPLACEMENTS ================== */
+function circleHitsTiles(x,y,r){
+ const c0=Math.floor((x-r)/T),c1=Math.floor((x+r)/T),r0=Math.floor((y-r)/T),r1=Math.floor((y+r)/T);
+ for(let rr=r0;rr<=r1;rr++)for(let cc=c0;cc<=c1;cc++){
+  if(!tankSolid(tileAt(cc,rr)))continue;
+  const nx=clamp(x,cc*T,cc*T+T),ny=clamp(y,rr*T,rr*T+T);
+  if((x-nx)**2+(y-ny)**2<(r-.5)**2)return true;
+ }
+ return false;
+}
+function hitsTank(self,x,y,r){
+ if(self!==player&&Math.hypot(player.x-x,player.y-y)<r+player.r-2)return true;
+ for(const e of enemies){if(e===self||e.spawning>0)continue;if(Math.hypot(e.x-x,e.y-y)<r+e.r-2)return true}
+ return false;
+}
+function tryMove(t,x,y){
+ if(circleHitsTiles(x,y,t.r)||hitsTank(t,x,y,t.r))return false;
+ t.x=x;t.y=y;return true;
+}
+// Glissement dans les angles : si le tank bute en ligne droite, on le recentre vers le couloir libre le plus proche.
+function slide(t,horizontal,dir,step){
+ if(horizontal){
+  const col=Math.floor((t.x+dir*(t.r+3))/T),r0=Math.floor(t.y/T);
+  let bestC=null;
+  for(const r of [r0,r0-1,r0+1]){if(tankSolid(tileAt(col,r))||tankSolid(tileAt(Math.floor(t.x/T),r)))continue;const cy=(r+.5)*T;if(Math.abs(cy-t.y)<T*.7&&(bestC===null||Math.abs(cy-t.y)<Math.abs(bestC-t.y)))bestC=cy}
+  if(bestC!==null&&Math.abs(bestC-t.y)>.5)tryMove(t,t.x,t.y+Math.sign(bestC-t.y)*Math.min(step,Math.abs(bestC-t.y)));
+ }else{
+  const row=Math.floor((t.y+dir*(t.r+3))/T),c0=Math.floor(t.x/T);
+  let bestC=null;
+  for(const c of [c0,c0-1,c0+1]){if(tankSolid(tileAt(c,row))||tankSolid(tileAt(c,Math.floor(t.y/T))))continue;const cx=(c+.5)*T;if(Math.abs(cx-t.x)<T*.7&&(bestC===null||Math.abs(cx-t.x)<Math.abs(bestC-t.x)))bestC=cx}
+  if(bestC!==null&&Math.abs(bestC-t.x)>.5)tryMove(t,t.x+Math.sign(bestC-t.x)*Math.min(step,Math.abs(bestC-t.x)),t.y);
+ }
+}
+function addTrack(t,moved){
+ t.trackAcc+=moved;
+ if(t.trackAcc>9){t.trackAcc=0;tracks.push({x:t.x,y:t.y,a:t.angle,r:t.r,life:7});if(tracks.length>350)tracks.shift()}
+}
+
+/* ================== JOUEUR ================== */
+function updatePlayer(dt){
+ const inp=readInput();
+ let dx=inp.dx,dy=inp.dy;
+ const moving=dx||dy;
+ if(moving){
+  const len=Math.hypot(dx,dy);dx/=len;dy/=len;
+  player.moveDir=Math.atan2(dy,dx);
+  player.angle=rotateToward(player.angle,player.moveDir,dt*HULL_TURN);
+  const step=PLAYER_SPEED*dt,ox=player.x,oy=player.y;
+  if(dx&&!tryMove(player,player.x+dx*step,player.y)&&!dy)slide(player,true,Math.sign(dx),step);
+  if(dy&&!tryMove(player,player.x,player.y+dy*step)&&!dx)slide(player,false,Math.sign(dy),step);
+  addTrack(player,Math.hypot(player.x-ox,player.y-oy));
+ }
+
+ // Tourelle automatique : suit la direction de marche, se verrouille sur un ennemi visible dans l'axe,
+ // et à l'arrêt vise l'ennemi visible le plus proche.
+ let target=moving?player.moveDir:player.turret;
+ if(AIM_ASSIST){
+  let bestA=null,bestS=Infinity;
+  for(const e of enemies){
+   if(e.spawning>0)continue;
+   const d=Math.hypot(e.x-player.x,e.y-player.y);if(d>520)continue;
+   const a=Math.atan2(e.y-player.y,e.x-player.x);
+   const diff=Math.abs(angleDiff(player.moveDir,a));
+   if(moving&&diff>ASSIST_CONE)continue;
+   if(!moving&&!AUTO_TARGET_IDLE&&diff>ASSIST_CONE)continue;
+   if(!los(player.x,player.y,e.x,e.y))continue;
+   const s=d+diff*250;
+   if(s<bestS){bestS=s;bestA=a}
+  }
+  if(bestA!==null)target=bestA;
+ }
+ player.turret=rotateToward(player.turret,target,dt*TURRET_TURN);
+
+ player.cooldown=Math.max(0,player.cooldown-dt);
+ player.invulnerable=Math.max(0,player.invulnerable-dt);
+ if(inp.fire)fire(player,true);
+}
+
+/* ================== ENNEMIS ================== */
+function reservedTiles(self){
+ const s=new Set();
+ for(const e of enemies){if(e===self)continue;s.add(tileOfXY(e.x,e.y));if(e.tgt!==null)s.add(e.tgt)}
+ for(const [ox,oy] of [[-1,-1],[1,-1],[-1,1],[1,1]])s.add(tileOfXY(player.x+ox*player.r,player.y+oy*player.r));
+ return s;
+}
+
+function chooseNext(e){
+ const cur=tileOfXY(e.x,e.y),c=cur%COLS,r=Math.floor(cur/COLS);
+ const res=reservedTiles(e);
+ const opts=[];
+ for(const [dc,dr] of DIRS){
+  const ni=idx(c+dc,r+dr),t=tileAt(c+dc,r+dr);
+  if(!inb(c+dc,r+dr)||t===STEEL||t===WATER||res.has(ni)||field[ni]===Infinity)continue;
+  opts.push({i:ni,v:field[ni]+rand(0,e.type==="s"?2.5:.8),brick:t===BRICK});
+ }
+ e.brickAim=null;
+ let downhill=opts.filter(o=>field[o.i]<field[cur]).sort((a,b)=>a.v-b.v);
+ let choice=downhill[0];
+ if(!choice&&e.stuck>1.2){choice=pick(opts.filter(o=>!o.brick));e.stuck=0}  // débloquer
+ if(!choice)return;
+ if(choice.brick){const p=center(choice.i);e.brickAim=Math.atan2(p.y-e.y,p.x-e.x);return}
+ e.tgt=choice.i;
+}
+
+function updateEnemy(e,dt){
+ if(e.spawning>0){e.spawning-=dt;return}
+ e.cooldown-=dt;e.flash=Math.max(0,e.flash-dt);e.think-=dt;
+ const dx=player.x-e.x,dy=player.y-e.y,d=Math.hypot(dx,dy);
+ const sees=d<e.t.range&&!playerHidden(d)&&los(e.x,e.y,player.x,player.y);
+ const aim=sees?Math.atan2(dy,dx):null;
+ const wantMove=!(sees&&d<e.t.keep);
+
+ if(e.tgt===null){
+  if(wantMove&&e.think<=0){e.think=.12;chooseNext(e)}
+  if(e.tgt===null)e.stuck+=dt;
+  if(!wantMove)e.brickAim=null;
+ }
+ if(e.tgt!==null){
+  e.stuck=0;
+  const c=center(e.tgt),mx=c.x-e.x,my=c.y-e.y,md=Math.hypot(mx,my);
+  if(md<.6){e.x=c.x;e.y=c.y;e.tgt=null}
+  else{
+   const a=Math.atan2(my,mx);
+   e.angle=rotateToward(e.angle,a,dt*7);
+   if(Math.abs(angleDiff(e.angle,a))<.35){
+    const step=Math.min(md,e.speed*dt),nx=e.x+mx/md*step,ny=e.y+my/md*step;
+    if(!hitsTank(e,nx,ny,e.r)){e.x=nx;e.y=ny;addTrack(e,step)}
+   }
+  }
+ }
+
+ const tAim=aim??e.brickAim??e.angle;
+ e.turret=rotateToward(e.turret,tAim,dt*3.2);
+ if(e.cooldown<=0){
+  if(aim!==null&&Math.abs(angleDiff(e.turret,aim))<.12)fire(e,false);
+  else if(aim===null&&e.brickAim!==null&&Math.abs(angleDiff(e.turret,e.brickAim))<.1)fire(e,false);
+ }
+}
+
+function damagePlayer(dmg){
+ if(player.invulnerable>0)return;
+ health-=dmg;player.invulnerable=.45;shake=Math.max(shake,7);
+ burst(player.x,player.y,"#ff5b43",10);
+ sound(90,.18,"sawtooth",.05,.5);
+ if(health<=0)endGame();
+}
+
+/* ================== OBUS ================== */
+function updateBullets(dt){
+ for(const b of bullets){
+  const steps=Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy)*dt/8));
+  for(let s=0;s<steps&&b.life>0;s++){
+   const px=b.x,py=b.y,pc=Math.floor(px/T),pr=Math.floor(py/T);
+   b.x+=b.vx*dt/steps;b.y+=b.vy*dt/steps;
+   const c=Math.floor(b.x/T),r=Math.floor(b.y/T);
+   if(!inb(c,r)){b.life=0;break}
+   const t=grid[idx(c,r)];
+   if(shotSolid(t)){
+    hitBrick(idx(c,r),b.x,b.y);
+    if(b.bounces<=0||(t===BRICK&&!BOUNCE_ON_BRICK)){b.life=0;break}
+    // rebond : on inverse la composante qui a traversé le bord du mur
+    b.x=px;b.y=py;let flip=false;
+    if(c!==pc&&shotSolid(tileAt(c,pr))){b.vx=-b.vx;flip=true}
+    if(r!==pr&&shotSolid(tileAt(pc,r))){b.vy=-b.vy;flip=true}
+    if(!flip){b.vx=-b.vx;b.vy=-b.vy}
+    b.bounces--;b.life=Math.max(b.life,1.2);
+    sound(1200,.05,"triangle",.02,.7);
+    continue;
+   }
+   if(b.owner==="player"){
+    for(const e of enemies){
+     if(e.spawning>0||e.hp<=0)continue;
+     if(Math.hypot(b.x-e.x,b.y-e.y)<e.r+b.r){
+      b.life=0;e.hp--;e.flash=.12;
+      burst(b.x,b.y,"#ffcf70",6);burst(b.x,b.y,"#2a2a2a",4,90);sound(260,.05,"square",.03);
+      if(e.hp<=0){
+       burst(e.x,e.y,"#ff813e",26,220);burst(e.x,e.y,"#3a3a3a",12,120);ring(e.x,e.y,"#ffd27a",55);
+       score+=e.t.pts;shake=Math.max(shake,5);sound(110,.3,"sawtooth",.06,.3);
+       spawnTimer=Math.max(spawnTimer,1.2);
+      }
+      break;
+     }
+    }
+   }else if(Math.hypot(b.x-player.x,b.y-player.y)<player.r+b.r){b.life=0;damagePlayer(b.dmg)}
+  }
+  b.life-=dt;
+ }
+ // les obus adverses s'annulent
+ for(const a of bullets)if(a.owner==="player"&&a.life>0)for(const b of bullets){
+  if(b.owner==="enemy"&&b.life>0&&Math.hypot(a.x-b.x,a.y-b.y)<a.r+b.r+2){a.life=b.life=0;burst(a.x,a.y,"#fff",6,100);ring(a.x,a.y,"#fff",18)}
+ }
+ bullets=bullets.filter(b=>b.life>0);
+ enemies=enemies.filter(e=>e.hp>0);
+}
+
+function updateParticles(dt){
+ for(const p of particles){
+  p.life-=dt;
+  if(p.ring){p.r+=(p.max-p.r)*Math.min(1,dt*12);continue}
+  if(p.smoke){p.x+=p.vx*dt;p.y+=p.vy*dt;p.r+=dt*9;continue}
+  p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.95;p.vy*=.95;
+ }
+ particles=particles.filter(p=>p.life>0);
+ for(const t of tracks)t.life-=dt;
+ while(tracks.length&&tracks[0].life<=0)tracks.shift();
+}
+
+/* ================== BOUCLE ================== */
+function update(dt){
+ clock+=dt;
+ shake=Math.max(0,shake-dt*25);
+ updateParticles(dt);
+ if(!running)return;
+ updatePlayer(dt);
+ if(!running)return;
+ fieldTimer-=dt;
+ if(fieldDirty||fieldTimer<=0||tileOfXY(player.x,player.y)!==fieldTile)computeField();
+ spawnTimer-=dt;
+ if(queue.length&&enemies.length<maxActive()&&spawnTimer<=0){if(spawnEnemy())spawnTimer=1;else spawnTimer=.3}
+ for(const e of enemies){updateEnemy(e,dt);if(e.spawning<=0)emitDamage(e,1-e.hp/e.t.hp,dt)}
+ if(health<70)emitDamage(player,(70-health)/70,dt);
+ updateBullets(dt);
+ if(!running)return;
+ if(enemies.length===0&&queue.length===0)levelComplete();
+ updateHud();
+}
+
+function levelComplete(){
+ running=false;
+ const bonus=500+Math.ceil(health)*5;
+ score+=bonus;
+ sound(523,.15,"sine",.05);setTimeout(()=>sound(659,.15,"sine",.05),140);setTimeout(()=>sound(784,.25,"sine",.05),280);
+ const done=levelDef.name;
+ level++;
+ health=Math.min(100,health+25);
+ updateHud();
+ showIntro(`<p>« ${done} » nettoyé ! Bonus +${bonus}</p>`);
+}
+
+/* ================== DESSIN ================== */
+function drawTiles(){
+ const th=theme;
+ // sol (pré-rendu une fois par thème et par taille d'écran)
+ const fk=Math.min(3,view.s*dpr).toFixed(2)+th.floor;
+ if(fk!==floorKey){
+  floorKey=fk;const k=Math.min(3,view.s*dpr);
+  floorCv=document.createElement("canvas");floorCv.width=Math.ceil(WW*k);floorCv.height=Math.ceil(WH*k);
+  const g=floorCv.getContext("2d");g.scale(k,k);
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+   const x=c*T,y=r*T;
+   g.fillStyle=(c+r)%2?th.floor:th.floor2;g.fillRect(x,y,T,T);
+   g.fillStyle=th.speck;
+   for(let q=0;q<3;q++){const h1=hash(c*7+q,r*13),h2=hash(r*5+q,c*11);g.fillRect(x+h1*36+2,y+h2*36+2,2+h1*2,2)}
+  }
+ }
+ ctx.drawImage(floorCv,0,0,WW,WH);
+ // traces de chenilles
+ for(const t of tracks){
+  ctx.globalAlpha=Math.min(.22,t.life*.05);
+  ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.a);ctx.fillStyle="#000";
+  ctx.fillRect(-3,-t.r*1.1,6,4);ctx.fillRect(-3,t.r*1.1-4,6,4);ctx.restore();
+ }
+ ctx.globalAlpha=1;
+ // ombres
+ ctx.fillStyle="rgba(0,0,0,.28)";
+ for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){const t=grid[idx(c,r)];if(t===BRICK||t===STEEL)ctx.fillRect(c*T+5,r*T+6,T,T)}
+ // eau, briques, acier
+ for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+  const t=grid[idx(c,r)],x=c*T,y=r*T;
+  if(t===WATER){
+   ctx.fillStyle=th.water;ctx.fillRect(x,y,T,T);
+   ctx.strokeStyle=th.water2;ctx.lineWidth=2;ctx.globalAlpha=.6;
+   for(let k=0;k<2;k++){
+    ctx.beginPath();
+    const yy=y+12+k*16;
+    for(let i=0;i<=T;i+=4){const w=Math.sin((x+i)*.18+clock*2.2+k*2+r)*2.5;i?ctx.lineTo(x+i,yy+w):ctx.moveTo(x+i,yy+w)}
+    ctx.stroke();
+   }
+   ctx.globalAlpha=1;
+  }else if(t===BRICK){
+   ctx.fillStyle=th.mortar;ctx.fillRect(x,y,T,T);
+   ctx.fillStyle=th.brick;
+   for(let row=0;row<4;row++){
+    const off=row%2?-10:0;
+    for(let b=0;b<3;b++){const bx=x+off+b*20+1,bw=18;const sx=Math.max(bx,x),ex=Math.min(bx+bw,x+T);if(ex>sx)ctx.fillRect(sx,y+row*10+1,ex-sx,8)}
+   }
+   ctx.fillStyle="rgba(255,255,255,.12)";ctx.fillRect(x,y,T,2);
+   if(brickHp[idx(c,r)]<BRICK_HP){
+    ctx.strokeStyle="rgba(0,0,0,.6)";ctx.lineWidth=2;ctx.beginPath();
+    ctx.moveTo(x+8,y+5);ctx.lineTo(x+18,y+17);ctx.lineTo(x+14,y+27);ctx.lineTo(x+26,y+36);
+    ctx.moveTo(x+18,y+17);ctx.lineTo(x+32,y+12);ctx.stroke();
+   }
+  }else if(t===STEEL){
+   ctx.fillStyle=th.steelDark;ctx.fillRect(x,y,T,T);
+   ctx.fillStyle=th.steel;ctx.fillRect(x+3,y+3,T-6,T-6);
+   ctx.fillStyle="rgba(255,255,255,.35)";ctx.fillRect(x+3,y+3,T-6,3);ctx.fillRect(x+3,y+3,3,T-6);
+   ctx.fillStyle="rgba(0,0,0,.25)";ctx.fillRect(x+9,y+9,T-18,T-18);
+   ctx.fillStyle=th.steel;ctx.fillRect(x+11,y+11,T-22,T-22);
+   ctx.fillStyle=th.steelDark;
+   for(const [px,py] of [[7,7],[T-9,7],[7,T-9],[T-9,T-9]])ctx.fillRect(x+px,y+py,2,2);
+  }
+ }
+}
+
+function drawBushes(){
+ for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+  if(grid[idx(c,r)]!==BUSH)continue;
+  const x=c*T,y=r*T;
+  ctx.globalAlpha=.93;
+  for(let k=0;k<6;k++){
+   const hx=hash(c*31+k,r*17),hy=hash(r*29+k,c*19);
+   ctx.fillStyle=k%2?theme.bush:theme.bush2;
+   ctx.beginPath();ctx.arc(x+6+hx*28,y+6+hy*28,9+hx*5,0,TAU);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+ }
+}
+
+function shade(hex,f){
+ const n=parseInt(hex.slice(1),16),m=v=>Math.round(v*(1-f));
+ return `rgb(${m(n>>16)},${m(n>>8&255)},${m(n&255)})`;
+}
+const playerDamage=()=>clamp(1-health/100,0,1);
+
+// dmg : 0 = neuf, 1 = presque détruit. Plus le tank est abîmé, plus il est noirci, criblé d'impacts et fissuré.
+function drawTank(t,color,barrel,flash=false,dmg=0){
+ const k=t.r/16,body=flash?"#fff":shade(color,dmg*.45),seed=t.seed||1;
+ ctx.save();ctx.translate(t.x,t.y);
+ ctx.fillStyle="rgba(0,0,0,.3)";ctx.beginPath();ctx.ellipse(3,4,17*k,17*k,0,0,TAU);ctx.fill();
+ ctx.rotate(t.angle);
+ ctx.fillStyle="#141c17";
+ ctx.fillRect(-16*k,-18*k,32*k,8*k);ctx.fillRect(-16*k,10*k,32*k,8*k);
+ ctx.fillStyle="#2b352e";
+ for(let i=-14;i<16;i+=6){
+  if(dmg>.5&&hash(seed,i)<dmg*.35)continue;        // maillons de chenille arrachés
+  ctx.fillRect(i*k,-17*k,2*k,6*k);ctx.fillRect(i*k,11*k,2*k,6*k);
+ }
+ ctx.fillStyle=body;ctx.fillRect(-13*k,-12*k,26*k,24*k);
+ ctx.fillStyle="rgba(255,255,255,.18)";ctx.fillRect(-13*k,-12*k,26*k,4*k);
+ if(dmg>0&&!flash){
+  const marks=Math.ceil(dmg*5);
+  for(let i=0;i<marks;i++){                          // impacts noircis
+   const hx=(hash(seed+i,3)-.5)*20*k,hy=(hash(seed,i+7)-.5)*18*k,hr=(2.5+hash(i,seed)*3.5)*k;
+   ctx.fillStyle="rgba(25,18,12,.6)";ctx.beginPath();ctx.arc(hx,hy,hr,0,TAU);ctx.fill();
+   ctx.fillStyle="rgba(255,140,60,.35)";ctx.beginPath();ctx.arc(hx,hy,hr*.4,0,TAU);ctx.fill();
+  }
+  if(dmg>.3){                                        // fissures
+   ctx.strokeStyle="rgba(0,0,0,.65)";ctx.lineWidth=1.3;ctx.beginPath();
+   const sx=(hash(seed,1)-.5)*14*k;
+   ctx.moveTo(sx,-11*k);ctx.lineTo(sx+4*k,-3*k);ctx.lineTo(sx-2*k,3*k);ctx.lineTo(sx+3*k,11*k);
+   if(dmg>.6){ctx.moveTo(-12*k,sx*.5);ctx.lineTo(-4*k,sx*.5+3*k);ctx.lineTo(4*k,sx*.5-2*k)}
+   ctx.stroke();
+  }
+ }
+ ctx.restore();
+
+ ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.turret);
+ ctx.fillStyle=flash?"#fff":shade(barrel,dmg*.5);ctx.fillRect(0,-3.5*k,25*k,7*k);
+ ctx.fillStyle="#1a221d";ctx.fillRect(22*k,-4.5*k,4*k,9*k);
+ ctx.fillStyle=body;
+ ctx.beginPath();ctx.arc(0,0,10*k,0,TAU);ctx.fill();
+ ctx.strokeStyle="#17221c";ctx.lineWidth=2;ctx.stroke();
+ if(dmg>.5&&!flash){ctx.fillStyle="rgba(25,18,12,.6)";ctx.beginPath();ctx.arc(-3*k,3*k,3.5*k,0,TAU);ctx.fill()}
+ ctx.restore();
+}
+
+// Fumée (puis flammes) qui s'échappe d'un tank abîmé
+function emitDamage(t,dmg,dt){
+ if(dmg<=0)return;
+ if(Math.random()<(2+dmg*10)*dt)particles.push({smoke:true,x:t.x+rand(-6,6),y:t.y+rand(-6,6),vx:rand(-12,12),vy:rand(-28,-10),r:rand(3,5),life:1.2,max:1.2,color:dmg>.6?"#262626":"#707070"});
+ if(dmg>.6&&Math.random()<5*dt)particles.push({x:t.x+rand(-6,6),y:t.y+rand(-6,6),vx:rand(-20,20),vy:rand(-40,-10),life:.4,max:.4,color:pick(["#ffae42","#ff6a2a","#ffd27a"]),size:rand(2,4)});
+}
+
+function drawSpawn(e){
+ const p=1-e.spawning/.9;
+ ctx.save();ctx.translate(e.x,e.y);ctx.rotate(clock*6);
+ ctx.strokeStyle=e.t.color;ctx.lineWidth=3;ctx.globalAlpha=.5+.5*Math.sin(clock*25);
+ for(let i=0;i<4;i++){ctx.rotate(TAU/4);ctx.beginPath();ctx.moveTo(6,0);ctx.lineTo(8+p*12,0);ctx.stroke()}
+ ctx.beginPath();ctx.arc(0,0,(1-p)*18+4,0,TAU);ctx.stroke();
+ ctx.restore();ctx.globalAlpha=1;
+}
+
+function draw(){
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ ctx.fillStyle=theme.bg;ctx.fillRect(0,0,W,H);
+ if(!player)return;
+ const sx=shake?rand(-shake,shake):0,sy=shake?rand(-shake,shake):0;
+ const s=view.s;
+ ctx.setTransform(dpr*s,0,0,dpr*s,dpr*(view.ox+sx),dpr*(view.oy+sy));
+
+ drawTiles();
+
+ for(const b of bullets){
+  ctx.fillStyle=b.owner==="player"?(b.bounces<BOUNCES?"#fff3c4":"#ffe17b"):(b.bounces<BOUNCES?"#ffb3ae":"#ff7770");
+  ctx.globalAlpha=.3;ctx.beginPath();ctx.arc(b.x,b.y,b.r*2.3,0,TAU);ctx.fill();   // halo (moins coûteux qu'un shadowBlur)
+  ctx.globalAlpha=1;ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,TAU);ctx.fill();
+ }
+
+ for(const e of enemies){
+  if(e.spawning>0)drawSpawn(e);
+  else drawTank(e,e.t.color,e.t.barrel,e.flash>0,1-e.hp/e.t.hp);
+ }
+ if(running||health>0){
+  if(!(player.invulnerable>0&&Math.floor(clock*20)%2))drawTank(player,"#6eaa56","#bce3a0",false,playerDamage());
+ }
+
+ drawBushes();
+ // le joueur reste visible (en transparence) quand il est caché dans un buisson
+ if(tileAt(Math.floor(player.x/T),Math.floor(player.y/T))===BUSH){
+  ctx.globalAlpha=.45;drawTank(player,"#6eaa56","#bce3a0",false,playerDamage());ctx.globalAlpha=1;
+ }
+
+ for(const p of particles){
+  ctx.globalAlpha=Math.max(0,p.ring?p.life/.35:p.life/p.max);
+  if(p.ring){ctx.strokeStyle=p.color;ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,TAU);ctx.stroke()}
+  else if(p.smoke){ctx.globalAlpha*=.55;ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,TAU);ctx.fill()}
+  else{ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,p.size,p.size)}
+ }
+ ctx.globalAlpha=1;
+}
+
+function loop(time){
+ const dt=Math.min((time-lastTime)/1000||0,.04);
+ lastTime=time;
+ pollGamepad();
+ update(dt);
+ draw();
+ requestAnimationFrame(loop);
+}
+
+/* ================== ÉCRANS ================== */
+function showMessage(html,label,action){
+ message.innerHTML=html+`<button id="msgbtn">${label}</button>`;
+ message.style.display="block";
+ msgAction=()=>{message.style.display="none";msgAction=null;action()};
+ $("msgbtn").onclick=msgAction;
+}
+
+function enemySummary(str){
+ const counts={};for(const ch of str)counts[ch]=(counts[ch]||0)+1;
+ return Object.entries(counts).map(([k,n])=>`<span class="sw" style="background:${TYPES[k].color}"></span><span>${n} ${TYPES[k].name}${n>1?"s":""}</span>`).join("");
+}
+
+function showIntro(extra=""){
+ newLevel();
+ running=false;
+ showMessage(`<h1>NIVEAU ${level}</h1><h2>${levelDef.name}</h2>${extra}<div class="legend">${enemySummary(levelDef.enemies)}</div>${rotateHint()}`,
+  "GO !",()=>{running=true;lastTime=performance.now();sound(500,.12,"sine",.05)});
+}
+
+function startGame(){
+ level=1;score=0;health=100;keys={};inGame=true;paused=false;
+ showIntro();
+}
+
+function endGame(){
+ running=false;inGame=false;
+ shake=12;burst(player.x,player.y,"#ff813e",40,260);ring(player.x,player.y,"#ffd27a",70);
+ sound(70,.6,"sawtooth",.07,.3);
+ const record=score>best;
+ if(record){best=score;try{localStorage.setItem("tankhero.best",best)}catch(e){}}
+ setTimeout(()=>showMessage(`<h1>GAME OVER</h1><p>Score : ${score}${record?" — nouveau record !":""}<br>Meilleur : ${best}<br>Niveau atteint : ${level}</p>`,"REJOUER",startGame),700);
+}
+
+function togglePause(){
+ if(!inGame)return;
+ if(running){
+  running=false;paused=true;
+  showMessage(`<h1>PAUSE</h1>`,"REPRENDRE",()=>{paused=false;running=true;lastTime=performance.now()});
+ }else if(paused&&msgAction)msgAction();
+}
+
+/* ================== CONTRÔLES ================== */
+// Clavier
+const KEYMAP={ArrowUp:"up",KeyW:"up",ArrowDown:"down",KeyS:"down",ArrowLeft:"left",KeyA:"left",ArrowRight:"right",KeyD:"right",Space:"fire"};
+window.addEventListener("keydown",e=>{
+ const k=KEYMAP[e.code];
+ if(k){e.preventDefault();keys[k]=true}
+ if(e.code==="KeyP"||e.code==="Escape"){togglePause();return}
+ if(e.code==="Enter"&&msgAction&&!e.repeat){e.preventDefault();msgAction()}
+});
+window.addEventListener("keyup",e=>{const k=KEYMAP[e.code];if(k)keys[k]=false});
+window.addEventListener("blur",()=>{keys={};if(running)togglePause()});
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&running)togglePause()});
+window.addEventListener("contextmenu",e=>e.preventDefault());
+
+// Passe en mode tactile dès le premier contact du doigt (utile sur PC à écran tactile)
+window.addEventListener("pointerdown",e=>{
+ if(e.pointerType==="touch"&&!touchMode){touchMode=true;document.body.classList.add("touch");resize()}
+},true);
+
+// Joystick virtuel flottant : on pose le pouce n'importe où sur la moitié gauche
+const zone=$("stickzone"),stick=$("stick"),knob=$("knob");
+const joy={id:null,cx:0,cy:0,dx:0,dy:0};
+const STICK_MAX=50;
+function placeStick(x,y){joy.cx=x;joy.cy=y;stick.style.left=x+"px";stick.style.top=y+"px"}
+function placeStickIdle(){
+ if(joy.id!==null)return;
+ const sf=readSafe();
+ let y=H-sf.b-24-65;
+ const fb=$("fire");
+ if(touchMode&&H>W){                        // portrait : commandes centrées dans l'espace sous la carte
+  const mapBottom=view.oy+WH*view.s;
+  y=clamp((mapBottom+H-sf.b)/2,mapBottom+70,H-sf.b-70);
+  fb.style.bottom=(H-y-48)+"px";
+ }else fb.style.bottom="";
+ placeStick(sf.l+24+65,y);
+ knob.style.transform="translate(0,0)";stick.classList.add("idle");
+}
+function moveStick(e){
+ let dx=e.clientX-joy.cx,dy=e.clientY-joy.cy;const d=Math.hypot(dx,dy);
+ if(d>STICK_MAX){dx*=STICK_MAX/d;dy*=STICK_MAX/d}
+ knob.style.transform=`translate(${dx}px,${dy}px)`;
+ joy.dx=dx/STICK_MAX;joy.dy=dy/STICK_MAX;
+}
+zone.addEventListener("pointerdown",e=>{
+ if(joy.id!==null)return;
+ e.preventDefault();joy.id=e.pointerId;
+ try{zone.setPointerCapture(e.pointerId)}catch(err){}
+ placeStick(clamp(e.clientX,70,W-70),clamp(e.clientY,70,H-70));
+ stick.classList.remove("idle");moveStick(e);
+});
+zone.addEventListener("pointermove",e=>{if(e.pointerId===joy.id){e.preventDefault();moveStick(e)}});
+["pointerup","pointercancel","lostpointercapture"].forEach(ev=>zone.addEventListener(ev,e=>{
+ if(e.pointerId!==joy.id)return;
+ joy.id=null;joy.dx=joy.dy=0;placeStickIdle();
+}));
+controlsReady=true;placeStickIdle();
+
+// Bouton de tir (rester appuyé = tir continu)
+const fireBtn=$("fire");
+fireBtn.addEventListener("pointerdown",e=>{e.preventDefault();keys.fire=true;fireBtn.classList.add("active");try{fireBtn.setPointerCapture(e.pointerId)}catch(err){}});
+["pointerup","pointercancel","lostpointercapture"].forEach(ev=>fireBtn.addEventListener(ev,e=>{keys.fire=false;fireBtn.classList.remove("active")}));
+
+// Manette (Xbox, PlayStation…) : stick gauche ou croix, A / gâchettes pour tirer, Start pour la pause
+let gp={dx:0,dy:0,fire:false},gpPrev={start:false,a:false};
+function pollGamepad(){
+ gp={dx:0,dy:0,fire:false};
+ const pads=navigator.getGamepads?navigator.getGamepads():[];
+ for(const p of pads){
+  if(!p)continue;
+  const b=i=>!!(p.buttons[i]&&p.buttons[i].pressed);
+  let x=p.axes[0]||0,y=p.axes[1]||0;
+  if(b(12))y=-1;if(b(13))y=1;if(b(14))x=-1;if(b(15))x=1;
+  const d=dir8(x,y,.35);if(d){gp.dx=d.x;gp.dy=d.y}
+  gp.fire=b(0)||b(2)||b(5)||b(7);
+  const start=b(9),a=b(0);
+  if(start&&!gpPrev.start){if(running||paused)togglePause();else if(msgAction)msgAction()}
+  else if(a&&!gpPrev.a&&msgAction)msgAction();
+  gpPrev={start,a};
+  return;
+ }
+}
+window.addEventListener("gamepadconnected",()=>toast("🎮 Manette connectée"));
+
+// Direction 8 voies à partir d'un vecteur analogique (joystick, manette)
+function dir8(x,y,dead){
+ if(Math.hypot(x,y)<dead)return null;
+ const a=Math.round(Math.atan2(y,x)/(Math.PI/4))*(Math.PI/4);
+ return {x:Math.round(Math.cos(a)),y:Math.round(Math.sin(a))};
+}
+function readInput(){
+ let dx=0,dy=0;
+ if(keys.up)dy--;if(keys.down)dy++;if(keys.left)dx--;if(keys.right)dx++;
+ const j=dir8(joy.dx,joy.dy,.28);if(j){dx+=j.x;dy+=j.y}
+ dx+=gp.dx;dy+=gp.dy;
+ return {dx:clamp(dx,-1,1),dy:clamp(dy,-1,1),fire:!!keys.fire||gp.fire};
+}
+
+// Boutons pause et plein écran
+$("pausebtn").addEventListener("click",e=>{e.currentTarget.blur();togglePause()});
+const de=document.documentElement,fsBtn=$("fsbtn");
+if(!(de.requestFullscreen||de.webkitRequestFullscreen))fsBtn.style.display="none";
+fsBtn.addEventListener("click",()=>{
+ fsBtn.blur();
+ const d=document;
+ if(d.fullscreenElement||d.webkitFullscreenElement){(d.exitFullscreen||d.webkitExitFullscreen).call(d);return}
+ try{
+  const pr=(de.requestFullscreen||de.webkitRequestFullscreen).call(de);
+  if(pr&&pr.then)pr.then(()=>{if(touchMode&&screen.orientation&&screen.orientation.lock)screen.orientation.lock("landscape").catch(()=>{})}).catch(()=>{});
+ }catch(err){}
+});
+["fullscreenchange","webkitfullscreenchange"].forEach(ev=>document.addEventListener(ev,()=>setTimeout(resize,120)));
+
+let toastTimer=0;
+function toast(text){const t=$("toast");t.textContent=text;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2200)}
+function rotateHint(){return touchMode&&H>W&&W<700?'<p class="rot">↻ Tourne ton téléphone en paysage pour plus de confort</p>':""}
+
+showMessage(`<h1>TANK HERO</h1>
+ <p>Élimine toutes les vagues de chars ennemis.<br>Ta tourelle vise toute seule : roule vers l'ennemi et tire !<br><span style="color:#aaa;font-size:13px">${touchMode?"Pouce gauche : joystick · bouton TIR à droite":"Flèches/ZQSD + Espace, ou une manette"}</span></p>
+ <div class="legend">
+  <span class="sw" style="background:#a85b3b"></span><span>Brique : se casse en ${BRICK_HP} tirs</span>
+  <span class="sw" style="background:#9aa3a8"></span><span>Acier : indestructible, les obus y rebondissent</span>
+  <span class="sw" style="background:#2b6c97"></span><span>Eau : les obus passent, pas les tanks</span>
+  <span class="sw" style="background:#2c7a2a"></span><span>Buisson : tu y es invisible</span>
+ </div>
+ <p style="font-size:13px;color:#aaa">Meilleur score : ${best}</p>${rotateHint()}`,"JOUER",startGame);
+
+
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

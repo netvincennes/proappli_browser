@@ -95,5 +95,7 @@ DNS_PRESETS = {
     "AdGuard (default)": DEFAULT_ADGUARD_DOH,
     "AdGuard (family)": DEFAULT_ADGUARD_FAMILY_DOH,
     "AdGuard (unfiltered)": DEFAULT_ADGUARD_UNFILTERED_DOH,
+    "UncensoredDNS (anycast, unfiltered)": "https://anycast.uncensoreddns.org/dns-query",
+    "UncensoredDNS (unicast, unfiltered)": "https://unicast.uncensoreddns.org/dns-query",
     "Custom": "",
 }

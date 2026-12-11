@@ -26,7 +26,7 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
 - Fenêtre GTK3 + WebKit2 (WebKitGTK 4.1).
 - Barre d’adresse/recherche, arrière/avant/recharger/accueil.
 - Onglets normaux et onglets privés (contexte WebKit éphémère).
-- Sidebar : mode Onglets ou Favoris (affichage/masquage, ajout/édition/suppression/déplacement/dossier).
+- Sidebar : mode Onglets ou Favoris (affichage/masquage, ajout/édition/suppression/déplacement/dossier) ; dossiers mail en sidebar quand `pb://mail` est actif.
 - Menu hiérarchique (Fichier, Édition, Affichage, Historique, Marque-pages, Profils, Outils, Paramètres, Aide).
 - Raccourcis clavier de base (Ctrl+L/T/W/R/D/P, etc.).
 - Impression de page et export PDF (via WebKit print operation).
@@ -42,7 +42,7 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
 - HTTPS-only (forcé en mode Strict).
 - Nettoyage des paramètres de tracking (`utm_*`, `fbclid`, `gclid`, etc.).
 - Nettoyage données global, nettoyage par site, option “effacer à la fermeture”.
-- Pages internes locales `pb://home`, `pb://news`, `pb://weather`, `pb://music`, `pb://play`, `pb://mail`, `pb://about` (rendu HTML local, pas de dépendance distante).
+- Pages internes locales `pb://home`, `pb://news`, `pb://weather`, `pb://music`, `pb://play`, `pb://mail`, `pb://dm`, `pb://forums`, `pb://about` (rendu HTML local, pas de dépendance distante pour le rendu).
 
 ### Données locales / personnalisation
 - Favoris locaux (JSON), historique local (SQLite), stats domaines bloqués (SQLite).
@@ -64,11 +64,24 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
   - HTML sanitisé ; images distantes bloquées par défaut, chargement explicite par message.
   - Suppression explicite (IMAP `\Deleted` + `EXPUNGE`) avec confirmation UI.
   - Dossiers IMAP listés dans la sidebar quand la page mail est active (chargement à la demande).
+  - Les adresses mail vues/collectées alimentent le carnet local `_contacts` (best effort).
+- `pb://dm` : messages privés Nostr local-first (MVP).
+  - Connexion relais **à la demande** (bouton Rafraîchir dans le bloc Conversations), pas de synchro arrière-plan.
+  - Lecture compatible **NIP-04** (kind 4) et **NIP-17/NIP-44** (gift wrap kind 1059).
+  - Envoi en **NIP-17/NIP-44** par défaut, avec repli NIP-04.
+  - Cache local des messages dans `profiles/default/nostr.db` (`_nostr_dms`) ; déduplication.
+  - Affiche l’identité active, son avatar local et son QR (npub/nprofile/hex), scan QR image (best effort).
+  - Conversations liées au carnet `_contacts` (nom/surnom si connu, sinon npub raccourci) + avatar local déterministe par contact.
+- `pb://forums` : forums publics Nostr (MVP).
+  - Notes publiques kind 1 chargées à la demande par tag `#t` (défaut `#nostrfr`, cible francophone) ; `public` = flux global.
+  - Résolution des profils auteurs (kind 0) via relais (dont `purplepag.es`) puis cache local (`_nostr_profiles`) ; repli `npub` raccourci + avatar local.
+  - Lien vers `https://nostrmap.fr/` pour trouver des comptes francophones.
 
-### Identités / intégrations (scaffolding)
+### Identités / intégrations
 - Gestion locale de comptes/identités (Nostr + enregistrement compte I2P local associé).
 - Avatar local déterministe généré sans réseau (styles locaux).
-- Stub NIP-07 injecté (`window.nostr`) : pas de signature réelle.
+- NIP-07 local (MVP) injecté (`window.nostr`) : `getPublicKey` / `signEvent` / `getRelays` avec clés locales (signature réelle NIP-01). Pas de `nip04`/`nip44` côté sites.
+- DM/Forums Nostr : NIP-04, NIP-44, NIP-17 (MVP) pour messagerie locale ; profils kind 0 pour affichage des auteurs.
 - Préparation partage fichiers : upload Blossom (best effort, sans auth Nostr réelle) et partage torrent manuel (pas de client embarqué).
 
 ## 4. Architecture
@@ -120,9 +133,10 @@ private-browser/
 - `profiles/default/feeds.json` : flux RSS.
 - `profiles/default/radios.json` : radios.
 - `profiles/default/weather.json` : préférence ville météo + cache.
-- `profiles/default/identities.json` : identités/comptes locaux.
+- `profiles/default/identities.json` : identités/comptes locaux (contient `nsec` si importé ; fichier écrit en `0600`).
 - `profiles/default/mail.json` / secrets mail locaux (profil utilisateur, permissions restreintes).
-- `profiles/default/browser.db` : SQLite (`_history`, `_blocked_events`, tables mail cache `_mail_*`).
+- `profiles/default/browser.db` : SQLite (`_history`, `_blocked_events`, `_contacts`, tables mail cache `_mail_*`).
+- `profiles/default/nostr.db` : cache Nostr local (`_nostr_relays`, `_nostr_dms`, `_nostr_forum_posts`, `_nostr_profiles`).
 - `data/themes/*.theme.json` + `profiles/default/themes/*.theme.json` : thèmes.
 - `data/lists/` : caches/listes de blocage.
 
@@ -135,16 +149,19 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - **`core/adblock.py`** : règles WebKit content-filter (domaines) à partir des listes.
 - **`core/lists.py`** : chargement listes locales/embarquées/cachées + mise à jour URL.
 - **`core/privacy.py`** : suppression paramètres de tracking.
-- **`core/storage.py`** : historique/stats SQLite local (tables préfixées `_`).
+- **`core/storage.py`** : historique/stats SQLite local (tables préfixées `_`) + carnet unifié `_contacts` (mail/Nostr/agenda).
 - **`core/rss.py` / `core/radios.py`** : données locales + fetch RSS/radios.
 - **`core/weather.py`** : géocodage/prévision Open-Meteo à la demande + cache local.
-- **`core/mail.py`** : IMAP/SMTP local-first, cache léger, HTML sanitisé, suppression IMAP.
+- **`core/mail.py`** : IMAP/SMTP local-first, cache léger, HTML sanitisé, suppression IMAP ; alimente `_contacts`.
 - **`core/i18n.py`** : traductions FR/EN des pages locales.
 - **`core/themes.py`** : thèmes JSON + génération CSS GTK/page.
-- **`core/nostr.py`** : identités locales (Nostr/I2P placeholder), stub NIP-07.
+- **`core/nostr.py`** : identités locales (Nostr/I2P), gestion clés/import nsec, bridge NIP-07 local.
+- **`core/nostr_nip.py`** : primitives Nostr locales (NIP-19, NIP-01, schnorr/secp256k1).
+- **`core/nostr_nip04.py` / `core/nostr_nip44.py` / `core/nostr_nip17.py`** : chiffrement DM Nostr (NIP-04, NIP-44 v2, NIP-17).
+- **`core/nostr_client.py`** : client relais Nostr (websockets, requêtes à la demande), cache DM/forums/profils, sync profils kind 0.
 - **`core/avatars.py`** : avatars SVG locaux (pas de réseau).
 - **`core/blossom.py`** : upload de fichier (MVP best effort).
-- **`ui_linux/app.py`** : fenêtre, onglets, menus, pages `pb://`, actions utilisateur.
+- **`ui_linux/app.py`** : fenêtre, onglets, menus, pages `pb://`, actions utilisateur (mail/DM/forums).
 
 ## 7. Vie privée et sécurité (état réel)
 
@@ -160,10 +177,11 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - **Pas d’anonymat** (pas un Tor Browser).
 - **DoH cœur ≠ DoH imposé à WebKit** : le test DoH fonctionne côté core, mais WebKit peut continuer à utiliser le DNS système dans ce MVP.
 - **Blocage domaines** : pas de filtrage cosmétique EasyList complet.
-- **Nostr** : stub NIP-07, pas de signature réelle sécurisée.
+- **Nostr** : NIP-07 local MVP (signature locale réelle) mais sans politique fine de permissions par site ; NIP-04/NIP-17/NIP-44 implémentés en MVP (interop à valider en conditions réelles). Pas d’auto-sync fond.
 - **I2P** : enregistrement local/préparation uniquement, pas d’intégration router/proxy WebKit active.
 - **WebView système** : la sécurité dépend de la version WebKitGTK installée.
 - **Mail** : MVP ; comportement de suppression selon serveur (Gmail peut archiver selon réglage IMAP du compte) ; tests réels fournisseur recommandés.
+- **Clé Nostr (`nsec`)** : stockée localement dans `identities.json` (protégé `0600`, écriture atomique) mais **pas chiffrée par mot de passe** pour l’instant.
 
 ## 8. Exécution (Linux)
 
@@ -208,6 +226,9 @@ python3 -m ui_linux.app
   - dossier de **skills** local (format simple/auditable, style ProAppli Talk)
   - permissions explicites (page active, favoris, RSS, fichiers choisis…)
   - couche d’abstraction “assistant” pour portage Linux/Windows/Android/macOS.
-- NIP-07 réel (signature sécurisée, permissions par site).
+- NIP-07 permissions par site + UX de consentement.
+- Chiffrement local du `nsec` par mot de passe (déverrouillage session).
+- DM Nostr : auto-refresh optionnel quand page ouverte, badge non lus, NIP-65 (relais destinataire), meilleure UX conversation.
+- Forums Nostr : NIP-28/NIP-72, cache avatars/images distant optionnel (consentement).
 - I2P optionnel (profil/réseau isolé).
 - Portage Android/macOS (Android non prioritaire ; priorité à l’architecture portable).

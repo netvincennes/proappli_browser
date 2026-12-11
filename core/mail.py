@@ -238,6 +238,15 @@ def delete_cached_message(base_dir: Path, account_id: str, uid: int) -> None:
     with _connect(base_dir) as conn:
         conn.execute("DELETE FROM _mail_cache WHERE account_id=? AND uid=?", (account_id, uid))
 
+def _ensure_uid(uid) -> int:
+    try:
+        uid_i = int(uid)
+    except Exception:
+        uid_i = 0
+    if uid_i <= 0:
+        raise MailError("Identifiant de message invalide.")
+    return uid_i
+
 def _mail_log(msg: str) -> None:
     try:
         p = Path('/tmp/private-browser-mail.log')
@@ -1047,6 +1056,24 @@ def list_folders(account: MailAccount, password: str) -> list:
         _safe_logout(imap)
 
 
+def _register_mail_contacts(base_dir: Path, msg) -> None:
+    # Best-effort: feed unified contacts (mail + agenda + nostr).
+    try:
+        from core.storage import upsert_contact_email
+        from_addr = email.utils.parseaddr(str(msg.get('From') or ''))
+        if from_addr[1]:
+            upsert_contact_email(base_dir, from_addr[1], display_name=from_addr[0], source='mail')
+        for hdr in ('To', 'Cc'):
+            raw = msg.get_all(hdr, [])
+            if not raw:
+                continue
+            for _name, addr in email.utils.getaddresses([str(x) for x in raw]):
+                if addr:
+                    upsert_contact_email(base_dir, addr, display_name=_name, source='mail')
+    except Exception:
+        pass
+
+
 def fetch_recent(base_dir: Path, account: MailAccount, password: str,
                  folder: str = "INBOX", limit: int = CACHE_LIMIT) -> dict:
     """Download light data for the newest messages and refresh the local cache.
@@ -1077,6 +1104,7 @@ def fetch_recent(base_dir: Path, account: MailAccount, password: str,
                 msg = _message_from_light(piece["header"], piece["text"] or b"")
                 if msg is None:
                     continue
+                _register_mail_contacts(base_dir, msg)
                 summaries.append((piece["uid"], message_summary(msg, piece["internaldate"], piece["seen"])))
     finally:
         _safe_logout(imap)

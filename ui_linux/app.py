@@ -14,7 +14,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, WebKit2  # noqa: E402
 try:
     gi.require_version('Rsvg', '2.0')
     from gi.repository import Rsvg  # noqa: E402
@@ -45,12 +45,13 @@ from core.nostr import (  # noqa: E402
 )
 from core.avatars import DEFAULT_AVATAR_STYLE, generate_avatar, render_avatar_svg  # noqa: E402
 from core.privacy import clean_url  # noqa: E402
-from core.alt_frontends import redirect_url  # noqa: E402
+from core.alt_frontends import redirect_url, youtube_alt_targets, is_youtube_url  # noqa: E402
 from core.blossom import upload_file as blossom_upload_file  # noqa: E402
 from core.rss import feeds_path, load_feeds, save_feeds, add_feed, remove_feed, fetch_feed  # noqa: E402
 from core.themes import get_theme, list_themes, import_theme_file, export_theme, gtk_css, page_css  # noqa: E402
 from core.i18n import t as i18n_t, normalize_lang, detect_lang, SUPPORTED_LANGS, LANG_NAMES  # noqa: E402
 from core.radios import radios_path, load_radios, preset_radios, add_radio, remove_radio  # noqa: E402
+from core.nav_icons import nav_icon  # noqa: E402
 from core.weather import (  # noqa: E402
     PRESET_CITIES,
     age_minutes,
@@ -222,6 +223,16 @@ class BrowserTab:
             None,
         )
         self.content_manager.add_script(nostr_script)
+        try:
+            self.content_manager.register_script_message_handler('pbNostr')
+            self.content_manager.connect('script-message-received::pbNostr', self._on_nostr_script_message)
+        except Exception:
+            pass
+        try:
+            self.content_manager.register_script_message_handler('pbVideos')
+            self.content_manager.connect('script-message-received::pbVideos', self._on_videos_script_message)
+        except Exception:
+            pass
         feedback_script = WebKit2.UserScript(
             CLICK_FEEDBACK_JS,
             WebKit2.UserContentInjectedFrames.ALL_FRAMES,
@@ -306,6 +317,95 @@ class BrowserTab:
         stream = Gio.MemoryInputStream.new_from_data(html, None)
         request.finish(stream, len(html), ctype)
 
+    def _on_nostr_script_message(self, _content_manager, js_result):
+        try:
+            # WebKit2 GTK bindings vary: try common accessors.
+            try:
+                value = js_result.get_js_value()
+            except Exception:
+                value = js_result
+            msg = None
+            try:
+                msg = value.to_string()
+            except Exception:
+                try:
+                    msg = js_result.to_string()
+                except Exception:
+                    msg = str(value)
+            data = json.loads(msg)
+        except Exception:
+            return
+        req_id = str((data or {}).get('id') or '')
+        method = str((data or {}).get('method') or '')
+        params = (data or {}).get('params') or {}
+        if not req_id:
+            return
+        try:
+            result = self.app.handle_nostr_bridge(method, params)
+            payload = json.dumps(result, ensure_ascii=False)
+            js = f"window.__pb_nostr_resolve({json.dumps(req_id)}, {json.dumps(payload)});"
+        except Exception as e:
+            js = f"window.__pb_nostr_reject({json.dumps(req_id)}, {json.dumps(str(e))});"
+        try:
+            self.webview.run_javascript(js, None, None, None)
+        except Exception:
+            pass
+
+    def _on_videos_script_message(self, _content_manager, js_result):
+        try:
+            try:
+                value = js_result.get_js_value()
+            except Exception:
+                value = js_result
+            msg = None
+            try:
+                msg = value.to_string()
+            except Exception:
+                try:
+                    msg = js_result.to_string()
+                except Exception:
+                    msg = str(value)
+            data = json.loads(msg)
+        except Exception:
+            return
+        req_id = str((data or {}).get('id') or '')
+        method = str((data or {}).get('method') or '')
+        params = (data or {}).get('params') or {}
+        if not req_id:
+            return
+        # Security: only allow from local pb://videos page.
+        uri = str(getattr(self, '_internal_uri', '') or '')
+        if not uri.startswith('pb://videos'):
+            real = ''
+            try:
+                real = self.webview.get_uri() or ''
+            except Exception:
+                real = ''
+            if not (real.startswith('about:') and uri.startswith('pb://videos')):
+                js = f"window.__pb_videos_reject({json.dumps(req_id)}, {json.dumps('pbVideos bridge only available on pb://videos')});"
+                try:
+                    self.webview.run_javascript(js, None, None, None)
+                except Exception:
+                    pass
+                return
+
+        def work():
+            try:
+                result = self.app.handle_videos_bridge(method, params)
+                payload = json.dumps(result, ensure_ascii=False)
+                js = f"window.__pb_videos_resolve({json.dumps(req_id)}, {json.dumps(payload)});"
+            except Exception as e:
+                js = f"window.__pb_videos_reject({json.dumps(req_id)}, {json.dumps(str(e))});"
+            def done():
+                try:
+                    self.webview.run_javascript(js, None, None, None)
+                except Exception:
+                    pass
+                return False
+            GLib.idle_add(done)
+
+        threading.Thread(target=work, daemon=True).start()
+
     def _on_resource_load_started(self, _webview, resource, request):
         try:
             url = request.get_uri() or ""
@@ -336,10 +436,11 @@ class BrowserTab:
                 return True
 
             # Clean tracking params / apply privacy redirects on main-frame navigations
-            try:
-                is_main = nav.is_main_frame()
-            except Exception:
-                is_main = True
+            # WebKitGTK 4.1 n'a pas is_main_frame() : le chargement d'une iframe arrive ici avec le type OTHER,
+            # comme un load_uri(). On ne réécrit OTHER que si c'est bien l'adresse demandée pour l'onglet,
+            # sinon une vidéo intégrée (ex. /embed/ID?si=...) remplaçait toute la page (erreur 153 YouTube).
+            is_main = (nav.get_navigation_type() != WebKit2.NavigationType.OTHER
+                       or (webview.get_uri() or "") == url)
             if is_main and url.startswith(("http://", "https://")):
                 cleaned = clean_url(url)
                 rr = redirect_url(cleaned, self.app.settings)
@@ -480,6 +581,27 @@ class BrowserTab:
                 pass
             return True
 
+    def _stop_media(self):
+        # Stop/mute web media (webradios/videos) when leaving a page/tab.
+        js = r"""
+        try {
+          document.querySelectorAll('audio,video').forEach(function(m){
+            try { m.pause(); } catch(e) {}
+            try { m.removeAttribute('src'); m.load(); } catch(e) {}
+          });
+        } catch(e) {}
+        """
+        try:
+            self.webview.run_javascript(js, None, None, None)
+        except Exception:
+            pass
+        # Also ask WebKit to stop playback where available.
+        try:
+            if hasattr(self.webview, 'try_close'):
+                pass
+        except Exception:
+            pass
+
     def load(self, url: str):
         u = (url or "").strip()
         ul = u.lower().rstrip('/')
@@ -544,11 +666,44 @@ class BrowserTab:
             self.webview.load_html(self.app.render_about_page(lang=lang), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul == "pb://dm" or ul.startswith("pb://dm?"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://dm"
+            q = self.app._nostr_parse_query(u)
+            self.webview.load_html(self.app.render_dm_page(lang=lang, query=q), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://forums" or ul.startswith("pb://forums?"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://forums"
+            q = self.app._nostr_parse_query(u)
+            self.webview.load_html(self.app.render_forums_page(lang=lang, query=q), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://videos" or ul.startswith("pb://videos?") or ul.startswith("pb://videos/") or ul == "pb:videos" or ul.startswith("pb:videos?") or ul.startswith("pb:videos/"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://videos"
+            q = {}
+            try:
+                q = {k: (v[0] if isinstance(v, list) else v) for k, v in parse_qs(urlsplit(u).query).items()}
+            except Exception:
+                q = {}
+            self.webview.load_html(self.app.render_videos_page(lang=lang, query=q), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
         if ul == "pb://play":
             self._internal_uri = "pb://play"
             self.webview.load_html(self.app.render_play_page(), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul.startswith("pb://play/"):
+            game = ul[len("pb://play/"):]
+            html = self.app.render_local_game_page(game)
+            if html:
+                self._internal_uri = "pb://play/" + game
+                self.webview.load_html(html, None)
+                GLib.idle_add(self.app.sync_url_entry, self)
+                return
         if ul == "pb://mail" or ul.startswith("pb://mail?"):
             self._internal_uri = "pb://mail"
             # Page locale : aucune connexion réseau sauf action explicite (refresh / message complet / suppression).
@@ -643,10 +798,17 @@ class PrivateBrowser(Gtk.Window):
 
     def _refresh_mail_sidebar(self):
         lb = getattr(self, 'mail_folder_listbox', None)
+        boxwrap = getattr(self, 'mail_sidebar_box', None)
         if lb is None:
             return
         for row in list(lb.get_children()):
             lb.remove(row)
+        if not self._is_mail_context():
+            if boxwrap is not None:
+                boxwrap.hide()
+            return
+        if boxwrap is not None:
+            boxwrap.show_all()
         account, _accounts = self._mail_sidebar_account()
         if account is None:
             row = Gtk.ListBoxRow(); row.add(Gtk.Label(label='Aucun compte mail', xalign=0)); lb.add(row); lb.show_all(); return
@@ -724,29 +886,508 @@ class PrivateBrowser(Gtk.Window):
     def t(self, key, **kwargs):
         return i18n_t(getattr(self, 'settings', None) and self._effective_lang() or 'fr', key, **kwargs)
 
-    def _local_nav(self, lang=None):
+    def _play_prefs_path(self):
+        return self.base_dir / "profiles" / "default" / "play.json"
+
+    def _load_play_prefs(self) -> dict:
+        path = self._play_prefs_path()
+        try:
+            if path.exists():
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    data.setdefault("hidden_games", [])
+                    data.setdefault("hidden_quiz", [])
+                    data.setdefault("hidden_crosswords", [])
+                    data.setdefault("custom_games", [])
+                    return data
+        except Exception:
+            pass
+        return {"hidden_games": [], "hidden_quiz": [], "hidden_crosswords": [], "custom_games": []}
+
+    def _save_play_prefs(self, prefs: dict) -> None:
+        path = self._play_prefs_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(prefs, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def _play_hide(self, kind: str, url: str) -> None:
+        url = (url or "").strip()
+        if not url:
+            return
+        prefs = self._load_play_prefs()
+        key = {"game": "hidden_games", "quiz": "hidden_quiz", "crossword": "hidden_crosswords"}.get(kind)
+        if not key:
+            return
+        items = prefs.get(key) or []
+        if url not in items:
+            items.append(url)
+        prefs[key] = items
+        self._save_play_prefs(prefs)
+
+    def _play_reset(self) -> None:
+        prefs = self._load_play_prefs()
+        prefs["hidden_games"] = []
+        prefs["hidden_quiz"] = []
+        prefs["hidden_crosswords"] = []
+        # keep custom games; they can be hidden/removed individually
+        self._save_play_prefs(prefs)
+
+    def _play_add_game(self, name: str, url: str) -> None:
+        name = (name or "").strip()
+        url = (url or "").strip()
+        if not url:
+            return
+        if not url.startswith(("http://", "https://", "pb://")):
+            url = "https://" + url
+        if not name:
+            name = url
+        prefs = self._load_play_prefs()
+        custom = prefs.get("custom_games") or []
+        # avoid duplicates by URL
+        if not any((g.get("url") or "") == url for g in custom):
+            custom.append({"name": name, "url": url})
+        prefs["custom_games"] = custom
+        # if it was hidden before, unhide
+        prefs["hidden_games"] = [u for u in (prefs.get("hidden_games") or []) if u != url]
+        self._save_play_prefs(prefs)
+
+    def _play_remove_custom_game(self, url: str) -> None:
+        url = (url or "").strip()
+        if not url:
+            return
+        prefs = self._load_play_prefs()
+        prefs["custom_games"] = [g for g in (prefs.get("custom_games") or []) if (g.get("url") or "") != url]
+        prefs["hidden_games"] = [u for u in (prefs.get("hidden_games") or []) if u != url]
+        self._save_play_prefs(prefs)
+
+    # --- Nostr forum prefs (local) ---
+    def _forum_prefs_path(self):
+        return self.base_dir / "profiles" / "default" / "forum_prefs.json"
+
+    def _load_forum_prefs(self) -> dict:
+        path = self._forum_prefs_path()
+        data = {"channels": ["nostrfr"], "follows": []}
+        try:
+            if path.exists():
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    data.update({k: raw.get(k) for k in ("channels", "follows") if k in raw})
+        except Exception:
+            pass
+        chans = []
+        for c in (data.get('channels') or []):
+            c = str(c or '').strip().lstrip('#').lower()
+            if c and c not in chans:
+                chans.append(c)
+        if not chans:
+            chans = ['nostrfr']
+        follows = []
+        seen = set()
+        for f in (data.get('follows') or []):
+            if isinstance(f, str):
+                f = {'pubkey': f, 'label': ''}
+            if not isinstance(f, dict):
+                continue
+            pk = str(f.get('pubkey') or '').strip().lower()
+            if not pk or pk in seen:
+                continue
+            seen.add(pk)
+            follows.append({'pubkey': pk, 'label': str(f.get('label') or '').strip()})
+        return {"channels": chans[:100], "follows": follows[:500]}
+
+    def _save_forum_prefs(self, prefs: dict) -> None:
+        path = self._forum_prefs_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(prefs, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def _forum_add_channel(self, channel: str) -> dict:
+        prefs = self._load_forum_prefs()
+        c = (channel or '').strip().lstrip('#').lower()
+        if c and c not in prefs['channels']:
+            prefs['channels'].append(c)
+        self._save_forum_prefs(prefs)
+        return prefs
+
+    def _forum_remove_channel(self, channel: str) -> dict:
+        prefs = self._load_forum_prefs()
+        c = (channel or '').strip().lstrip('#').lower()
+        prefs['channels'] = [x for x in prefs['channels'] if x != c] or ['nostrfr']
+        self._save_forum_prefs(prefs)
+        return prefs
+
+    def _forum_add_follow(self, pubkey: str, label: str = '') -> dict:
+        prefs = self._load_forum_prefs()
+        pk = str(pubkey or '').strip()
+        try:
+            from core.nostr_client import normalize_pubkey
+            pk = normalize_pubkey(pk)
+        except Exception:
+            pk = pk.lower()
+        if pk and not any(x.get('pubkey') == pk for x in prefs['follows']):
+            prefs['follows'].append({'pubkey': pk, 'label': (label or '').strip()})
+        self._save_forum_prefs(prefs)
+        return prefs
+
+    def _forum_remove_follow(self, pubkey: str) -> dict:
+        prefs = self._load_forum_prefs()
+        pk = str(pubkey or '').strip().lower()
+        prefs['follows'] = [x for x in prefs['follows'] if str(x.get('pubkey') or '').lower() != pk]
+        self._save_forum_prefs(prefs)
+        return prefs
+
+    # --- Nostr DM / Forums (MVP) ---
+    NOSTR_QUERY_KEYS = ("peer", "compose", "to", "msg", "text", "channel", "refresh", "sent", "error", "ok")
+
+    def _nostr_parse_query(self, url):
+        try:
+            from urllib.parse import urlsplit, parse_qs
+            parts = urlsplit(url)
+            raw = parse_qs(parts.query, keep_blank_values=True)
+            q = {}
+            for key in self.NOSTR_QUERY_KEYS:
+                values = raw.get(key)
+                if values:
+                    q[key] = values[0]
+        except Exception:
+            return {}
+        return {k: v for k, v in q.items() if k in self.NOSTR_QUERY_KEYS}
+
+    def _nostr_ctx(self):
+        from core import nostr_client
+        ident = self._active_identity()
+        keys = {"npub": "", "nsec": "", "privhex": "", "pubhex": ""}
+        if ident:
+            try:
+                from core.nostr import ensure_real_nostr_keys, save_identity_store, upsert_identity
+                ensure_real_nostr_keys(ident)
+                # validate stored keys before using; a broken placeholder/malformed npub must not break DM/forums
+                npub0 = getattr(ident, 'npub', '') or ''
+                nsec0 = getattr(ident, 'nsec', '') or ''
+                try:
+                    keys = nostr_client.ensure_keys_for_identity(npub0, nsec0)
+                except Exception:
+                    # recover by regenerating/repairing from nsec if possible, else fresh local key
+                    keys = nostr_client.ensure_keys_for_identity('', nsec0)
+                if keys.get('npub') != (ident.npub or '') or keys.get('nsec') != (ident.nsec or ''):
+                    ident.npub, ident.nsec = keys.get('npub',''), keys.get('nsec','')
+                    try:
+                        upsert_identity(self.identity_store, ident)
+                        save_identity_store(self.base_dir, self.identity_store)
+                    except Exception:
+                        pass
+            except Exception:
+                # last-resort: generate local key so UI still works
+                try:
+                    keys = nostr_client.ensure_keys_for_identity('', '')
+                except Exception:
+                    keys = {"npub": "", "nsec": "", "privhex": "", "pubhex": ""}
+        return nostr_client, ident, keys
+
+    def _nostr_set_status(self, kind, ok, message):
+        if not hasattr(self, 'nostr_status'):
+            self.nostr_status = {}
+        self.nostr_status[kind] = {"ok": bool(ok), "message": str(message or ''), "at": time.time()}
+
+    def _nostr_refresh_dm_async(self, peer=''):
+        tab = self.current_tab()
+        def work():
+            ok=False; msg=''
+            try:
+                nc, ident, keys = self._nostr_ctx()
+                if not keys.get('privhex') or not keys.get('pubhex'):
+                    raise RuntimeError('Aucune clé Nostr active')
+                res = nc.sync_dms(self.base_dir, keys['privhex'], keys['pubhex'], limit=100)
+                ok=True
+                msg = f"DM synchronisés ({res.get('count',0)} événements)."
+            except Exception as e:
+                msg = str(e)
+            def done():
+                self._nostr_set_status('dm', ok, msg)
+                try:
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://dm'):
+                        tab.webview.load_html(self.render_dm_page(query={'peer':peer}), None)
+                except Exception:
+                    pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _nostr_send_dm_async(self, to_value, text, peer=''):
+        tab = self.current_tab()
+        def work():
+            ok=False; msg=''
+            try:
+                nc, ident, keys = self._nostr_ctx()
+                if not keys.get('privhex') or not keys.get('pubhex'):
+                    raise RuntimeError('Aucune clé Nostr active')
+                res = nc.send_dm(self.base_dir, keys['privhex'], keys['pubhex'], to_value, text)
+                oks = [r for r in (res.get('results') or []) if r.get('ok')]
+                if oks:
+                    ok=True
+                    msg = f"Message envoyé ({len(oks)} relais)."
+                else:
+                    reasons = '; '.join(str(r.get('reason') or r.get('url')) for r in (res.get('results') or [])[:3])
+                    msg = "Échec d'envoi. " + (reasons or '')
+            except Exception as e:
+                msg = str(e)
+            def done():
+                self._nostr_set_status('dm', ok, msg)
+                try:
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://dm'):
+                        q = {'peer': (peer or to_value or '')}
+                        tab.webview.load_html(self.render_dm_page(query=q), None)
+                except Exception:
+                    pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _nostr_refresh_forums_async(self, channel='public'):
+        tab = self.current_tab()
+        def work():
+            ok=False; msg=''
+            try:
+                nc, ident, keys = self._nostr_ctx()
+                res = nc.sync_forum_posts(self.base_dir, channel=channel or 'public', limit=100)
+                ok=True
+                msg = f"Forum synchronisé ({res.get('count',0)} événements)."
+            except Exception as e:
+                msg = str(e)
+            def done():
+                self._nostr_set_status('forums', ok, msg)
+                try:
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://forums'):
+                        tab.webview.load_html(self.render_forums_page(query={'channel':channel or 'public'}), None)
+                except Exception:
+                    pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _nostr_post_forum_async(self, text, channel='public', reply_to='', root_id='', reply_pubkey=''):
+        tab = self.current_tab()
+        def work():
+            ok=False; msg=''
+            try:
+                nc, ident, keys = self._nostr_ctx()
+                if not keys.get('privhex') or not keys.get('pubhex'):
+                    raise RuntimeError('Aucune clé Nostr active')
+                res = nc.publish_forum_post(self.base_dir, keys['privhex'], keys['pubhex'], text, channel=channel or 'public', reply_to=reply_to, root_id=root_id, reply_pubkey=reply_pubkey)
+                oks = [r for r in (res.get('results') or []) if r.get('ok')]
+                if oks:
+                    ok=True
+                    msg = f"Message publié ({len(oks)} relais)."
+                else:
+                    reasons = '; '.join(str(r.get('reason') or r.get('url')) for r in (res.get('results') or [])[:3])
+                    msg = "Échec de publication. " + (reasons or '')
+            except Exception as e:
+                msg = str(e)
+            def done():
+                self._nostr_set_status('forums', ok, msg)
+                try:
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://forums'):
+                        tab.webview.load_html(self.render_forums_page(query={'channel':channel or 'public'}), None)
+                except Exception:
+                    pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _nostr_react_forum_async(self, event_id, target_pubkey, content, channel='public'):
+        tab = self.current_tab()
+        def work():
+            ok=False; msg=''
+            try:
+                nc, ident, keys = self._nostr_ctx()
+                if not keys.get('privhex') or not keys.get('pubhex'):
+                    raise RuntimeError('Aucune clé Nostr active')
+                res = nc.publish_reaction(self.base_dir, keys['privhex'], keys['pubhex'], event_id, target_pubkey, content=content)
+                oks = [r for r in (res.get('results') or []) if r.get('ok')]
+                ok = bool(oks)
+                msg = f"Réaction envoyée ({len(oks)} relais)." if ok else "Échec d'envoi de la réaction."
+            except Exception as e:
+                msg = str(e)
+            def done():
+                self._nostr_set_status('forums', ok, msg)
+                try:
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://forums'):
+                        tab.webview.load_html(self.render_forums_page(query={'channel':channel or 'public'}), None)
+                except Exception:
+                    pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _nostr_repost_forum_async(self, event_id, channel='public'):
+        tab = self.current_tab()
+        def work():
+            ok=False; msg=''
+            try:
+                nc, ident, keys = self._nostr_ctx()
+                if not keys.get('privhex') or not keys.get('pubhex'):
+                    raise RuntimeError('Aucune clé Nostr active')
+                target = nc.get_forum_event(self.base_dir, event_id) or {'id': event_id}
+                res = nc.publish_repost(self.base_dir, keys['privhex'], keys['pubhex'], target, channel=channel or 'public')
+                oks = [r for r in (res.get('results') or []) if r.get('ok')]
+                ok = bool(oks)
+                msg = f"Message republié ({len(oks)} relais)." if ok else "Échec de republication."
+            except Exception as e:
+                msg = str(e)
+            def done():
+                self._nostr_set_status('forums', ok, msg)
+                try:
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://forums'):
+                        tab.webview.load_html(self.render_forums_page(query={'channel':channel or 'public'}), None)
+                except Exception:
+                    pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _nostr_qr_data_uri(self, value: str) -> str:
+        value = (value or '').strip()
+        if not value:
+            return ''
+        try:
+            import io, base64, qrcode
+            qr = qrcode.QRCode(border=1, box_size=6)
+            qr.add_data(value)
+            qr.make(fit=True)
+            img = qr.make_image(fill_color="black", back_color="white").convert('RGB')
+            buf = io.BytesIO()
+            img.save(buf, format='PNG')
+            return 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode('ascii')
+        except Exception:
+            return ''
+
+    def _nostr_peer_avatar_data_uri(self, peer: str, size: int = 40) -> str:
+        peer = (peer or '').strip()
+        if not peer:
+            return ''
+        try:
+            import base64
+            from core.avatars import render_avatar_svg, DEFAULT_AVATAR_STYLE
+            svg = render_avatar_svg('nostr:' + peer, DEFAULT_AVATAR_STYLE)
+            b64 = base64.b64encode(svg.encode('utf-8')).decode('ascii')
+            return f"data:image/svg+xml;base64,{b64}"
+        except Exception:
+            return ''
+
+    def _nostr_decode_qr_image(self, path: str) -> str:
+        # Best-effort decode. pyzbar/zbarimg may not be installed.
+        path = (path or '').strip()
+        if not path:
+            return ''
+        # try pyzbar
+        try:
+            from PIL import Image
+            from pyzbar.pyzbar import decode as zdecode
+            img = Image.open(path)
+            res = zdecode(img)
+            if res:
+                return (res[0].data or b'').decode('utf-8', errors='ignore').strip()
+        except Exception:
+            pass
+        # try zbarimg binary
+        try:
+            import subprocess
+            r = subprocess.run(['zbarimg', '--quiet', '--raw', path], capture_output=True, text=True, timeout=10)
+            out = (r.stdout or '').strip()
+            if out:
+                return out.splitlines()[0].strip()
+        except Exception:
+            pass
+        return ''
+
+    def _nostr_scan_qr_dialog(self):
+        dialog = Gtk.FileChooserDialog(title="Scanner/importer un QR Nostr (image)", parent=self, action=Gtk.FileChooserAction.OPEN)
+        dialog.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        try:
+            f = Gtk.FileFilter(); f.set_name("Images"); 
+            for p in ["*.png","*.jpg","*.jpeg","*.webp","*.bmp"]:
+                f.add_pattern(p)
+            dialog.add_filter(f)
+            allf = Gtk.FileFilter(); allf.set_name("Tous les fichiers"); allf.add_pattern("*"); dialog.add_filter(allf)
+        except Exception:
+            pass
+        resp = dialog.run()
+        filename = dialog.get_filename() if resp == Gtk.ResponseType.OK else ''
+        dialog.destroy()
+        if not filename:
+            return ''
+        decoded = self._nostr_decode_qr_image(filename)
+        if decoded:
+            return decoded
+        self._message("QR Nostr", "Impossible de décoder ce QR automatiquement sur ce système (décodeur QR non installé).\n\nCopiez/collez plutôt le npub, nprofile ou la clé hex du contact.")
+        return ''
+
+    def _linkify_text(self, text: str) -> str:
+        import re, html as _html
+        raw = str(text or '')
+        # Decode common HTML entities from remote content (e.g. &#x27;, &amp;).
+        # Decode first, then escape once for safe HTML text rendering.
+        try:
+            raw = _html.unescape(raw)
+        except Exception:
+            pass
+        # Escape for text nodes (keep UTF-8 apostrophes readable; attrs use quote=True below).
+        s = raw.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
+        # URLs (match on escaped text, then unescape once for href/label)
+        def repl(m):
+            url = _html.unescape(m.group(0))
+            href = html.escape(url, quote=True)
+            label = html.escape(url)
+            return f'<a href="{href}" target="_blank" rel="noopener noreferrer">{label}</a>'
+        s = re.sub(r'https?://[^\s<>"\']+', repl, s)
+        # hashtags (#nostrfr) -> pb://forums?channel=... (must start with a letter to avoid HTML entity fragments)
+        def repl_tag(m):
+            tag = m.group(1)
+            href = 'pb://forums?channel=' + quote(tag.lower(), safe='')
+            return f'<a href="{href}">#{html.escape(tag)}</a>'
+        s = re.sub(r'(?<![\w/])#([A-Za-z][A-Za-z0-9_\-]{1,63})', repl_tag, s)
+        return s
+
+
+    def _local_footer(self, lang=None) -> str:
+        lang = normalize_lang(lang or getattr(self.settings, 'language', None) or 'fr')
+        text = "Merci à l'Espace Informatique de Vincennes pour ce projet open source."
+        if lang == "en":
+            text = "Thanks to Espace Informatique de Vincennes for this open-source project."
+        return f"<footer class='pb-footer' style='margin-top:24px;padding-top:10px;border-top:1px solid var(--border);font-size:11px;color:var(--muted);text-align:center'>{html.escape(text)}</footer>"
+
+    def _local_nav(self, lang=None, active=""):
+        """Menu commun des pages pb:// : icônes seules, nom en infobulle et pour les lecteurs d'écran."""
         lang = normalize_lang(lang or self._effective_lang())
         other = 'en' if lang == 'fr' else 'fr'
         other_name = LANG_NAMES.get(other, other)
-        return ("<div class='links topnav' style='display:flex;gap:14px;align-items:center;flex-wrap:wrap;'>"
-                f"<a href='pb://home'>{i18n_t(lang,'nav.home')}</a>"
-                "<details style='display:inline-block;position:relative;'>"
-                f"<summary style='cursor:pointer;list-style:none;color:var(--accent);font-weight:600;'>{i18n_t(lang,'nav.office')} ▾</summary>"
-                "<div style='position:absolute;left:0;top:1.6em;z-index:20;min-width:180px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:8px 10px;box-shadow:0 8px 20px rgba(0,0,0,.12);'>"
-                "<div><a href='https://proappli.com/writer.php'>Writer</a></div>"
-                "<div><a href='https://proappli.com/tabler.php'>Tabler</a></div>"
-                "<div><a href='https://proappli.com/presenter.php'>Presenter</a></div>"
-                "<div><a href='https://proappli.com/organizer.php'>Organizer</a></div>"
-                "<div><a href='https://proappli.com/quicktasks.php'>QuickTasks</a></div>"
+
+        def link(key, href):
+            label = html.escape(i18n_t(lang, 'nav.' + key), quote=True)
+            current = " aria-current='page'" if key == active else ""
+            return f"<a class='navicon' href='{href}' title='{label}' aria-label='{label}'{current}>{nav_icon(key)}</a>"
+
+        office = html.escape(i18n_t(lang, 'nav.office'), quote=True)
+        return ("<nav class='topnav'>"
+                + link('home', 'pb://home') +
+                "<details class='navmenu'>"
+                f"<summary class='navicon' title='{office}' aria-label='{office}'>{nav_icon('office')}</summary>"
+                "<div class='navdrop'>"
+                "<a href='https://proappli.com/writer.php'>Writer</a>"
+                "<a href='https://proappli.com/tabler.php'>Tabler</a>"
+                "<a href='https://proappli.com/presenter.php'>Presenter</a>"
+                "<a href='https://proappli.com/organizer.php'>Organizer</a>"
+                "<a href='https://proappli.com/quicktasks.php'>QuickTasks</a>"
                 "</div></details>"
-                f"<a href='pb://news'>{i18n_t(lang,'nav.news')}</a>"
-                f"<a href='pb://weather'>{i18n_t(lang,'nav.weather')}</a>"
-                f"<a href='pb://music'>{i18n_t(lang,'nav.music')}</a>"
-                f"<a href='pb://play'>{i18n_t(lang,'nav.play')}</a>"
-                f"<a href='pb://mail'>{i18n_t(lang,'nav.mail')}</a>"
-                f"<a href='pb://about?lang={lang}'>{i18n_t(lang,'nav.about')}</a>"
-                f"<span style='margin-left:auto;font-size:13px'><a href='pb://action/set-lang?lang={other}' title='{i18n_t(lang,'lang.label')}'>{other_name}</a></span>"
-                "</div>")
+                + link('news', 'pb://news')
+                + link('weather', 'pb://weather')
+                + link('music', 'pb://music')
+                + link('play', 'pb://play')
+                + link('mail', 'pb://mail')
+                + link('dm', 'pb://dm')
+                + link('forums', 'pb://forums')
+                + link('videos', 'pb://videos')
+                + link('about', f'pb://about?lang={lang}') +
+                f"<a class='navicon navlang' href='pb://action/set-lang?lang={other}' title='{other_name}' aria-label='{other_name}'>{other.upper()}</a>"
+                "</nav>")
 
     def __init__(self):
         super().__init__(title="Private Browser")
@@ -802,6 +1443,72 @@ class PrivateBrowser(Gtk.Window):
                 self.filter_store = None
         self.new_tab(self.settings.home_url)
 
+    def _active_nostr_keypair(self):
+        ident = self._active_identity()
+        if not ident:
+            raise RuntimeError('Aucune identité Nostr active')
+        from core.nostr_nip import ensure_nostr_keys
+        from core.nostr import ensure_real_nostr_keys, save_identity_store, upsert_identity
+        changed = False
+        try:
+            changed = ensure_real_nostr_keys(ident)
+        except Exception:
+            changed = False
+        npub, nsec, sk, pk = ensure_nostr_keys(ident.npub or '', ident.nsec or '')
+        if (npub != (ident.npub or '')) or (nsec != (ident.nsec or '')):
+            ident.npub, ident.nsec = npub, nsec
+            changed = True
+        if changed:
+            try:
+                upsert_identity(self.identity_store, ident)
+                save_identity_store(self.base_dir, self.identity_store)
+            except Exception:
+                pass
+        if not sk or not pk:
+            raise RuntimeError('Clé Nostr privée indisponible')
+        return ident, sk, pk
+
+    def handle_videos_bridge(self, method: str, params: dict):
+        """Local IPC for pb://videos (step 1/2 skeleton). Network only via core provider code."""
+        params = params or {}
+        version = 1
+        from core import videos as pv
+        if method == 'video.search':
+            q = str(params.get('query') or '').strip()
+            page = int(params.get('page') or 1)
+            provider = str(params.get('provider') or 'peertube')
+            if not q:
+                return {"version": version, "ok": True, "items": [], "page": page, "note": "Requête vide."}
+            return pv.search_videos(q, page=page, limit=18, provider=provider)
+        if method == 'video.detail':
+            ref = params.get('ref') or {}
+            return pv.get_video_detail(ref)
+        if method == 'video.stream':
+            ref = params.get('ref') or {}
+            return pv.resolve_stream(ref)
+        if method == 'video.providers':
+            return {"version": version, "ok": True, "items": [{"id": "peertube", "name": "PeerTube (SepiaSearch)", "enabled": True}]}
+        raise RuntimeError('Méthode vidéo non supportée: ' + method)
+
+    def handle_nostr_bridge(self, method: str, params: dict):
+        method = (method or '').strip()
+        params = params or {}
+        if method == 'signEvent':
+            ident, sk, pk = self._active_nostr_keypair()
+            ev = params.get('event') or {}
+            if not isinstance(ev, dict):
+                raise RuntimeError('Événement Nostr invalide')
+            # Never trust remote pubkey
+            ev['pubkey'] = pk
+            from core.nostr_nip import sign_event
+            signed = sign_event(ev, sk, pk)
+            return signed
+        if method == 'nip04.encrypt':
+            raise RuntimeError('nip04.encrypt non implémenté')
+        if method == 'nip04.decrypt':
+            raise RuntimeError('nip04.decrypt non implémenté')
+        raise RuntimeError('Méthode Nostr non supportée: ' + method)
+
     def _active_identity(self):
         ident = get_active_identity(self.identity_store)
         self.identity = ident
@@ -841,10 +1548,40 @@ class PrivateBrowser(Gtk.Window):
 
     def nip07_script(self) -> str:
         ident = self._active_identity()
-        pubkey = ((ident.npub if ident else "") or "").replace("\\", "\\\\").replace('"', '\\"')
-        name = (((ident.label) if ident else "") or "").replace("\\", "\\\\").replace('"', '\\"')
-        # Inject active identity for stub; real signing bridge comes next.
-        return f'window.__pb_nostr_pubkey = "{pubkey}";\nwindow.__pb_identity_name = "{name}";\n' + NIP07_STUB_JS
+        pubhex = ""
+        can_sign = False
+        name = (((ident.label) if ident else "") or "")
+        try:
+            from core.nostr_nip import ensure_nostr_keys
+            from core.nostr import ensure_real_nostr_keys, save_identity_store, upsert_identity
+            if ident:
+                try:
+                    changed = ensure_real_nostr_keys(ident)
+                except Exception:
+                    changed = False
+                npub, nsec, sk, pk = ensure_nostr_keys(ident.npub or '', ident.nsec or '')
+                if (npub != (ident.npub or '')) or (nsec != (ident.nsec or '')):
+                    ident.npub, ident.nsec = npub, nsec
+                    changed = True
+                if changed:
+                    try:
+                        upsert_identity(self.identity_store, ident)
+                        save_identity_store(self.base_dir, self.identity_store)
+                    except Exception:
+                        pass
+                pubhex = pk or ""
+                can_sign = bool(sk)
+        except Exception:
+            pubhex = ""
+            can_sign = False
+        pubkey = (pubhex or "").replace("\\", "\\\\").replace('"', '\\"')
+        name = name.replace("\\", "\\\\").replace('"', '\\"')
+        return (
+            f'window.__pb_nostr_pubkey_hex = "{pubkey}";\n'
+            f'window.__pb_nostr_can_sign = {"true" if can_sign else "false"};\n'
+            f'window.__pb_identity_name = "{name}";\n'
+            + NIP07_STUB_JS
+        )
 
     def _ensure_default_lists(self):
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -985,6 +1722,15 @@ class PrivateBrowser(Gtk.Window):
         self.shield_btn.connect("clicked", self._show_site_menu)
         toolbar.pack_start(self.shield_btn, False, False, 0)
 
+        self.yt_alt_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.yt_alt_label = Gtk.Label(label="Vidéo:")
+        self.yt_alt_box.pack_start(self.yt_alt_label, False, False, 2)
+        self.yt_alt_buttons_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.yt_alt_box.pack_start(self.yt_alt_buttons_box, False, False, 0)
+        toolbar.pack_start(self.yt_alt_box, False, False, 0)
+        self.yt_alt_box.set_no_show_all(True)
+        self.yt_alt_box.hide()
+
         self.url_entry = Gtk.Entry()
         self.url_entry.set_placeholder_text("Search or enter address")
         try:
@@ -1053,6 +1799,11 @@ class PrivateBrowser(Gtk.Window):
         sidebar.pack_start(side_header, False, False, 0)
         self.side_tabs_btn = Gtk.ToggleButton(label="Onglets")
         self.side_bm_btn = Gtk.ToggleButton(label="Favoris")
+        try:
+            self.side_tabs_btn.set_name("pb-side-tabs")
+            self.side_bm_btn.set_name("pb-side-bookmarks")
+        except Exception:
+            pass
         self.side_tabs_btn.set_active(True)
         self.side_bm_btn.set_active(False)
         self.side_tabs_btn.connect("toggled", self._on_sidebar_mode_toggled, "tabs")
@@ -1325,11 +2076,15 @@ class PrivateBrowser(Gtk.Window):
     def close_tab(self, tab: BrowserTab):
         # Stop media/network activity before dropping the tab (prevents audio continuing after close).
         try:
-            tab.webview.try_close()
+            tab._stop_media()
         except Exception:
             pass
         try:
             tab.webview.stop_loading()
+        except Exception:
+            pass
+        try:
+            tab.webview.try_close()
         except Exception:
             pass
         try:
@@ -1380,6 +2135,13 @@ class PrivateBrowser(Gtk.Window):
         elif t.startswith(("https://",)):
             t = clean_url(t)
         elif t.startswith(("about:", "file:", "pb:")):
+            # Canonicalize pb:videos (spec form) to pb://videos (current internal form).
+            tl = t.lower()
+            if tl == 'pb:videos' or tl.startswith('pb:videos?') or tl.startswith('pb:videos#') or tl.startswith('pb:videos/'):
+                rest = t[len('pb:videos'):]
+                if rest.startswith('/'):
+                    return 'pb://videos' + rest
+                return 'pb://videos' + rest
             return t
         else:
             t = clean_url("https://" + t)
@@ -1399,10 +2161,48 @@ class PrivateBrowser(Gtk.Window):
     def _on_url_activate(self, _entry):
         self.open_url(self.url_entry.get_text())
 
+    def _update_yt_alt_buttons(self, url: str):
+        box = getattr(self, 'yt_alt_box', None)
+        inner = getattr(self, 'yt_alt_buttons_box', None)
+        if box is None or inner is None:
+            return
+        # clear previous buttons
+        for child in list(inner.get_children()):
+            try:
+                inner.remove(child)
+                child.destroy()
+            except Exception:
+                pass
+        targets = []
+        try:
+            if is_youtube_url(url or ''):
+                targets = youtube_alt_targets(url or '', self.settings)
+        except Exception:
+            targets = []
+        # Don't show the current host as redundant? keep all; user can choose.
+        if not targets:
+            box.hide()
+            return
+        # Avoid showing buttons when only one target
+        if len(targets) <= 1:
+            box.hide()
+            return
+        cur = (url or '').strip()
+        for label, target in targets:
+            if target == cur:
+                continue
+            b = Gtk.Button(label=label)
+            b.set_tooltip_text(target)
+            b.connect('clicked', lambda _b, u=target: self.open_url(u))
+            inner.pack_start(b, False, False, 0)
+        inner.show_all()
+        box.show_all()
+
     def sync_url_entry(self, tab: BrowserTab):
         cur = self.current_tab()
         if cur is tab:
             self.url_entry.set_text(tab.uri)
+            self._update_yt_alt_buttons(tab.uri)
 
     def should_allow(self, url: str, tab: BrowserTab, count: bool = True, record_only: bool = False) -> bool:
         if not url or url.startswith(("about:", "data:", "blob:", "pb:", "file:")):
@@ -1532,6 +2332,9 @@ class PrivateBrowser(Gtk.Window):
         add_item(m_view, "Page musique (radios)", lambda: self.open_url('pb://music'))
         add_item(m_view, "Page jeux (Play)", lambda: self.open_url('pb://play'))
         add_item(m_view, "Page messagerie (Mail)", lambda: self.open_url('pb://mail'))
+        add_item(m_view, "DM Nostr (messages privés)", lambda: self.open_url('pb://dm'))
+        add_item(m_view, "Forums Nostr (publics)", lambda: self.open_url('pb://forums'))
+        add_item(m_view, "Vidéos (pb://videos, expérimental)", lambda: self.open_url('pb://videos'))
         add_item(m_view, "Plein écran (F11)", lambda: self.set_game_fullscreen(not self._fs_mode))
         add_item(m_view, "Zoom + (basique)", lambda: self._adjust_zoom(0.1))
         add_item(m_view, "Zoom - (basique)", lambda: self._adjust_zoom(-0.1))
@@ -1801,7 +2604,7 @@ class PrivateBrowser(Gtk.Window):
 </head>
 <body>
   <div class='wrap'>
-    """ + self._local_nav(lang) + """
+    """ + self._local_nav(lang, 'home') + """
 
     <form method='GET' action='pb://action/search' class='home-search'>
       <input type='text' name='q' placeholder='""" + html.escape(i18n_t(lang,'home.search_placeholder'), quote=True) + """' autofocus aria-label='""" + html.escape(i18n_t(lang,'home.search_label'), quote=True) + """'>
@@ -1820,10 +2623,846 @@ class PrivateBrowser(Gtk.Window):
     </div>
 
     <p class='home-note'>""" + html.escape(i18n_t(lang,'home.subtitle')) + """</p>
+  """ + self._local_footer(lang) + """
   </div>
 </body>
 </html>"""
 
+    def render_dm_page(self, lang: str = "fr", query=None, loading=False) -> str:
+        lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
+        q = dict(query or {})
+        from core import nostr_client as nc
+        ident = self._active_identity()
+        keys = {"npub":"", "pubhex":""}
+        try:
+            _nc, _ident, k = self._nostr_ctx()
+            keys = k or keys
+        except Exception:
+            pass
+        npub = html.escape((getattr(ident, "npub", "") or keys.get("npub") or "—"))
+        name = html.escape((getattr(ident, "label", "") or "—"))
+        peer = (q.get('peer') or q.get('to') or '').strip()
+        status = (getattr(self, 'nostr_status', {}) or {}).get('dm') or {}
+        peers = []
+        messages = []
+        contacts = {}
+        try:
+            peers = nc.list_dm_peers(self.base_dir)
+        except Exception:
+            peers = []
+        if not peer and peers:
+            peer = str(peers[0].get('peer') or '')
+        if peer:
+            try:
+                messages = nc.list_dms(self.base_dir, peer, limit=200)
+            except Exception:
+                messages = []
+        try:
+            from core.storage import get_contacts_by_pubkeys
+            pubkeys = [str(it.get('peer') or '') for it in peers]
+            if peer:
+                pubkeys.append(peer)
+            contacts = get_contacts_by_pubkeys(self.base_dir, pubkeys)
+        except Exception:
+            contacts = {}
+        def fmt_ts(ts):
+            try:
+                return time.strftime('%d/%m %H:%M', time.localtime(int(ts))) if ts else ''
+            except Exception:
+                return ''
+        def short(v, n=18):
+            v = str(v or '')
+            return v if len(v) <= n else v[:n] + '…'
+        def contact_label(pk):
+            pk = str(pk or '').strip().lower()
+            c = contacts.get(pk) or {}
+            label = str(c.get('nickname') or c.get('display_name') or c.get('name') or '').strip()
+            if label:
+                return label
+            try:
+                from core.nostr_nip import nip19_encode
+                return short(nip19_encode('npub', bytes.fromhex(pk)), 22)
+            except Exception:
+                return short(pk, 22)
+        if lang == "en":
+            title = "DM"
+            intro = "Nostr private messages (NIP-04 + NIP-17/NIP-44) via relays. Local cache only."
+            id_title = "Active Nostr identity"
+            conv_title = "Conversations"
+            conv_empty = "No conversations yet. Click Refresh."
+            compose_title = "New / reply"
+            to_label = "Recipient (npub, nprofile or hex pubkey)"
+            msg_label = "Message"
+            btn = "Send"
+            refresh = "Refresh"
+            loading_txt = "Syncing / sending..."
+            status_title = "Status"
+        else:
+            title = "DM"
+            intro = "Messages privés Nostr (NIP-04 + NIP-17/NIP-44) via relais. Cache local uniquement."
+            id_title = "Identité Nostr active"
+            conv_title = "Conversations"
+            conv_empty = "Aucune conversation pour l’instant. Cliquez sur Rafraîchir."
+            compose_title = "Nouveau message / répondre"
+            to_label = "Destinataire (npub, nprofile ou clé publique hex)"
+            msg_label = "Message"
+            btn = "Envoyer"
+            refresh = "Rafraîchir"
+            loading_txt = "Synchronisation / envoi..."
+            status_title = "Statut"
+        status_html = ''
+        if loading:
+            status_html = f"<div class='mail-status'>⏳ <strong>{html.escape(loading_txt)}</strong></div>"
+        elif status.get('message'):
+            cls = 'ok' if status.get('ok') else 'err'
+            status_html = f"<div class='mail-status {cls}'>{html.escape(str(status.get('message')))}</div>"
+        peer_items = []
+        for it in peers:
+            ppeer = str(it.get('peer') or '')
+            sel = ' style="border-color:var(--accent);"' if ppeer == peer else ''
+            av = self._nostr_peer_avatar_data_uri(ppeer, 40)
+            av_html = f"<img src='{av}' alt='' style='width:36px;height:36px;border-radius:10px;border:1px solid var(--border);background:var(--surface);flex:0 0 auto'/>" if av else "<div style='width:36px;height:36px;border-radius:10px;border:1px solid var(--border);background:var(--surface);display:flex;align-items:center;justify-content:center;flex:0 0 auto'>👤</div>"
+            peer_items.append(
+                f"<a class='dm-peer' href='pb://dm?peer={quote(ppeer, safe='')}'{sel}>"
+                f"{av_html}"
+                f"<div style='min-width:0'>"
+                f"<div class='dm-peer-name'>{html.escape(contact_label(ppeer))}</div>"
+                f"<div class='dm-peer-last'>{html.escape(short(it.get('last_content') or '', 42))}</div>"
+                f"</div></a>"
+            )
+        peers_html = "\n".join(peer_items) if peer_items else f"<div class='dm-msg'><span class='note'>{html.escape(conv_empty)}</span></div>"
+
+        peer_avatar_html = ''
+        if peer:
+            avp = self._nostr_peer_avatar_data_uri(peer, 48)
+            avp_html = f"<img src='{avp}' alt='' style='width:40px;height:40px;border-radius:12px;border:1px solid var(--border);background:var(--surface)'/>" if avp else "<div style='width:40px;height:40px;border-radius:12px;border:1px solid var(--border);background:var(--surface);display:flex;align-items:center;justify-content:center'>👤</div>"
+            peer_avatar_html = f"<div style='display:flex;gap:10px;align-items:center;margin:6px 0 10px 0'>{avp_html}<div style='min-width:0'><div style='font-weight:700;word-break:break-all'>{html.escape(contact_label(peer))}</div><div class='note' style='word-break:break-all'>{html.escape(peer)}</div></div></div>"
+
+        msg_html = []
+        for m in messages:
+            out = str(m.get('direction') or '') == 'out'
+            who = 'Moi' if out else short(m.get('pubkey') or peer, 16)
+            cls = 'out' if out else 'in'
+            avm = ''
+            if not out:
+                avs = self._nostr_peer_avatar_data_uri(peer, 28)
+                avm = f"<img src='{avs}' alt='' style='width:24px;height:24px;border-radius:8px;border:1px solid var(--border);vertical-align:middle;margin-right:6px'/>" if avs else ""
+            msg_html.append(
+                f"<div class='dm-bubble {cls}'>"
+                f"<div class='dm-meta'>{avm}{html.escape(who)} · {html.escape(fmt_ts(m.get('created_at')))}</div>"
+                f"<div class='dm-text'>{html.escape(str(m.get('content') or ''))}</div>"
+                f"</div>"
+            )
+        thread_html = peer_avatar_html + ("\n".join(msg_html) if msg_html else f"<div class='dm-msg'><span class='note'>{html.escape('Sélectionnez une conversation ou envoyez un message.' if lang!='en' else 'Select a conversation or send a message.')}</span></div>")
+        peer_val = html.escape(peer, quote=True)
+        # QR for my profile (local, no network)
+        my_npub = (keys.get('npub') or getattr(ident, 'npub', '') or '')
+        my_qr = self._nostr_qr_data_uri(my_npub)
+        qr_img = f"<img src='{my_qr}' alt='QR npub' style='width:180px;height:180px;border-radius:12px;border:1px solid var(--border);background:#fff;padding:6px'/>" if my_qr else "<div class='note'>QR indisponible</div>"
+        qr_title = 'Mon QR (profil)' if lang != 'en' else 'My profile QR'
+        qr_note = 'Scanne ce QR depuis Primal pour ouvrir ton profil. Tu peux aussi scanner un QR (image) pour remplir le destinataire.' if lang != 'en' else 'Scan this QR from Primal to open your profile. You can also scan a QR image to fill recipient.'
+        scan_label = 'Scanner QR (image)' if lang != 'en' else 'Scan QR (image)'
+
+        # Avatar
+        avatar_img = ""
+        try:
+            av = self._avatar_pixbuf(ident, 96) if ident else None
+            if av is not None:
+                import base64, tempfile
+                # save pixbuf to temp png bytes via GdkPixbuf
+                ok, buf = av.save_to_bufferv('png', [], [])
+                if ok and buf:
+                    b64 = base64.b64encode(bytes(buf)).decode('ascii')
+                    avatar_img = f"<img src='data:image/png;base64,{b64}' alt='avatar' style='width:96px;height:96px;border-radius:18px;border:1px solid var(--border);background:var(--surface2);object-fit:cover'/>"
+        except Exception:
+            avatar_img = ""
+        if not avatar_img:
+            avatar_img = "<div style='width:96px;height:96px;border-radius:18px;border:1px solid var(--border);background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:32px'>👤</div>" 
+        return f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>{html.escape(title)}</title>{self._page_style()}
+<style>
+.dm-grid{{display:grid;grid-template-columns:320px 1fr;gap:16px}}
+.dm-peer{{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface2);margin:8px 0;text-decoration:none;color:var(--text)}}
+.dm-peer:hover{{border-color:var(--accent);text-decoration:none}}
+.dm-peer-name{{font-weight:700;font-size:13px;word-break:break-all}}
+.dm-peer-last{{font-size:12px;color:var(--muted);margin-top:4px}}
+.dm-thread{{min-height:220px;max-height:50vh;overflow:auto;padding:4px}}
+.dm-bubble{{max-width:85%;padding:10px 12px;border:1px solid var(--border);border-radius:12px;margin:8px 0;background:var(--surface2)}}
+.dm-bubble.out{{margin-left:auto;background:rgba(90,140,255,.12)}}
+.dm-meta{{font-size:11px;color:var(--muted);margin-bottom:4px}}
+.dm-text{{white-space:pre-wrap;word-break:break-word}}
+.dm-compose input,.dm-compose textarea{{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);margin-top:6px}}
+.dm-compose textarea{{min-height:110px;resize:vertical}}
+.dm-actions{{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}}
+.btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:700;cursor:pointer}}
+.btn.primary{{background:var(--accent);color:#fff;border-color:var(--accent)}}
+.mail-status{{padding:10px 12px;border-radius:10px;margin:10px 0;background:var(--surface2);border:1px solid var(--border)}}
+.mail-status.err{{border-color:#d66}}
+.mail-status.ok{{border-color:#6a6}}
+.dm-conv-head{{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}}
+.dm-conv-head h2{{margin:0}}
+@media (max-width:900px){{.dm-grid{{grid-template-columns:1fr}} .dm-bubble{{max-width:100%}}}}
+</style></head><body><div class='wrap'>
+{self._local_nav(lang, 'dm')}
+<h1>{html.escape(title)}</h1>
+<p class='note'>{html.escape(intro)}</p>
+{status_html}
+<div class='box'>
+  <h2>{html.escape(id_title)}</h2>
+  <div style='display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start'>
+    <div style='display:flex;gap:14px;align-items:flex-start;flex:1;min-width:280px'>
+      <div>{avatar_img}</div>
+      <div style='min-width:0'>
+        <p style='margin-top:0'><strong>{name}</strong><br><code style='word-break:break-all'>{npub}</code></p>
+        <p class='note'>NIP-07 + NIP-04/NIP-17 (NIP-44). Relais: {html.escape(', '.join(nc.DEFAULT_RELAYS[:2]))}…</p>
+      </div>
+    </div>
+    <div>
+      <div style='font-weight:700;margin-bottom:6px'>{html.escape(qr_title)}</div>
+      {qr_img}
+      <div class='note' style='max-width:220px;margin-top:8px'>{html.escape(qr_note)}</div>
+      <div class='note' style='max-width:220px;margin-top:8px'>{('Comptes francophones : ' if lang!='en' else 'French-speaking accounts: ')}<a href='https://nostrmap.fr/'>nostrmap.fr</a></div>
+    </div>
+  </div>
+</div>
+<div class='dm-grid'>
+  <div class='box'>
+    <div class='dm-conv-head'>
+      <h2>{html.escape(conv_title)}</h2>
+      <a class='btn' href='pb://action/dm-sync?peer={quote(peer, safe="")}'>↻ {html.escape(refresh)}</a>
+    </div>
+    {peers_html}
+  </div>
+  <div class='box'>
+    <h2>{html.escape(compose_title)}</h2>
+    <div class='dm-thread'>{thread_html}</div>
+    <form method='GET' action='pb://action/dm-send' class='dm-compose' style='margin-top:12px'>
+      <label>{html.escape(to_label)}<input type='text' name='to' value='{peer_val}' placeholder='npub1... / nprofile1... / hex'></label>
+      <div style='height:10px'></div>
+      <label>{html.escape(msg_label)}<textarea name='msg' placeholder='...'></textarea></label>
+      <div class='dm-actions'>
+        <button class='btn primary' type='submit'>{html.escape(btn)}</button>
+        <a class='btn' href='pb://action/dm-scan-qr'>{html.escape(scan_label)}</a>
+      </div>
+    </form>
+  </div>
+</div>
+</div>
+{self._local_footer(lang)}
+</body></html>"""
+
+    def render_videos_page(self, lang: str = "fr", query=None) -> str:
+        lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
+        q = dict(query or {})
+        initial_q = html.escape(str(q.get('q') or q.get('query') or ''), quote=True)
+        title = "Vidéos" if lang != "en" else "Videos"
+        intro = ("Page locale expérimentale. Recherche multi-sources via le cœur local (pas de requête réseau directe depuis la page). "
+                 "Cliquez sur une vignette pour lancer la lecture.") if lang != "en" else (
+                 "Experimental local page. Multi-source search goes through the local core (no direct network requests from the page). "
+                 "Click a thumbnail to play.")
+        lbl_search = "Rechercher une vidéo..." if lang != "en" else "Search videos..."
+        lbl_search_btn = "Rechercher" if lang != "en" else "Search"
+        lbl_test = "Test support média" if lang != "en" else "Media support test"
+        lbl_ready = "Prêt. Recherche PeerTube via SepiaSearch (cœur local, sans tracking page)." if lang != "en" else "Ready. PeerTube search via SepiaSearch (local core, no page-side tracking)."
+        lbl_sources = ("Sources actuelles : PeerTube. TikTok/Instagram : pas d’API publique stable intégrée pour l’instant (à évaluer plus tard via connecteurs dédiés/prévisualisations officielles)." if lang != "en"
+                       else "Current sources: PeerTube. TikTok/Instagram: no stable public API integrated yet (to evaluate later via dedicated connectors/official embeds).")
+        lbl_log = "Journal IPC" if lang != "en" else "IPC log"
+        lbl_player = "Lecteur" if lang != "en" else "Player"
+        lbl_fullscreen = "Plein écran" if lang != "en" else "Fullscreen"
+        lbl_exit_fullscreen = "Quitter le plein écran" if lang != "en" else "Exit fullscreen"
+        lbl_close = "Fermer" if lang != "en" else "Close"
+        lbl_results = "Résultats" if lang != "en" else "Results"
+        lbl_no_results = "Aucun résultat." if lang != "en" else "No results."
+        lbl_resolving = "Résolution du flux…" if lang != "en" else "Resolving stream…"
+        lbl_no_stream = "Aucun flux exploitable retourné." if lang != "en" else "No playable stream returned."
+        lbl_embed = "Pas de flux direct lisible. Ouvrir l’embed" if lang != "en" else "No direct playable stream. Open embed"
+        lbl_open_source = "Source" if lang != "en" else "Source"
+        lbl_playing = "Lecture en cours (flux localement résolu)." if lang != "en" else "Playing (stream resolved locally)."
+
+        return f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>{html.escape(title)}</title>{self._page_style()}
+<style>
+.v-grid{{display:grid;grid-template-columns:320px 1fr;gap:16px}}
+.v-box{{padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}}
+.v-muted{{color:var(--muted);font-size:13px}}
+.v-input{{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)}}
+.v-btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:700;cursor:pointer}}
+.v-btn.primary{{background:var(--accent);color:#fff;border-color:var(--accent)}}
+.v-row{{display:flex;gap:8px;flex-wrap:wrap;align-items:center}}
+.v-results{{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}}
+.v-card{{border:1px solid var(--border);border-radius:12px;background:var(--surface2);padding:10px}}
+.v-card:hover{{border-color:var(--accent)}}
+.v-thumb-btn{{display:block;padding:0;margin:0;border:0;background:none;width:100%;cursor:pointer;text-align:left}}
+.v-thumb{{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:#0002;border:1px solid var(--border);display:block}}
+.v-thumb-placeholder{{display:flex;align-items:center;justify-content:center;color:#888;font-size:12px;aspect-ratio:16/9;border-radius:8px;background:#0002;border:1px solid var(--border)}}
+.v-title{{font-weight:700;margin:8px 0 4px 0;font-size:14px;line-height:1.3}}
+.v-title a{{color:inherit;text-decoration:none}}
+.v-title a:hover{{text-decoration:underline}}
+.v-meta{{font-size:12px;color:var(--muted)}}
+.v-player-wrap{{margin-bottom:14px;display:none}}
+.v-player-wrap.active{{display:block}}
+.v-player video{{width:100%;max-height:56vh;background:#000;border-radius:10px}}
+.v-player:fullscreen,.v-player:-webkit-full-screen{{background:#000;padding:0;border-radius:0}}
+.v-player:fullscreen video,.v-player:-webkit-full-screen video{{max-height:100vh;height:100vh;width:100vw;border-radius:0}}
+pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--surface2);border:1px solid var(--border);padding:10px;border-radius:10px;max-height:220px;overflow:auto}}
+@media (max-width:900px){{.v-grid{{grid-template-columns:1fr}}}}
+</style></head><body><div class='wrap'>
+{self._local_nav(lang, 'videos')}
+<h1>{html.escape(title)}</h1>
+<p class='note'>{html.escape(intro)}</p>
+<div class='v-grid'>
+  <div class='v-box'>
+    <h2 style='margin-top:0'>{('Recherche' if lang!='en' else 'Search')}</h2>
+    <div class='v-row'>
+      <input id='q' class='v-input' value='{initial_q}' placeholder='{html.escape(lbl_search, quote=True)}'>
+    </div>
+    <div class='v-row' style='margin-top:10px'>
+      <button class='v-btn primary' id='btn-search'>{html.escape(lbl_search_btn)}</button>
+      <button class='v-btn' id='btn-test'>{html.escape(lbl_test)}</button>
+    </div>
+    <p class='v-muted' id='status'>{html.escape(lbl_ready)}</p>
+    <p class='v-muted' style='margin-top:8px'>{html.escape(lbl_sources)}</p>
+    <h3>{html.escape(lbl_log)}</h3>
+    <pre class='v-log' id='log'></pre>
+  </div>
+  <div class='v-box'>
+    <div id='player-wrap' class='v-player-wrap'>
+      <div class='v-row' style='justify-content:space-between;margin-bottom:8px'>
+        <h2 style='margin:0' id='player-title-wrap'><span id='player-title'>{html.escape(lbl_player)}</span></h2>
+        <div class='v-row'>
+          <button class='v-btn' id='btn-fullscreen' type='button'>{html.escape(lbl_fullscreen)}</button>
+          <button class='v-btn' id='btn-close-player' type='button'>{html.escape(lbl_close)}</button>
+        </div>
+      </div>
+      <div class='v-player' id='player-box'>
+        <video id='player' controls playsinline></video>
+      </div>
+      <p class='v-muted' id='player-meta'></p>
+    </div>
+    <h2 id='results-title' style='margin-top:0'>{html.escape(lbl_results)}</h2>
+    <div id='results' class='v-results'></div>
+  </div>
+</div>
+</div>
+<script>
+const PBV = (() => {{
+  const pending = new Map();
+  let seq = 0;
+  function log(msg) {{
+    const el = document.getElementById('log');
+    const line = '[' + new Date().toLocaleTimeString() + '] ' + msg;
+    el.textContent = line + '\\n' + el.textContent;
+  }}
+  window.__pb_videos_resolve = (id, payloadJson) => {{
+    const p = pending.get(id); if (!p) return; pending.delete(id);
+    try {{ p.resolve(JSON.parse(payloadJson)); }} catch(e) {{ p.resolve(payloadJson); }}
+  }};
+  window.__pb_videos_reject = (id, err) => {{
+    const p = pending.get(id); if (!p) return; pending.delete(id); p.reject(new Error(String(err||'error')));
+  }};
+  function call(method, params) {{
+    return new Promise((resolve, reject) => {{
+      const id = 'v' + (++seq) + '-' + Math.random().toString(16).slice(2);
+      pending.set(id, {{resolve, reject}});
+      try {{
+        const payload = JSON.stringify({{id, method, params: params||{{}}}});
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pbVideos) {{
+          window.webkit.messageHandlers.pbVideos.postMessage(payload);
+        }} else {{
+          pending.delete(id);
+          reject(new Error('pbVideos bridge unavailable'));
+        }}
+      }} catch(e) {{ pending.delete(e); reject(e); }}
+    }});
+  }}
+  return {{call, log}};
+}})();
+
+function esc(s){{ return String(s||'').replace(/[&<>"']/g, c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c])); }}
+const I18N = {{
+  noResults: {json.dumps(lbl_no_results)},
+  resolving: {json.dumps(lbl_resolving)},
+  noStream: {json.dumps(lbl_no_stream)},
+  embed: {json.dumps(lbl_embed)},
+  source: {json.dumps(lbl_open_source)},
+  playing: {json.dumps(lbl_playing)},
+  fullscreen: {json.dumps(lbl_fullscreen)},
+  exitFullscreen: {json.dumps(lbl_exit_fullscreen)},
+  player: {json.dumps(lbl_player)},
+}};
+
+let LAST_ITEMS = [];
+let CURRENT_ITEM = null;
+
+async function runSearch() {{
+  const q = document.getElementById('q').value.trim();
+  const status = document.getElementById('status');
+  status.textContent = '…';
+  try {{
+    const res = await PBV.call('video.search', {{query:q, page:1, filters:{{}} }});
+    PBV.log('video.search OK: ' + (res.items?res.items.length:0) + ' items');
+    status.textContent = (res.note || 'OK');
+    renderResults(res.items || []);
+  }} catch(e) {{
+    PBV.log('video.search ERR: ' + e.message);
+    status.textContent = 'Erreur: ' + e.message;
+  }}
+}}
+
+function renderResults(items) {{
+  LAST_ITEMS = Array.isArray(items) ? items : [];
+  const root = document.getElementById('results');
+  if (!LAST_ITEMS.length) {{ root.innerHTML = '<div class="v-muted">' + esc(I18N.noResults) + '</div>'; return; }}
+  root.innerHTML = LAST_ITEMS.map((it, idx) => {{
+    const thumb = it.thumbnail
+      ? `<img class="v-thumb" loading="lazy" src="${{esc(it.thumbnail)}}" alt="">`
+      : `<div class="v-thumb-placeholder">PB Videos</div>`;
+    const dur = it.durationSec ? ` · ${{Math.floor(it.durationSec/60)}}:${{String(it.durationSec%60).padStart(2,'0')}}` : '';
+    const views = (it.views !== null && it.views !== undefined) ? ` · ${{esc(it.views)}} vues` : '';
+    return `
+    <div class="v-card">
+      <button class="v-thumb-btn" data-play="${{idx}}" title="${{esc(it.title||'')}}">
+        ${{thumb}}
+      </button>
+      <div class="v-title">${{it.url ? `<a href="${{esc(it.url)}}">${{esc(it.title)}}</a>` : esc(it.title)}}</div>
+      <div class="v-meta">${{esc(it.channel||'')}} · ${{esc(it.provider||'')}}${{dur}}${{views}}</div>
+    </div>`;
+  }}).join('');
+  root.querySelectorAll('[data-play]').forEach(btn => {{
+    btn.addEventListener('click', () => {{
+      const i = parseInt(btn.getAttribute('data-play')||'-1', 10);
+      const it = LAST_ITEMS[i];
+      if (it) playItem(it);
+    }});
+  }});
+}}
+
+function updateFullscreenButton() {{
+  const btn = document.getElementById('btn-fullscreen');
+  const active = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  btn.textContent = active ? I18N.exitFullscreen : I18N.fullscreen;
+}}
+
+function showPlayer(show) {{
+  const wrap = document.getElementById('player-wrap');
+  wrap.classList.toggle('active', !!show);
+  if (!show) {{
+    const v = document.getElementById('player');
+    try {{ v.pause(); }} catch(e) {{}}
+    try {{ v.removeAttribute('src'); v.load(); }} catch(e) {{}}
+    document.getElementById('player-meta').textContent = '';
+    document.getElementById('player-title-wrap').innerHTML = '<span id="player-title">' + esc(I18N.player) + '</span>';
+    CURRENT_ITEM = null;
+    if (document.fullscreenElement && document.exitFullscreen) {{ document.exitFullscreen().catch(()=>{{}}); }}
+    if (document.webkitFullscreenElement && document.webkitExitFullscreen) {{ try {{ document.webkitExitFullscreen(); }} catch(e) {{}} }}
+  }}
+}}
+
+function setPlayerTitle(it, fallbackTitle) {{
+  const wrap = document.getElementById('player-title-wrap');
+  const title = (it && it.title) || fallbackTitle || I18N.player;
+  const url = (it && it.url) || '';
+  if (url) {{
+    wrap.innerHTML = '<a id="player-title-link" href="' + esc(url) + '" style="color:inherit;text-decoration:none">' + esc(title) + '</a>';
+  }} else {{
+    wrap.innerHTML = '<span id="player-title">' + esc(title) + '</span>';
+  }}
+}}
+
+async function playItem(it) {{
+  const status = document.getElementById('status');
+  const meta = document.getElementById('player-meta');
+  status.textContent = I18N.resolving;
+  try {{
+    const res = await PBV.call('video.stream', {{ref: it.ref || {{}}}});
+    PBV.log('video.stream OK: ' + (res.kind||'?') + ' variants=' + ((res.variants||[]).length));
+    const v = document.getElementById('player');
+    const variants = Array.isArray(res.variants) ? res.variants : [];
+    const progressive = variants.find(x => (String(x.mime||'').includes('mp4') || String(x.url||'').includes('.mp4'))) || variants[0];
+    const src = (progressive && progressive.url) || '';
+    if (src) {{
+      CURRENT_ITEM = Object.assign({{}}, it, {{title: res.title || it.title || '', url: it.url || res.url || ''}});
+      showPlayer(true);
+      setPlayerTitle(CURRENT_ITEM, res.title || it.title);
+      v.src = src;
+      meta.textContent = (res.title || it.title || '') + ' — ' + src;
+      v.play().catch(()=>{{}});
+      status.textContent = res.note || I18N.playing;
+      try {{ document.getElementById('player-wrap').scrollIntoView({{behavior:'smooth', block:'start'}}); }} catch(e) {{}}
+      return;
+    }}
+    if (res.embedUrl) {{
+      showPlayer(false);
+      meta.innerHTML = '';
+      status.innerHTML = esc(I18N.embed) + ': <a href="' + esc(res.embedUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(res.embedUrl) + '</a>';
+      return;
+    }}
+    showPlayer(false);
+    status.textContent = res.note || I18N.noStream;
+  }} catch(e) {{
+    PBV.log('video.stream ERR: ' + e.message);
+    status.textContent = 'Erreur: ' + e.message;
+  }}
+}}
+
+async function mediaSupportTest() {{
+  const v = document.createElement('video');
+  const tests = [
+    ['MP4 (H.264/AAC)', 'video/mp4; codecs="avc1.42E01E, mp4a.40.2"'],
+    ['WebM (VP9/Opus)', 'video/webm; codecs="vp9, opus"'],
+    ['WebM (VP8/Vorbis)', 'video/webm; codecs="vp8, vorbis"'],
+    ['HLS (m3u8)', 'application/vnd.apple.mpegurl'],
+    ['HLS (audio.mpegurl)', 'audio/mpegurl'],
+    ['DASH (mpd)', 'application/dash+xml'],
+  ];
+  const lines = [];
+  for (const [name, mime] of tests) {{
+    let r = '';
+    try {{ r = v.canPlayType(mime) || ''; }} catch(e) {{ r = 'err'; }}
+    lines.push(name + ': ' + (r || '""'));
+  }}
+  lines.push('MSE: ' + (!!window.MediaSource));
+  lines.push('ManagedMediaSource: ' + (!!window.ManagedMediaSource));
+  const txt = lines.join('\\n');
+  PBV.log('media support\\n' + txt);
+  document.getElementById('status').textContent = 'Test support média effectué (voir journal).';
+}}
+
+document.getElementById('btn-search').addEventListener('click', runSearch);
+document.getElementById('btn-test').addEventListener('click', mediaSupportTest);
+document.getElementById('q').addEventListener('keydown', (e)=>{{ if(e.key==='Enter') runSearch(); }});
+document.getElementById('btn-close-player').addEventListener('click', () => showPlayer(false));
+document.getElementById('btn-fullscreen').addEventListener('click', async () => {{
+  const box = document.getElementById('player-box');
+  const v = document.getElementById('player');
+  try {{
+    const active = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    if (active) {{
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      return;
+    }}
+    if (box.requestFullscreen) await box.requestFullscreen();
+    else if (v.requestFullscreen) await v.requestFullscreen();
+    else if (box.webkitRequestFullscreen) box.webkitRequestFullscreen();
+    else if (v.webkitRequestFullscreen) v.webkitRequestFullscreen();
+  }} catch(e) {{
+    PBV.log('fullscreen ERR: ' + e.message);
+  }}
+}});
+document.addEventListener('fullscreenchange', updateFullscreenButton);
+document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
+mediaSupportTest();
+if (document.getElementById('q').value.trim()) runSearch();
+</script>
+{self._local_footer(lang)}
+</body></html>"""
+
+    def render_forums_page(self, lang: str = "fr", query=None, loading=False) -> str:
+
+        lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
+        q = dict(query or {})
+        from core import nostr_client as nc
+        ident = self._active_identity()
+        keys = {"npub":"", "pubhex":""}
+        try:
+            _nc, _ident, k = self._nostr_ctx()
+            keys = k or keys
+        except Exception:
+            pass
+        npub = html.escape((getattr(ident, "npub", "") or keys.get("npub") or "—"))
+        name = html.escape((getattr(ident, "label", "") or "—"))
+        channel = (q.get('channel') or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
+        reply_to = str(q.get('reply_to') or '').strip()
+        reply_pubkey = str(q.get('reply_pubkey') or '').strip().lower()
+        root_id = str(q.get('root_id') or reply_to).strip()
+        status = (getattr(self, 'nostr_status', {}) or {}).get('forums') or {}
+        prefs = self._load_forum_prefs()
+        saved_channels = prefs.get('channels') or ['nostrfr']
+        follows = prefs.get('follows') or []
+        posts = []
+        profiles = {}
+        contacts = {}
+        reactions = {}
+        try:
+            posts = nc.list_forum_posts(self.base_dir, channel=channel, limit=200)
+        except Exception:
+            posts = []
+        try:
+            pubkeys = [str(m.get('pubkey') or '') for m in posts]
+            pubkeys += [str(f.get('pubkey') or '') for f in follows]
+            if reply_pubkey:
+                pubkeys.append(reply_pubkey)
+            profiles = nc.get_profiles(self.base_dir, pubkeys)
+        except Exception:
+            profiles = {}
+        try:
+            from core.storage import get_contacts_by_pubkeys
+            pubkeys = [str(m.get('pubkey') or '') for m in posts]
+            pubkeys += [str(f.get('pubkey') or '') for f in follows]
+            if reply_pubkey:
+                pubkeys.append(reply_pubkey)
+            contacts = get_contacts_by_pubkeys(self.base_dir, pubkeys)
+        except Exception:
+            contacts = {}
+        try:
+            reactions = nc.list_reactions_for_posts(self.base_dir, [str(m.get('id') or '') for m in posts])
+        except Exception:
+            reactions = {}
+
+        def fmt_ts(ts):
+            try:
+                return time.strftime('%d/%m %H:%M', time.localtime(int(ts))) if ts else ''
+            except Exception:
+                return ''
+        def short(v, n=18):
+            v = str(v or '')
+            return v if len(v) <= n else v[:n] + '…'
+        def profile_name(pk):
+            pk = str(pk or '').strip().lower()
+            c = contacts.get(pk) or {}
+            nm = str(c.get('nickname') or c.get('display_name') or '').strip()
+            if nm:
+                return nm
+            p = profiles.get(pk) or {}
+            nm = str(p.get('display_name') or p.get('name') or '').strip()
+            if nm:
+                return nm
+            try:
+                from core.nostr_nip import nip19_encode
+                np = nip19_encode('npub', bytes.fromhex(pk))
+                return short(np, 18)
+            except Exception:
+                return short(pk, 18)
+
+        if lang == "en":
+            title = "Forums"
+            intro = "Public Nostr posts (kind 1) via relays. Local cache only."
+            id_title = "Active Nostr identity"
+            channels_title = "Channels / keywords"
+            compose_title = "Publish a public message"
+            chan_label = "Channel / topic (tag t), without #. Use 'public' for global feed."
+            msg_label = "Message"
+            btn = "Publish"
+            refresh = "Refresh"
+            loading_txt = "Syncing / publishing..."
+            empty = "No posts loaded yet. Click Refresh."
+            add_label = "Add"
+            remove_label = "Remove"
+            follow_title = "Followed accounts"
+            follow_label = "Account (npub, nprofile or hex)"
+            follow_btn = "Follow"
+            reply_label = "Reply"
+            repost_label = "Repost"
+            like_label = "Like"
+            replying_to = "Replying to"
+            cancel_reply = "Cancel reply"
+            followed_empty = "No followed accounts yet."
+            channels_empty = "No saved channels yet."
+            publish_ok = "Publish"
+        else:
+            title = "Forums"
+            intro = "Messages publics Nostr (kind 1) via relais. Cache local uniquement."
+            id_title = "Identité Nostr active"
+            channels_title = "Canaux / mots-clés"
+            compose_title = "Publier un message public"
+            chan_label = "Canal / sujet (tag t), sans #. 'public' = flux global."
+            msg_label = "Message"
+            btn = "Publier"
+            refresh = "Rafraîchir"
+            loading_txt = "Synchronisation / publication..."
+            empty = "Aucun message chargé. Cliquez sur Rafraîchir."
+            add_label = "Ajouter"
+            remove_label = "Supprimer"
+            follow_title = "Comptes suivis"
+            follow_label = "Compte (npub, nprofile ou hex)"
+            follow_btn = "Suivre"
+            reply_label = "Répondre"
+            repost_label = "Republier"
+            like_label = "J'aime"
+            replying_to = "Réponse à"
+            cancel_reply = "Annuler la réponse"
+            followed_empty = "Aucun compte suivi pour l’instant."
+            channels_empty = "Aucun canal enregistré."
+            publish_ok = "Publier"
+
+        status_html = ''
+        if loading:
+            status_html = f"<div class='mail-status'>⏳ <strong>{html.escape(loading_txt)}</strong></div>"
+        elif status.get('message'):
+            cls = 'ok' if status.get('ok') else 'err'
+            status_html = f"<div class='mail-status {cls}'>{html.escape(str(status.get('message')))}</div>"
+
+        # Saved channels list
+        chan_items = []
+        for c in saved_channels:
+            cesc = html.escape(c)
+            active = " style='font-weight:700'" if c == channel else ""
+            chan_items.append(
+                f"<div class='list-row'>"
+                f"<a href='pb://forums?channel={quote(c, safe='')}'{active}>#{cesc}</a>"
+                f"<a class='mini-btn danger' href='pb://action/forum-channel-remove?channel={quote(c, safe='')}&current={quote(channel, safe='')}' title='{html.escape(remove_label)}'>✕</a>"
+                f"</div>"
+            )
+        channels_html = "".join(chan_items) if chan_items else f"<div class='note'>{html.escape(channels_empty)}</div>"
+
+        # Followed accounts list
+        follow_items = []
+        for f in follows:
+            pk = str(f.get('pubkey') or '').strip().lower()
+            if not pk:
+                continue
+            label = str(f.get('label') or '').strip() or profile_name(pk)
+            follow_items.append(
+                f"<div class='list-row'>"
+                f"<span style='min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'>👤 {html.escape(label)}</span>"
+                f"<span style='display:flex;gap:6px;flex:0 0 auto'>"
+                f"<a class='mini-btn' href='pb://forums?author={quote(pk, safe='')}&channel={quote(channel, safe='')}' title='Voir'>↗</a>"
+                f"<a class='mini-btn danger' href='pb://action/forum-follow-remove?pubkey={quote(pk, safe='')}&channel={quote(channel, safe='')}' title='{html.escape(remove_label)}'>✕</a>"
+                f"</span></div>"
+            )
+        follows_html = "".join(follow_items) if follow_items else f"<div class='note'>{html.escape(followed_empty)}</div>"
+
+        # Posts
+        post_html = []
+        for m in posts[-200:]:
+            pk = str(m.get('pubkey') or '').strip().lower()
+            who = profile_name(pk) if pk else short(m.get('pubkey') or '', 20)
+            eid = str(m.get('id') or '')
+            kind = int(m.get('kind') or 1)
+            is_reply = bool(str(m.get('reply_to') or '').strip())
+            reply_meta = ''
+            if is_reply:
+                reply_meta = f"<span class='note'> · {html.escape(reply_label.lower())}</span>"
+            kind_label = ''
+            content_text = str(m.get('content') or '')
+            if kind == 6:
+                kind_label = f"<span class='note'> · {html.escape('repost' if lang=='en' else 'republication')}</span>"
+                # try to show reposted content if JSON
+                try:
+                    inner = json.loads(content_text) if content_text.strip().startswith('{') else None
+                    if isinstance(inner, dict):
+                        inner_pk = str(inner.get('pubkey') or '').strip().lower()
+                        inner_who = profile_name(inner_pk) if inner_pk else short(inner_pk, 18)
+                        inner_txt = str(inner.get('content') or '')
+                        content_text = f"↻ {inner_who}: {inner_txt}" if inner_txt else f"↻ {inner_who}"
+                except Exception:
+                    pass
+            body = self._linkify_text(content_text)
+            react = reactions.get(eid) or {'counts': {}, 'total': 0, 'pubkeys': []}
+            counts = react.get('counts') or {}
+            react_summary = ' '.join(f"{html.escape(k)} {int(v)}" for k, v in list(counts.items())[:6])
+            if react_summary:
+                react_summary = f"<div class='forum-react-summary'>{react_summary}</div>"
+            # action links
+            react_emojis = ['❤️', '👍', '😂', '😮', '😢', '🔥']
+            react_links = []
+            for emo in react_emojis:
+                react_links.append(
+                    f"<a class='mini-btn' href='pb://action/forum-react?event_id={quote(eid, safe='')}&pubkey={quote(pk, safe='')}&content={quote(emo, safe='')}&channel={quote(channel, safe='')}' title='{html.escape(emo)}'>{html.escape(emo)}</a>"
+                )
+            action_html = (
+                f"<div class='forum-actions'>"
+                f"<a class='mini-btn' href='pb://action/forum-react?event_id={quote(eid, safe='')}&pubkey={quote(pk, safe='')}&content={quote('+', safe='')}&channel={quote(channel, safe='')}'>{html.escape(like_label)}</a>"
+                + "".join(react_links) +
+                f"<a class='mini-btn' href='pb://forums?channel={quote(channel, safe='')}&reply_to={quote(eid, safe='')}&reply_pubkey={quote(pk, safe='')}&root_id={quote(str(m.get('root_id') or eid), safe='')}'>{html.escape(reply_label)}</a>"
+                f"<a class='mini-btn' href='pb://action/forum-repost?event_id={quote(eid, safe='')}&channel={quote(channel, safe='')}'>{html.escape(repost_label)}</a>"
+                f"<a class='mini-btn' href='pb://action/forum-follow-add?account={quote(pk, safe='')}&channel={quote(channel, safe='')}' title='{html.escape(follow_btn)}'>＋👤</a>"
+                f"</div>"
+            )
+            post_html.append(
+                f"<div class='forum-item'>"
+                f"<div class='forum-meta'><strong>{html.escape(who)}</strong> · {html.escape(fmt_ts(m.get('created_at')))}{reply_meta}{kind_label}</div>"
+                f"<div class='forum-text'>{body}</div>"
+                f"{react_summary}"
+                f"{action_html}"
+                f"</div>"
+            )
+        posts_html = "\n".join(post_html) if post_html else f"<div class='forum-item'><span class='note'>{html.escape(empty)}</span></div>"
+
+        channel_val = html.escape(channel, quote=True)
+        reply_banner = ''
+        if reply_to:
+            reply_who = profile_name(reply_pubkey) if reply_pubkey else short(reply_to, 18)
+            reply_banner = (
+                f"<div class='mail-status' style='margin-top:0'>↩ {html.escape(replying_to)} <strong>{html.escape(reply_who)}</strong> "
+                f"<span class='note'>({html.escape(short(reply_to, 16))})</span> "
+                f"<a class='mini-btn' href='pb://forums?channel={quote(channel, safe='')}'>{html.escape(cancel_reply)}</a></div>"
+            )
+
+        return f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>{html.escape(title)}</title>{self._page_style()}
+<style>
+.forum-grid{{display:grid;grid-template-columns:320px 1fr;gap:16px}}
+.forum-thread{{min-height:220px;max-height:55vh;overflow:auto;padding:4px}}
+.forum-item{{padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface2);margin:8px 0}}
+.forum-meta{{font-size:11px;color:var(--muted);margin-bottom:4px;word-break:break-all}}
+.forum-text{{white-space:pre-wrap;word-break:break-word}}
+.forum-text a{{color:var(--accent)}}
+.forum-actions{{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}}
+.forum-react-summary{{margin-top:6px;font-size:12px;color:var(--muted)}}
+.forum-compose input,.forum-compose textarea,.forum-compose select{{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);margin-top:6px}}
+.forum-compose textarea{{min-height:120px;resize:vertical}}
+.btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:700;cursor:pointer}}
+.btn.primary{{background:var(--accent);color:#fff;border-color:var(--accent)}}
+.mini-btn{{display:inline-block;padding:4px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;font-size:12px;line-height:1.4}}
+.mini-btn:hover{{border-color:var(--accent);text-decoration:none}}
+.mini-btn.danger{{color:#b44}}
+.list-row{{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)}}
+.list-row:last-child{{border-bottom:none}}
+.mail-status{{padding:10px 12px;border-radius:10px;margin:10px 0;background:var(--surface2);border:1px solid var(--border)}}
+.mail-status.err{{border-color:#d66}}
+.mail-status.ok{{border-color:#6a6}}
+@media (max-width:900px){{.forum-grid{{grid-template-columns:1fr}}}}
+</style></head><body><div class='wrap'>
+{self._local_nav(lang, 'forums')}
+<h1>{html.escape(title)}</h1>
+<p class='note'>{html.escape(intro)}</p>
+{status_html}
+<div class='box'>
+  <h2>{html.escape(id_title)}</h2>
+  <p><strong>{name}</strong><br><code style='word-break:break-all'>{npub}</code></p>
+  <p class='note'>Kind 1 public notes. Relais: {html.escape(', '.join(nc.DEFAULT_RELAYS[:2]))}…</p>
+</div>
+<div class='forum-grid'>
+  <div class='box'>
+    <h2>{html.escape(channels_title)}</h2>
+    <form method='GET' action='pb://action/forum-channel-add' class='forum-compose' style='margin-bottom:10px'>
+      <input type='hidden' name='current' value='{channel_val}'>
+      <label>{html.escape(chan_label)}<input type='text' name='channel' value='{channel_val}' placeholder='nostrfr'></label>
+      <div style='margin-top:10px;display:flex;gap:8px;flex-wrap:wrap'>
+        <button class='btn' type='submit'>{html.escape(add_label)}</button>
+        <a class='btn' href='pb://action/forum-sync?channel={quote(channel, safe="")}'>↻ {html.escape(refresh)}</a>
+      </div>
+    </form>
+    <div style='margin:10px 0'>{channels_html}</div>
+    <p class='note' style='margin-top:12px'>Exemples : <a href='pb://forums?channel=nostrfr'>#nostrfr</a>, <a href='pb://forums?channel=fr'>#fr</a>, <a href='pb://forums?channel=nostr'>#nostr</a>, <a href='pb://forums?channel=public'>public</a></p>
+
+    <h2 style='margin-top:18px'>{html.escape(follow_title)}</h2>
+    <form method='GET' action='pb://action/forum-follow-add' class='forum-compose' style='margin-bottom:10px'>
+      <input type='hidden' name='channel' value='{channel_val}'>
+      <label>{html.escape(follow_label)}<input type='text' name='account' placeholder='npub1... / nprofile1... / hex'></label>
+      <div style='margin-top:10px'><button class='btn' type='submit'>{html.escape(follow_btn)}</button></div>
+    </form>
+    <div>{follows_html}</div>
+    <p class='note' style='margin-top:12px'>{('Trouver des comptes francophones : ' if lang!='en' else 'Find French-speaking accounts: ')}<a href='https://nostrmap.fr/'>nostrmap.fr</a></p>
+  </div>
+  <div class='box'>
+    <h2>{html.escape(compose_title)}</h2>
+    {reply_banner}
+    <div class='forum-thread'>{posts_html}</div>
+    <form method='GET' action='pb://action/forum-post' class='forum-compose' style='margin-top:12px'>
+      <input type='hidden' name='channel' value='{channel_val}'>
+      <input type='hidden' name='reply_to' value='{html.escape(reply_to, quote=True)}'>
+      <input type='hidden' name='reply_pubkey' value='{html.escape(reply_pubkey, quote=True)}'>
+      <input type='hidden' name='root_id' value='{html.escape(root_id, quote=True)}'>
+      <label>{html.escape(msg_label)}<textarea name='msg' placeholder='...'></textarea></label>
+      <div style='margin-top:10px'><button class='btn primary' type='submit'>{html.escape(btn)}</button></div>
+    </form>
+  </div>
+</div>
+{self._local_footer(lang)}
+</div></body></html>"""
     def render_about_page(self, lang: str = "fr") -> str:
         lang = "en" if lang == "en" else "fr"
         common_style = self._page_style()
@@ -1831,7 +3470,7 @@ class PrivateBrowser(Gtk.Window):
             body = f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>About Private Browser</title>{common_style}</head><body><div class='wrap'>
 <p class='lang'><a href='pb://about?lang=fr'>Français</a> <a href='pb://about?lang=en'>English</a></p>
-""" + self._local_nav(lang) + """
+""" + self._local_nav(lang, 'about') + """
 <h1>Private Browser</h1>
 <p class='note'>A simple, local-first, privacy-oriented web browser project.</p>
 
@@ -1872,12 +3511,13 @@ class PrivateBrowser(Gtk.Window):
 <p>Planned / possible integrations (progressive, optional): <strong>Nostr</strong> (full NIP-07), <strong>KeePassXC</strong>, independent <strong>ProAppli Search</strong> engine (<code>proappli.com/websearch.php</code>), Franco-Swiss sovereign cloud, <strong>ProAppli Talk</strong> (assistant with local AI), <strong>ProAppli Office</strong> (Markdown + AI office suite), privacy alternative frontends, local RSS/music pages, and later optional <strong>I2P</strong> access in an isolated profile, etc.</p>
 <p class='note'>The project favors local control, open formats, and features that a solo developer can maintain safely.</p>
 </div>
+{self._local_footer(lang)}
 </div></body></html>"""
         else:
             body = f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>À propos de Private Browser</title>{common_style}</head><body><div class='wrap'>
 <p class='lang'><a href='pb://about?lang=fr'>Français</a> <a href='pb://about?lang=en'>English</a></p>
-""" + self._local_nav(lang) + """
+""" + self._local_nav(lang, 'about') + """
 <h1>Private Browser</h1>
 <p class='note'>Un projet de navigateur web simple, local d'abord, orienté vie privée.</p>
 
@@ -1987,7 +3627,7 @@ class PrivateBrowser(Gtk.Window):
 """ + self._page_style() + """
 </head>
 <body><div class='wrap'>
-""" + self._local_nav(lang) + """
+""" + self._local_nav(lang, 'news') + """
 <h1 style='display:flex;align-items:center;gap:10px;margin-bottom:10px'>""" + html.escape(title) + """ <a href='pb://news?refresh=1' title='""" + refresh_label + """' aria-label='""" + refresh_label + """' style='display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid var(--border);border-radius:10px;background:var(--surface2);color:var(--accent);text-decoration:none;font-size:18px;line-height:1'>&#8635;</a></h1>
 
 """ + body + """
@@ -2004,7 +3644,8 @@ class PrivateBrowser(Gtk.Window):
 </div>
 
 <p class='note' style='margin-top:18px'>""" + html.escape(i18n_t(lang,'news.intro', path=path)) + """</p>
-</div></body></html>"""
+</div>{self._local_footer(lang)}
+</body></html>"""
 
     def load_news_async(self, tab, only_url: str = ""):
         feeds = load_feeds(self.base_dir)
@@ -2326,7 +3967,7 @@ class PrivateBrowser(Gtk.Window):
 <style>""" + css + """</style>
 </head>
 <body><div class='wrap'>
-""" + self._local_nav(lang) + """
+""" + self._local_nav(lang, 'weather') + """
 <div class='wx-section-title' style='margin-top:6px'>
   <div><h1 style='margin:0'>Météo</h1><p class='note' style='margin:6px 0 0'>Prévisions claires, sans compte ni clé API. Données Open-Meteo, cache local 15 minutes.</p></div>
   <div><a href='pb://weather?refresh=1'><button>Rafraîchir</button></a></div>
@@ -2355,6 +3996,7 @@ class PrivateBrowser(Gtk.Window):
   <p class='note'>La requête météo contacte Open-Meteo (IP visible par ce service, comme tout site web). Pas de compte, pas de clé API, pas de géolocalisation automatique, pas de traqueur ajouté par le navigateur. La ville choisie et le cache restent dans votre profil local.</p>
 </div>
 
+{self._local_footer(self._effective_lang())}
 </div></body></html>"""
 
     def load_weather_async(self, tab):
@@ -2401,47 +4043,317 @@ class PrivateBrowser(Gtk.Window):
             pass
         return False
 
+    def render_local_game_page(self, game: str) -> str | None:
+        game = (game or '').strip().lower()
+        mapping = {
+            'flappy': '__flappy__',
+            'minitanks': 'play-minitanks.html',
+            'mini-tanks': 'play-minitanks.html',
+            'pingouins': 'play-pingouins.html',
+            'penguins': 'play-pingouins.html',
+            'chess': 'play-chess.html',
+            'echecs': 'play-chess.html',
+        }
+        if game not in mapping:
+            return None
+        name = mapping[game]
+        if name == '__flappy__':
+            return self.render_flappy_page()
+        if not name:
+            return None
+        candidates = [
+            self.base_dir / 'data' / 'games' / name,
+            Path('/home/moi/mydev/play') / name,
+        ]
+        for path in candidates:
+            try:
+                if path.exists():
+                    return path.read_text(encoding='utf-8', errors='replace')
+            except Exception:
+                continue
+        return "<!doctype html><html><head><meta charset='utf-8'><title>Jeu introuvable</title></head><body><p>Jeu introuvable.</p>" + self._local_footer(self._effective_lang()) + "</body></html>"
+
+    def render_flappy_page(self) -> str:
+        lang = self._effective_lang()
+        return """<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>Flappy</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#0f1a2a;color:#fff;font-family:system-ui,-apple-system,sans-serif}
+.wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:12px}
+.shell{width:min(96vw,560px);max-width:100%}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 8px}
+.topbar .name{font:700 18px/1.2 system-ui,sans-serif}
+.topbar .actions{display:flex;gap:8px;flex-wrap:wrap}
+.topbar a,.topbar button{border:1px solid #445a74;background:#22344d;color:#fff;border-radius:10px;padding:10px 12px;font:700 13px system-ui,sans-serif;cursor:pointer;text-decoration:none}
+.topbar button.primary{background:#e5a72c;color:#182334;border-color:#e5a72c}
+.panel{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}
+.stat{flex:1;background:#1c2d43;border:1px solid #344a64;border-radius:12px;padding:8px;text-align:center;min-width:0}
+.stat small{display:block;color:#aabbd0;font-size:11px}
+.stat strong{font-size:20px;color:#fff}
+canvas{display:block;width:min(100%, calc(100vh - 230px), 520px);max-width:100%;height:auto;aspect-ratio:1/1;border-radius:16px;border:3px solid #344a64;background:#80d9ef;touch-action:manipulation;box-shadow:0 10px 28px #0006;margin:0 auto}
+.controls{display:flex;gap:8px;margin-top:10px}
+.controls button{flex:1;border:0;border-radius:11px;padding:11px 8px;background:#263c58;color:#fff;font-weight:700;font-size:14px;cursor:pointer;min-width:0}
+.controls button.primary{background:#e5a72c;color:#182334}
+.hint{font-size:12px;color:#aabbd0;margin-top:8px;text-align:center}
+@media (max-height:700px){.hint{display:none} canvas{width:min(100%, calc(100vh - 190px), 520px);}}
+</style></head><body>
+<div class='wrap'><div class='shell'>
+  <div class='topbar'>
+    <div class='name'>🐤 ProAppli Flappy</div>
+    <div class='actions'>
+      <a href='pb://play'>Retour aux jeux</a>
+      <button type='button' id='fsBtn' class='primary'>Plein écran</button>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="stat"><small>SCORE</small><strong id="score">0</strong></div>
+    <div class="stat"><small>NIVEAU</small><strong id="level">1</strong></div>
+    <div class="stat"><small>RECORD</small><strong id="best">0</strong></div>
+  </div>
+  <canvas id="game" width="480" height="480"></canvas>
+  <div class="controls">
+    <button class="primary" id="start">JOUER</button>
+    <button id="pause">PAUSE</button>
+    <button id="sound">SON : ON</button>
+  </div>
+  <div class="hint">Espace / ↑ / clic / toucher pour voler.</div>
+</div></div>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const canvas = $("game");
+const fsBtn = $("fsBtn");
+if(!canvas) return;
+const ctx = canvas.getContext("2d");
+const W = 480, H = 480;
+let bird, pipes, score, level, best, frame;
+let running = false, started = false, paused = false;
+let soundOn = true;
+let lastTime = 0, spawnTimer = 0;
+let audio;
+try { best = Number(localStorage.getItem("proappliFlappyBest") || 0); } catch(e) { best = 0; }
+$("best").textContent = best;
+function isFullscreen(){ return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function syncFsUi(){ if(fsBtn) fsBtn.textContent = isFullscreen() ? 'Quitter le plein écran' : 'Plein écran'; }
+async function toggleFs(){
+  try{
+    if(isFullscreen()){
+      if(document.exitFullscreen) await document.exitFullscreen();
+      else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } else {
+      const el = document.documentElement;
+      if(el.requestFullscreen) await el.requestFullscreen();
+      else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    }
+  }catch(e){}
+  syncFsUi();
+}
+document.addEventListener('fullscreenchange', syncFsUi);
+document.addEventListener('webkitfullscreenchange', syncFsUi);
+if(fsBtn) fsBtn.addEventListener('click', (e)=>{ e.preventDefault(); toggleFs(); });
+function sound(freq=500,duration=.07,type="sine"){
+  if(!soundOn)return;
+  try{
+    audio ||= new (window.AudioContext||window.webkitAudioContext)();
+    if(audio.state==="suspended")audio.resume();
+    const osc=audio.createOscillator();
+    const gain=audio.createGain();
+    osc.type=type;osc.frequency.value=freq;
+    gain.gain.setValueAtTime(.07,audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);
+    osc.connect(gain);gain.connect(audio.destination);
+    osc.start();osc.stop(audio.currentTime+duration);
+  }catch(e){}
+}
+function reset(){
+  bird={x:105,y:Math.round(H*0.42),vy:0,r:15};
+  pipes=[];score=0;level=1;frame=0;spawnTimer=0;
+  $("score").textContent=0; $("level").textContent=1;
+  started=true;running=true;paused=false;
+  $("start").textContent="RECOMMENCER"; $("pause").textContent="PAUSE";
+  lastTime=0;
+}
+function flap(){
+  if(!started || !running){ reset(); }
+  if(paused)return;
+  bird.vy=-6.1;
+  sound(560,.06);
+}
+function spawnPipe(){
+  const gap=Math.max(120,160-level*4);
+  const margin=45, ground=45;
+  const space = H - ground - margin - gap;
+  const top = margin + Math.random() * Math.max(40, space);
+  pipes.push({x:W+10,top,gap,passed:false});
+}
+function endGame(){
+  running=false; sound(140,.3,"sawtooth");
+  if(score>best){ best=score; try { localStorage.setItem("proappliFlappyBest",best); } catch(e) {} $("best").textContent=best; }
+}
+function update(dt){
+  if(!running||paused)return;
+  const step=Math.min(dt/16.67,2.5);
+  frame+=step;
+  const speed=2.7+level*.24;
+  bird.vy+=.34*step; bird.y+=bird.vy*step;
+  if(frame-spawnTimer>Math.max(58,94-level*2)){ spawnPipe(); spawnTimer=frame; }
+  for(const p of pipes){
+    p.x-=speed*step;
+    if(!p.passed && p.x+65<bird.x){ p.passed=true; score++; $("score").textContent=score; sound(820,.08);
+      const newLevel=Math.floor(score/10)+1; if(newLevel!==level){ level=newLevel; $("level").textContent=level; sound(1000,.15); } }
+    const birdLeft=bird.x-bird.r, birdRight=bird.x+bird.r;
+    const pipeLeft=p.x, pipeRight=p.x+65;
+    const horizontal=birdRight>pipeLeft && birdLeft<pipeRight;
+    const outsideGap=bird.y-bird.r<p.top || bird.y+bird.r>p.top+p.gap;
+    if(horizontal&&outsideGap)endGame();
+  }
+  pipes=pipes.filter(p=>p.x>-80);
+  if(bird.y-bird.r<0 || bird.y+bird.r>H-45)endGame();
+}
+function roundedRect(x,y,w,h,r,color){ ctx.fillStyle=color; if(ctx.roundRect){ ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill(); } else { ctx.fillRect(x,y,w,h); } }
+function drawBackground(){
+  const sky=ctx.createLinearGradient(0,0,0,H); sky.addColorStop(0,"#72d6ef"); sky.addColorStop(1,"#d1f4e8");
+  ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+  ctx.fillStyle="#ffffff99";
+  for(let i=0;i<5;i++){ const x=(i*113-frame*.25)%(W+120)-20; const y=75+(i%3)*75;
+    ctx.beginPath(); ctx.arc(x,y,18,0,Math.PI*2); ctx.arc(x+22,y-8,23,0,Math.PI*2); ctx.arc(x+45,y,17,0,Math.PI*2); ctx.fill(); }
+  ctx.fillStyle="#b6df70"; ctx.fillRect(0,H-45,W,45);
+  ctx.fillStyle="#79bd50"; ctx.fillRect(0,H-45,W,7);
+  for(let x=0;x<W;x+=25){ ctx.fillStyle="#83c957"; ctx.fillRect(x,H-30,13,3); }
+}
+function drawPipe(p){
+  const x=p.x,w=65,bottomY=p.top+p.gap;
+  const gradient=ctx.createLinearGradient(x,0,x+w,0);
+  gradient.addColorStop(0,"#168b46"); gradient.addColorStop(.35,"#52d76c"); gradient.addColorStop(1,"#08743b");
+  ctx.fillStyle=gradient;
+  ctx.fillRect(x,0,w,Math.max(0,p.top-16));
+  ctx.fillRect(x,bottomY+16,w,Math.max(0,H-45-bottomY-16));
+  roundedRect(x-5,p.top-22,w+10,22,5,"#168b46");
+  roundedRect(x-5,bottomY,w+10,22,5,"#168b46");
+  ctx.fillStyle="#ffffff35";
+  ctx.fillRect(x+10,0,7,Math.max(0,p.top-22));
+  ctx.fillRect(x+10,bottomY+22,7,Math.max(0,H-bottomY-67));
+}
+function drawBird(){
+  ctx.save(); ctx.translate(bird.x,bird.y); ctx.rotate(Math.min(.55,Math.max(-.45,bird.vy*.055)));
+  ctx.fillStyle="#ffc83d"; ctx.beginPath();ctx.ellipse(0,0,19,15,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle="#f3a927"; ctx.beginPath();ctx.ellipse(-5,5,10,7,-.3,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle="white"; ctx.beginPath();ctx.arc(8,-6,6,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle="#17283c"; ctx.beginPath();ctx.arc(10,-6,2.5,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle="#f17c32"; ctx.beginPath();ctx.moveTo(16,0);ctx.lineTo(29,4);ctx.lineTo(16,8);ctx.closePath();ctx.fill();
+  ctx.restore();
+}
+function overlayText(title,subtitle){
+  ctx.fillStyle="#10243c99"; ctx.fillRect(0,0,W,H);
+  ctx.textAlign="center"; ctx.fillStyle="white";
+  ctx.font="bold 34px system-ui"; ctx.fillText(title,W/2,H/2-20);
+  ctx.font="16px system-ui"; ctx.fillText(subtitle,W/2,H/2+18);
+}
+function draw(){
+  drawBackground();
+  for(const p of pipes)drawPipe(p);
+  if(bird)drawBird();
+  if(!started){ overlayText("PROAPPLI FLAPPY","Touchez pour jouer"); }
+  else if(paused){ overlayText("PAUSE","Appuyez sur REPRENDRE"); }
+  else if(!running){ overlayText("PARTIE TERMINÉE","Score : "+score+" — Touchez pour rejouer"); }
+}
+function loop(time){
+  if(!lastTime)lastTime=time;
+  const dt=Math.min(time-lastTime,40); lastTime=time;
+  update(dt); draw(); requestAnimationFrame(loop);
+}
+function action(){
+  if(!started || !running){ reset(); flap(); } else { flap(); }
+}
+$("start").addEventListener("click",(e)=>{ e.preventDefault(); if(!started||!running){ reset(); } bird.vy=-6.1; sound(560,.06); });
+$("pause").addEventListener("click",(e)=>{ e.preventDefault(); if(!started||!running)return; paused=!paused; $("pause").textContent=paused?"REPRENDRE":"PAUSE"; if(!paused)lastTime=0; draw(); });
+$("sound").addEventListener("click",(e)=>{ e.preventDefault(); soundOn=!soundOn; $("sound").textContent="SON : "+(soundOn?"ON":"OFF"); });
+canvas.addEventListener("pointerdown",e=>{ e.preventDefault(); action(); });
+window.addEventListener("keydown",e=>{ if(["Space","ArrowUp"].includes(e.code)){ e.preventDefault(); action(); } });
+reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
+})();
+</script>
+{self._local_footer(self._effective_lang())}
+</body></html>"""
+
     def render_play_page(self) -> str:
         lang = self._effective_lang()
+        prefs = self._load_play_prefs()
+        hidden_games = set(prefs.get("hidden_games") or [])
+        hidden_quiz = set(prefs.get("hidden_quiz") or [])
+        hidden_cross = set(prefs.get("hidden_crosswords") or [])
+        custom_games = prefs.get("custom_games") or []
+
         games = [
             {
+                "name": "Flappy",
+                "url": "pb://play/flappy",
+                "desc": "Jeu intégré",
+                "icon": "🐦",
+                "bg": "linear-gradient(180deg,#7fd3ff,#bff0ff 55%,#f7f2cc 55%,#f7f2cc 100%)",
+                "art": "☁  ▮  ☁",
+                "local": True,
+            },
+                        {
                 "name": "Échecs",
-                "url": "https://proappli.com/play-chess.html",
-                "desc": "Jouer aux échecs en ligne.",
+                "url": "pb://play/chess",
+                "desc": "Jeu intégré",
                 "icon": "♟️",
-                "bg": "linear-gradient(135deg,#1f3b2f,#4f7a5a)",
-                "art": "♞ ♜ ♛",
+                "bg": "linear-gradient(135deg,#c47a2c,#f0b36a)",
+                "art": "♞ ♟ ♜",
+                "local": True,
             },
             {
-                "name": "Cartes",
+                "name": "Jeu de cartes",
                 "url": "https://proappli.com/play-cards.html",
-                "desc": "Jeux de cartes en ligne.",
+                "desc": "Jeu de cartes en ligne.",
                 "icon": "🃏",
-                "bg": "linear-gradient(135deg,#5a1f2d,#b04a5a)",
-                "art": "A ♥ K ♠",
+                "bg": "linear-gradient(135deg,#5a2430,#c45a6a)",
+                "art": "♠ ♥ ♦ ♣",
             },
             {
-                "name": "Bricks",
+                "name": "Casse-briques",
                 "url": "https://proappli.com/play-bricks.html",
-                "desc": "Casse-briques arcade.",
+                "desc": "Détruisez tous les blocs.",
                 "icon": "🧱",
-                "bg": "linear-gradient(135deg,#6a3a12,#d28a2a)",
-                "art": "▥ ▥ ▥",
+                "bg": "linear-gradient(135deg,#3a2d5c,#7a6ad8)",
+                "art": "▦ ▦ ▦",
+            },
+            {
+                "name": "Mini Tanks",
+                "url": "pb://play/minitanks",
+                "desc": "Jeu intégré",
+                "icon": "💥",
+                "bg": "linear-gradient(135deg,#4a4a2a,#8a8a52)",
+                "art": "■ 💥 ■",
+                "local": True,
+            },
+            {
+                "name": "Pingouins",
+                "url": "pb://play/pingouins",
+                "desc": "Jeu intégré",
+                "icon": "🐧",
+                "bg": "linear-gradient(135deg,#1f4f7a,#7fc6e8)",
+                "art": "🐧 ❄ 🐧",
+                "local": True,
             },
             {
                 "name": "Classic Game Zone",
                 "url": "https://classicgamezone.com/games",
                 "desc": "Collection de jeux classiques.",
                 "icon": "🕹️",
-                "bg": "linear-gradient(135deg,#243b6b,#4f7fd8)",
-                "art": "◄ ► ▲ ▼",
+                "bg": "linear-gradient(135deg,#1f3b5a,#4aa3d8)",
+                "art": "◀ ▶ ▲ ▼",
             },
             {
                 "name": "Sudoku",
                 "url": "https://baresudoku.com/fr/",
                 "desc": "Grilles de sudoku en ligne.",
                 "icon": "🔢",
-                "bg": "linear-gradient(135deg,#1f4e5f,#3f9bb5)",
+                "bg": "linear-gradient(135deg,#4a3a1f,#d8a84a)",
                 "art": "1 2 3 4 5 6 7 8 9",
             },
             {
@@ -2502,7 +4414,30 @@ class PrivateBrowser(Gtk.Window):
                 "bg": "linear-gradient(135deg,#3e5c3a,#8fb36a)",
                 "art": "▣ ▦ ▣",
             },
+            {
+                "name": "Marble Descent",
+                "url": "https://1beebe.github.io/marble-descent/",
+                "desc": "Guidez la bille dans la descente.",
+                "icon": "🔮",
+                "bg": "linear-gradient(135deg,#35506a,#7aa6c2)",
+                "art": "● ↘ ●",
+            },
         ]
+        # Custom games added by the user
+        for cg in custom_games:
+            u = (cg.get("url") or "").strip()
+            if not u:
+                continue
+            games.append({
+                "name": (cg.get("name") or u).strip() or u,
+                "url": u,
+                "desc": "Jeu ajouté",
+                "icon": "🎮",
+                "bg": "linear-gradient(135deg,#4a4a5a,#8a8aa0)",
+                "art": "＋ 🎮",
+                "custom": True,
+            })
+        games = [g for g in games if (g.get("url") or "") not in hidden_games]
         # Mots croisés : un lien par thème, vers le site mots-croises.app.
         crosswords = [
             ("Animaux", "animaux"), ("Cuisine", "cuisine"), ("Sport", "sport"), ("Musique", "musique"),
@@ -2512,10 +4447,14 @@ class PrivateBrowser(Gtk.Window):
             ("Histoire", "histoire"), ("Sciences", "sciences"),
         ]
         crosswords_html = "".join(
+            "<span class='chip-wrap'>"
             "<a href='https://mots-croises.app/themes/" + slug + "' title='Mots croisés thème " + html.escape(name, quote=True) + "'>"
             + html.escape(name) + "</a>"
+            "<a class='chip-x' href='pb://action/play-hide?kind=crossword&url=" + quote("https://mots-croises.app/themes/" + slug, safe='') + "' title='Masquer'>×</a>"
+            "</span>"
             for name, slug in crosswords
-        )
+            if ("https://mots-croises.app/themes/" + slug) not in hidden_cross
+        ) or "<p class='note'>Aucun thème affiché.</p>"
 
         quiz_themes = [
             ("Culture générale", "https://quizo.fr/quiz/culture-generale/"),
@@ -2540,9 +4479,14 @@ class PrivateBrowser(Gtk.Window):
             ("Types de quiz", "https://quizo.fr/thematiques/#sec-type-de-quiz"),
         ]
         quiz_html = "".join(
+            "<span class='chip-wrap'>"
             "<a href='" + html.escape(url, quote=True) + "' title='Quiz " + html.escape(name, quote=True) + "'>" + html.escape(name) + "</a>"
+            "<a class='chip-x' href='pb://action/play-hide?kind=quiz&url=" + quote(url, safe='') + "' title='Masquer'>×</a>"
+            "</span>"
             for name, url in quiz_themes
-        )
+            if url not in hidden_quiz
+        ) or "<p class='note'>Aucun thème affiché.</p>"
+
         cards = []
         for g in games:
             if g.get("fullscreen"):
@@ -2550,8 +4494,15 @@ class PrivateBrowser(Gtk.Window):
                 eu = html.escape("pb://action/open-fullscreen?url=" + quote(g["url"], safe=""), quote=True)
             else:
                 eu = html.escape(g["url"], quote=True)
+            is_flappy = False
+            local_attr = ""
+            tag = "a"
+            href_attr = " href='" + eu + "'"
+            close = "</a>"
+            hide_href = "pb://action/play-hide?kind=game&url=" + quote(g.get("url", ""), safe='')
             cards.append(
-                "<a class='game-card' href='" + eu + "' title='" + html.escape(g["name"]) + "'>"
+                "<div class='game-card-wrap'>"
+                "<" + tag + href_attr + local_attr + " class='game-card' title='" + html.escape(g["name"]) + "'>"
                 "<div class='thumb' style=\"background:" + g["bg"] + "\">"
                 "<div class='thumb-art'>" + html.escape(g["art"]) + "</div>"
                 "<div class='thumb-icon'>" + html.escape(g["icon"]) + "</div>"
@@ -2560,425 +4511,68 @@ class PrivateBrowser(Gtk.Window):
                 "<div class='title'>" + html.escape(g["name"]) + "</div>"
                 "<div class='desc'>" + html.escape(g["desc"]) + "</div>"
                 "</div>"
-                "</a>"
+                + close +
+                "<a class='hide-x' href='" + hide_href + "' title='Masquer'>×</a>"
+                "</div>"
             )
-        links_html = "\n".join(cards)
+        games_html = "\n".join(cards) if cards else "<p class='note'>Aucun jeu affiché. Utilisez Réinitialiser pour tout remettre.</p>"
 
-        flappy_css = """
-.game-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin:12px 0}
-.game-card{display:block;text-decoration:none;color:var(--text);background:var(--surface2);border:1px solid var(--border);border-radius:18px;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.06);transition:transform .12s ease,border-color .12s ease,box-shadow .12s ease;cursor:pointer}
-.game-card:hover{transform:translateY(-3px);border-color:var(--accent);box-shadow:0 10px 24px rgba(0,0,0,.10);text-decoration:none}
-.game-card:active{transform:scale(.99)}
-.game-card .thumb{position:relative;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;color:#fff;overflow:hidden}
-.game-card .thumb-art{font-size:28px;letter-spacing:4px;opacity:.35;font-weight:700;text-align:center;padding:10px}
-.game-card .thumb-icon{position:absolute;right:12px;bottom:8px;font-size:44px;line-height:1;filter:drop-shadow(0 6px 10px rgba(0,0,0,.25))}
-.play-chips{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
-.play-chips a{display:inline-block;padding:9px 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);
-  color:var(--accent);text-decoration:none;font-weight:600;font-size:14px}
-.play-chips a:hover{border-color:var(--accent);text-decoration:none}
-.game-card .meta{padding:12px 14px 14px}
-.game-card .title{font-size:17px;font-weight:700;margin:0 0 4px;color:var(--text)}
+
+
+        play_css = """
+.play-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 8px}
+.play-top h1{margin:0}
+.play-reset{display:inline-block;padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-size:13px;font-weight:600}
+.play-reset:hover{border-color:var(--accent);text-decoration:none}
+.game-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,170px));gap:16px;margin:12px 0;align-items:start}
+.game-card-wrap{position:relative;width:170px}
+.game-card{display:block;width:170px;text-decoration:none;color:var(--text);background:var(--surface2);border:1px solid var(--border);border-radius:18px;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.06);transition:transform .12s ease,border-color .12s ease}
+.game-card:hover{transform:translateY(-3px);border-color:var(--accent);text-decoration:none}
+.game-card .thumb{position:relative;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;color:#fff;overflow:hidden}
+.game-card .thumb-art{font-size:26px;letter-spacing:4px;opacity:.35;font-weight:700;text-align:center;padding:10px}
+.game-card .thumb-icon{position:absolute;right:10px;bottom:8px;font-size:40px;line-height:1;filter:drop-shadow(0 6px 10px rgba(0,0,0,.25))}
+.game-card .meta{padding:10px 12px 12px}
+.game-card .title{font-size:16px;font-weight:700;margin:0 0 4px;color:var(--text);line-height:1.2}
 .game-card .desc{font-size:12px;color:var(--muted);line-height:1.35}
-button.game-card{width:100%;padding:0;text-align:left;font:inherit}
-
-.play-launch-grid{display:flex;flex-wrap:wrap;gap:16px;margin:10px 0}
-.play-launch{appearance:none;border:1px solid var(--border);background:linear-gradient(180deg,var(--surface2),var(--surface));
-  color:var(--text);border-radius:20px;padding:18px 18px 16px;min-width:150px;cursor:pointer;text-align:center;
-  box-shadow:0 6px 18px rgba(0,0,0,.06);transition:transform .12s ease,border-color .12s ease}
-.play-launch:hover{transform:translateY(-2px);border-color:var(--accent)}
-.play-launch:active{transform:scale(.98)}
-.play-launch .icon{font-size:56px;line-height:1;display:block;margin-bottom:10px}
-.play-launch .title{display:block;font-size:18px;font-weight:700}
-.play-launch .sub{display:block;font-size:12px;color:var(--muted);margin-top:6px}
-
-#flappyOverlay{display:none}
-#flappyOverlay.open{display:flex;position:fixed;inset:0;z-index:99999;background:#0f1a2a;color:#fff;padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));overflow:hidden}
-#flappyOverlay.open .flappy-shell{margin:auto;width:min(96vw, 560px, calc(100dvh - 170px));max-width:100%;max-height:100%;display:flex;flex-direction:column}
-#flappyOverlay:fullscreen,#flappyOverlay:-webkit-full-screen{display:flex;background:#0f1a2a;padding:10px;overflow:hidden}
-.flappy-topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 8px;flex:0 0 auto}
-.flappy-topbar .name{font:700 18px/1.2 system-ui,sans-serif}
-.flappy-topbar .actions{display:flex;gap:8px;flex-wrap:wrap}
-.flappy-topbar button{border:1px solid #445a74;background:#22344d;color:#fff;border-radius:10px;padding:10px 12px;font:700 13px system-ui,sans-serif;cursor:pointer}
-.flappy-topbar button:hover{background:#2b4260}
-.flappy-topbar button.primary{background:#e5a72c;color:#182334;border-color:#e5a72c}
-
-.play-game{width:100%;max-width:100%;margin:0 auto;display:flex;flex-direction:column;min-height:0}
-.play-game *{box-sizing:border-box}
-.play-game .panel{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px;flex:0 0 auto}
-.play-game .stat{flex:1;background:#1c2d43;border:1px solid #344a64;border-radius:12px;padding:8px;text-align:center;min-width:0}
-.play-game .stat small{display:block;color:#aabbd0;font-size:11px}
-.play-game .stat strong{font-size:20px;color:#fff}
-.play-game canvas{display:block;width:min(100%, calc(100dvh - 220px), 560px);max-width:100%;height:auto;max-height:calc(100dvh - 220px);aspect-ratio:1 / 1;border-radius:16px;border:3px solid #344a64;background:#80d9ef;touch-action:manipulation;box-shadow:0 10px 28px #0006;margin:0 auto;flex:0 1 auto}
-.play-game .controls{display:flex;gap:8px;margin-top:10px;flex:0 0 auto}
-.play-game .controls button{flex:1;border:0;border-radius:11px;padding:11px 8px;background:#263c58;color:#fff;font-weight:700;font-size:14px;cursor:pointer;min-width:0}
-.play-game .controls button.primary{background:#e5a72c;color:#182334}
-.play-game .controls button:active{transform:scale(.97)}
-.play-game .hint{font-size:12px;color:#aabbd0;margin-top:8px;text-align:center;flex:0 0 auto}
-.play-game footer{font-size:11px;color:#90a3ba;margin-top:8px;text-align:center;flex:0 0 auto}
-.play-game footer a{color:#a9c8ef}
-
-@media (max-width:700px){
-  #flappyOverlay.open .flappy-shell{width:min(96vw, calc(100dvh - 190px));}
-  .play-game canvas{width:min(100%, calc(100dvh - 210px));max-height:calc(100dvh - 210px);}
-  .flappy-topbar .name{font-size:16px}
-}
-@media (max-width:520px){
-  #flappyOverlay.open{padding:8px}
-  #flappyOverlay.open .flappy-shell{width:min(96vw, calc(100dvh - 210px));}
-  .flappy-topbar{flex-direction:column;align-items:stretch}
-  .flappy-topbar .actions{width:100%}
-  .flappy-topbar .actions button{flex:1}
-  .play-game canvas{width:min(100%, calc(100dvh - 250px));max-height:calc(100dvh - 250px);}
-  .play-game .controls{flex-wrap:wrap}
-  .play-game .controls button{min-width:30%}
-}
-@media (max-height:760px){
-  .play-game footer{display:none}
-  .play-game canvas{width:min(100%, calc(100dvh - 185px));max-height:calc(100dvh - 185px);}
-  #flappyOverlay.open .flappy-shell{width:min(96vw, calc(100dvh - 150px));}
-}
-@media (max-height:620px){
-  .play-game .hint,.play-game footer{display:none}
-  .play-game .panel{margin-bottom:6px}
-  .play-game .controls{margin-top:8px}
-  .play-game canvas{width:min(100%, calc(100dvh - 145px));max-height:calc(100dvh - 145px);}
-  #flappyOverlay.open .flappy-shell{width:min(96vw, calc(100dvh - 110px));}
-}
-@media (max-height:620px) and (max-width:520px){
-  .flappy-topbar{flex-direction:row;align-items:center}
-  .flappy-topbar .name{font-size:15px}
-  .flappy-topbar .actions button{padding:8px 10px;font-size:12px}
-}
+button.game-card{width:170px;padding:0;text-align:left;font:inherit}
+.hide-x{position:absolute;top:8px;right:8px;z-index:2;width:24px;height:24px;border-radius:999px;background:rgba(0,0,0,.45);color:#fff;text-decoration:none;display:flex;align-items:center;justify-content:center;font-size:16px;line-height:1}
+.hide-x:hover{background:#c33;color:#fff;text-decoration:none}
+.play-chips{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.chip-wrap{display:inline-flex;align-items:center;gap:4px;padding:4px 8px 4px 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface2)}
+.chip-wrap a:first-child{color:var(--accent);text-decoration:none;font-weight:600;font-size:14px}
+.chip-x{color:var(--muted);text-decoration:none;font-size:16px;line-height:1;padding:2px 4px}
+.add-game-form{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px}
+.add-game-form label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+.add-game-form input{padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);min-width:180px}
+.add-game-form .grow{flex:1 1 220px}
+.add-game-form button{padding:10px 14px;border-radius:10px;border:0;background:var(--accent);color:#fff;font-weight:700;cursor:pointer}
+@media (max-width:520px){.game-grid{grid-template-columns:repeat(auto-fill,minmax(145px,145px));gap:12px}.game-card-wrap,.game-card,button.game-card{width:145px}.game-card .title{font-size:15px}}
 """
-
-        flappy_html = r"""
-<div class='box'>
-  <h2>Mini-jeu local</h2>
-  <p class='note'>Cliquez sur l’icône pour lancer le jeu en plein écran. Aucun téléchargement, fonctionne sans Internet.</p>
-  <div class='play-launch-grid'>
-    <button class='play-launch' id='flappyLaunch' type='button' aria-label='Lancer Flappy'>
-      <span class='icon'>🐤</span>
-      <span class='title'>Flappy</span>
-      <span class='sub'>Jouer en plein écran</span>
-    </button>
-  </div>
-</div>
-
-<div id='flappyOverlay' aria-hidden='true'>
-  <div class='flappy-shell'>
-    <div class='flappy-topbar'>
-      <div class='name'>🐤 ProAppli Flappy</div>
-      <div class='actions'>
-        <button type='button' id='flappyFsBtn' class='primary'>Plein écran</button>
-        <button type='button' id='flappyCloseBtn'>Fermer</button>
-      </div>
-    </div>
-    <div class="play-game">
-      <div class="panel">
-        <div class="stat"><small>SCORE</small><strong id="score">0</strong></div>
-        <div class="stat"><small>NIVEAU</small><strong id="level">1</strong></div>
-        <div class="stat"><small>RECORD</small><strong id="best">0</strong></div>
-      </div>
-      <canvas id="game" width="480" height="480"></canvas>
-      <div class="controls">
-        <button class="primary" id="start">JOUER</button>
-        <button id="pause">PAUSE</button>
-        <button id="sound">SON : ON</button>
-      </div>
-      <div class="hint">Espace / ↑ / clic / toucher l'écran pour voler. Bouton “Fermer” ou “Quitter le plein écran” pour sortir.</div>
-      <footer>
-        Jeu gratuit offert par l'Espace informatique de Vincennes —
-        <a href="https://netvincennes.fr" target="_blank" rel="noopener">netvincennes.fr</a>
-      </footer>
-    </div>
-  </div>
-</div>
-
-<script>
-(() => {
-"use strict";
-const overlay = document.getElementById('flappyOverlay');
-const launch = document.getElementById('flappyLaunch');
-const closeBtn = document.getElementById('flappyCloseBtn');
-const fsBtn = document.getElementById('flappyFsBtn');
-const canvas = document.getElementById("game");
-if(!overlay || !launch || !canvas) return;
-const ctx = canvas.getContext("2d");
-const W = 480, H = 480;
-const $ = id => document.getElementById(id);
-let bird, pipes, score, level, best, frame;
-let running = false, started = false, paused = false;
-let soundOn = true;
-let lastTime = 0, spawnTimer = 0;
-let audio;
-try { best = Number(localStorage.getItem("proappliFlappyBest") || 0); } catch(e) { best = 0; }
-$("best").textContent = best;
-
-function isFullscreen(){
-  return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
-}
-function syncFsUi(){
-  if(fsBtn) fsBtn.textContent = isFullscreen() ? 'Quitter le plein écran' : 'Plein écran';
-}
-async function enterFullscreen(){
-  const el = overlay;
-  try{
-    if(el.requestFullscreen) await el.requestFullscreen();
-    else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-    else if(el.msRequestFullscreen) el.msRequestFullscreen();
-  }catch(e){}
-  syncFsUi();
-}
-async function exitFullscreenMode(){
-  try{
-    if(document.exitFullscreen && isFullscreen()) await document.exitFullscreen();
-    else if(document.webkitExitFullscreen && isFullscreen()) document.webkitExitFullscreen();
-    else if(document.msExitFullscreen && isFullscreen()) document.msExitFullscreen();
-  }catch(e){}
-  overlay.classList.remove('open');
-  overlay.setAttribute('aria-hidden','true');
-  syncFsUi();
-}
-async function openGame(){
-  overlay.classList.add('open');
-  overlay.setAttribute('aria-hidden','false');
-  syncFsUi();
-  await enterFullscreen();
-  // start game immediately on user gesture
-  if(!started || !running){ reset(); if(bird) bird.vy=-6.1; sound(560,.06); }
-  else { draw(); }
-}
-function closeGame(){
-  // pause when closing to avoid confusion
-  if(started && running && !paused){ paused = true; $("pause").textContent = "REPRENDRE"; }
-  exitFullscreenMode();
-}
-document.addEventListener('fullscreenchange', syncFsUi);
-document.addEventListener('webkitfullscreenchange', syncFsUi);
-document.addEventListener('msfullscreenchange', syncFsUi);
-
-launch.addEventListener('click', (e)=>{ e.preventDefault(); openGame(); });
-closeBtn.addEventListener('click', (e)=>{ e.preventDefault(); closeGame(); });
-fsBtn.addEventListener('click', async (e)=>{
-  e.preventDefault();
-  if(isFullscreen()){
-    try{
-      if(document.exitFullscreen) await document.exitFullscreen();
-      else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
-      else if(document.msExitFullscreen) document.msExitFullscreen();
-    }catch(err){}
-  } else {
-    overlay.classList.add('open');
-    await enterFullscreen();
-  }
-  syncFsUi();
-});
-
-function sound(freq=500,duration=.07,type="sine"){
-  if(!soundOn)return;
-  try{
-    audio ||= new (window.AudioContext||window.webkitAudioContext)();
-    if(audio.state==="suspended")audio.resume();
-    const osc=audio.createOscillator();
-    const gain=audio.createGain();
-    osc.type=type;osc.frequency.value=freq;
-    gain.gain.setValueAtTime(.07,audio.currentTime);
-    gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);
-    osc.connect(gain);gain.connect(audio.destination);
-    osc.start();osc.stop(audio.currentTime+duration);
-  }catch(e){}
-}
-function reset(){
-  bird={x:105,y:Math.round(H*0.42),vy:0,r:15};
-  pipes=[];score=0;level=1;frame=0;spawnTimer=0;
-  $("score").textContent=0;
-  $("level").textContent=1;
-  started=true;running=true;paused=false;
-  $("start").textContent="RECOMMENCER";
-  $("pause").textContent="PAUSE";
-  lastTime=0;
-}
-function flap(){
-  if(!started || !running){ reset(); }
-  if(paused)return;
-  bird.vy=-6.1;
-  sound(560,.06);
-}
-function spawnPipe(){
-  const gap=Math.max(120,160-level*4);
-  const margin=45;
-  const ground=45;
-  const space = H - ground - margin - gap;
-  const top = margin + Math.random() * Math.max(40, space);
-  pipes.push({x:W+10,top,gap,passed:false});
-}
-function endGame(){
-  running=false;
-  sound(140,.3,"sawtooth");
-  if(score>best){
-    best=score;
-    try { localStorage.setItem("proappliFlappyBest",best); } catch(e) {}
-    $("best").textContent=best;
-  }
-}
-function update(dt){
-  if(!running||paused)return;
-  const step=Math.min(dt/16.67,2.5);
-  frame+=step;
-  const speed=2.7+level*.24;
-  bird.vy+=.34*step;
-  bird.y+=bird.vy*step;
-  if(frame-spawnTimer>Math.max(58,94-level*2)){
-    spawnPipe();
-    spawnTimer=frame;
-  }
-  for(const p of pipes){
-    p.x-=speed*step;
-    if(!p.passed && p.x+65<bird.x){
-      p.passed=true;
-      score++;
-      $("score").textContent=score;
-      sound(820,.08);
-      const newLevel=Math.floor(score/10)+1;
-      if(newLevel!==level){
-        level=newLevel;
-        $("level").textContent=level;
-        sound(1000,.15);
-      }
-    }
-    const birdLeft=bird.x-bird.r, birdRight=bird.x+bird.r;
-    const pipeLeft=p.x, pipeRight=p.x+65;
-    const horizontal=birdRight>pipeLeft && birdLeft<pipeRight;
-    const outsideGap=bird.y-bird.r<p.top || bird.y+bird.r>p.top+p.gap;
-    if(horizontal&&outsideGap)endGame();
-  }
-  pipes=pipes.filter(p=>p.x>-80);
-  if(bird.y-bird.r<0 || bird.y+bird.r>H-45)endGame();
-}
-function roundedRect(x,y,w,h,r,color){
-  ctx.fillStyle=color;
-  if(ctx.roundRect){ ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill(); }
-  else { ctx.fillRect(x,y,w,h); }
-}
-function drawBackground(){
-  const sky=ctx.createLinearGradient(0,0,0,H);
-  sky.addColorStop(0,"#72d6ef");
-  sky.addColorStop(1,"#d1f4e8");
-  ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
-  ctx.fillStyle="#ffffff99";
-  for(let i=0;i<5;i++){
-    const x=(i*113-frame*.25)%(W+120)-20;
-    const y=75+(i%3)*75;
-    ctx.beginPath();
-    ctx.arc(x,y,18,0,Math.PI*2);
-    ctx.arc(x+22,y-8,23,0,Math.PI*2);
-    ctx.arc(x+45,y,17,0,Math.PI*2);
-    ctx.fill();
-  }
-  ctx.fillStyle="#b6df70"; ctx.fillRect(0,H-45,W,45);
-  ctx.fillStyle="#79bd50"; ctx.fillRect(0,H-45,W,7);
-  for(let x=0;x<W;x+=25){ ctx.fillStyle="#83c957"; ctx.fillRect(x,H-30,13,3); }
-}
-function drawPipe(p){
-  const x=p.x,w=65,bottomY=p.top+p.gap;
-  const gradient=ctx.createLinearGradient(x,0,x+w,0);
-  gradient.addColorStop(0,"#168b46");
-  gradient.addColorStop(.35,"#52d76c");
-  gradient.addColorStop(1,"#08743b");
-  ctx.fillStyle=gradient;
-  ctx.fillRect(x,0,w,Math.max(0,p.top-16));
-  ctx.fillRect(x,bottomY+16,w,Math.max(0,H-45-bottomY-16));
-  roundedRect(x-5,p.top-22,w+10,22,5,"#168b46");
-  roundedRect(x-5,bottomY,w+10,22,5,"#168b46");
-  ctx.fillStyle="#ffffff35";
-  ctx.fillRect(x+10,0,7,Math.max(0,p.top-22));
-  ctx.fillRect(x+10,bottomY+22,7,Math.max(0,H-bottomY-67));
-}
-function drawBird(){
-  ctx.save();
-  ctx.translate(bird.x,bird.y);
-  ctx.rotate(Math.min(.55,Math.max(-.45,bird.vy*.055)));
-  ctx.fillStyle="#ffc83d";
-  ctx.beginPath();ctx.ellipse(0,0,19,15,0,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle="#f3a927";
-  ctx.beginPath();ctx.ellipse(-5,5,10,7,-.3,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle="white";
-  ctx.beginPath();ctx.arc(8,-6,6,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle="#17283c";
-  ctx.beginPath();ctx.arc(10,-6,2.5,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle="#f17c32";
-  ctx.beginPath();ctx.moveTo(16,0);ctx.lineTo(29,4);ctx.lineTo(16,8);ctx.closePath();ctx.fill();
-  ctx.restore();
-}
-function overlayText(title,subtitle){
-  ctx.fillStyle="#10243c99";
-  ctx.fillRect(0,0,W,H);
-  ctx.textAlign="center";
-  ctx.fillStyle="white";
-  ctx.font="bold 34px system-ui";
-  ctx.fillText(title,W/2,H/2-20);
-  ctx.font="16px system-ui";
-  ctx.fillText(subtitle,W/2,H/2+18);
-}
-function draw(){
-  drawBackground();
-  for(const p of pipes)drawPipe(p);
-  if(bird)drawBird();
-  if(!started){ overlayText("PROAPPLI FLAPPY","Touchez pour jouer"); }
-  else if(paused){ overlayText("PAUSE","Appuyez sur REPRENDRE"); }
-  else if(!running){ overlayText("PARTIE TERMINÉE","Score : "+score+" — Touchez pour rejouer"); }
-}
-function loop(time){
-  if(!lastTime)lastTime=time;
-  const dt=Math.min(time-lastTime,40);
-  lastTime=time;
-  update(dt);
-  draw();
-  requestAnimationFrame(loop);
-}
-function action(){
-  if(!overlay.classList.contains('open')) return;
-  if(!started || !running){ reset(); flap(); } else { flap(); }
-}
-$("start").addEventListener("click",(e)=>{ e.preventDefault(); if(!started){ reset(); } if(!running){ reset(); } bird.vy=-6.1; sound(560,.06); });
-$("pause").addEventListener("click",(e)=>{
-  e.preventDefault();
-  if(!started || !running)return;
-  paused=!paused;
-  $("pause").textContent=paused?"REPRENDRE":"PAUSE";
-  if(!paused)lastTime=0;
-  draw();
-});
-$("sound").addEventListener("click",(e)=>{ e.preventDefault(); soundOn=!soundOn; $("sound").textContent="SON : "+(soundOn?"ON":"OFF"); });
-canvas.addEventListener("pointerdown",e=>{ e.preventDefault(); action(); });
-window.addEventListener("keydown",e=>{
-  if(!overlay.classList.contains('open')) return;
-  if(["Space","ArrowUp"].includes(e.code)){ e.preventDefault(); action(); }
-  if(e.code==="Escape"){ /* navigateur quitte le fullscreen; on garde l'overlay ouvert/fermé selon état */ }
-});
-reset(); started=false; running=false; draw();
-requestAnimationFrame(loop);
-})();
-</script>
-"""
-
         return """<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Jeux</title>
 """ + self._page_style() + """
-<style>""" + flappy_css + """</style>
+<style>""" + play_css + """</style>
 </head>
 <body><div class='wrap'>
-""" + self._local_nav(lang) + """
-<h1>Jeux</h1>
-<p class='note'>Mini-jeux locaux (hors ligne) et jeux web (connexion Internet nécessaire).</p>
-""" + flappy_html + """
-<div class='box'>
-  <h2>Jeux web</h2>
-  <p class='note'>Cliquez sur une carte pour ouvrir le jeu (connexion Internet nécessaire).</p>
-  <div class='game-grid'>
-""" + links_html + """
-  </div>
-  <p class='note'>Astuce : le bouton ⛶ de la barre d'outils (ou F11) met n'importe quel jeu en plein écran.</p>
+""" + self._local_nav(lang, 'play') + """
+<div class='play-top'>
+  <h1>Jeux</h1>
+  <a class='play-reset' href='pb://action/play-reset'>Réinitialiser jeux et thèmes</a>
 </div>
+<p class='note'>Mini-jeux locaux (hors ligne) et jeux web (connexion Internet nécessaire). Clique sur × pour masquer un jeu ou un thème.</p>
+<div class='box'>
+  <h2>Jeux</h2>
+  <p class='note'>Jeux intégrés et jeux web. Les jeux web ont besoin d’une connexion Internet.</p>
+  <div class='game-grid'>
+""" + games_html + """
+  </div>
+  <h3 style='margin-top:16px'>Ajouter un jeu</h3>
+  <form method='GET' action='pb://action/play-add' class='add-game-form'>
+    <div><label>Nom</label><input type='text' name='name' placeholder='Nom du jeu'></div>
+    <div class='grow'><label>URL</label><input type='text' name='url' placeholder='https://...'></div>
+    <div><button type='submit'>Ajouter</button></div>
+  </form>
+</div>
+
 <div class='box'>
   <h2>Quiz par thème</h2>
   <p class='note'>Quiz en ligne sur quizo.fr, classés par thème.</p>
@@ -2995,6 +4589,7 @@ requestAnimationFrame(loop);
 """ + crosswords_html + """
   </div>
 </div>
+{self._local_footer(self._effective_lang())}
 </div></body></html>"""
 
     def render_music_page(self) -> str:
@@ -3003,20 +4598,20 @@ requestAnimationFrame(loop);
         presets = preset_radios()
         path = html.escape(str(radios_path(self.base_dir)))
 
-        current_rows = []
+        cards = []
         for r in radios:
             name = html.escape(r.get('name', ''))
             url = r.get('url', '')
-            esc_url = html.escape(url)
+            esc_url = html.escape(url, quote=True)
             remove = "pb://action/remove-radio?url=" + quote(url, safe='')
-            current_rows.append(
-                "<div class='box'>"
-                "<div class='row'><div><h3>" + name + "</h3><p class='note'>" + esc_url + "</p></div>"
-                "<div><a class='del' href='" + remove + "'>[Supprimer]</a></div></div>"
+            cards.append(
+                "<div class='radio-card'>"
+                "<div class='radio-top'><div class='radio-name'>" + name + "</div>"
+                "<a class='radio-del' href='" + remove + "' title='Supprimer'>×</a></div>"
                 "<audio controls preload='none' src='" + esc_url + "'></audio>"
                 "</div>"
             )
-        current_html = "\n".join(current_rows) if current_rows else "<div class='box'><p class='note'>Aucune webradio. Ajoutez-en depuis la liste.</p></div>"
+        current_html = "<div class='radio-grid'>\n" + "\n".join(cards) + "\n</div>" if cards else "<div class='box'><p class='note'>Aucune webradio. Ajoutez-en depuis la liste.</p></div>"
 
         current_urls = {r.get('url', '').lower() for r in radios}
         options = ["<option value=''>-- Choisir une webradio --</option>"]
@@ -3038,18 +4633,21 @@ requestAnimationFrame(loop);
             options.append("</optgroup>")
         options_html = "".join(options)
 
-        return """<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Musique</title>
-""" + self._page_style() + """
+        extra_css = """
+.radio-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:10px 0 16px}
+.radio-card{background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:12px;min-width:0}
+.radio-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:8px}
+.radio-name{font-weight:700;font-size:14px;line-height:1.3;word-break:break-word}
+.radio-del{color:var(--muted);text-decoration:none;font-size:18px;line-height:1;padding:0 2px}
+.radio-del:hover{color:#c33;text-decoration:none}
+.radio-card audio{width:100%;height:36px}
+"""
+        return """<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Webradios</title>
+""" + self._page_style(extra_css) + """
 </head>
 <body><div class='wrap'>
-""" + self._local_nav(lang) + """
-<h1>Musique / Webradios</h1>
-<p class='note'>Page locale. Une seule radio peut jouer à la fois. Fichier local : """ + path + """</p>
-
-<div class='box'>
-  <h2>Mes webradios</h2>
-  <p class='note'>Cliquez sur lecture. Si vous lancez une autre radio, la précédente s'arrête automatiquement.</p>
-</div>
+""" + self._local_nav(lang, 'music') + """
+<h1>Webradios</h1>
 """ + current_html + """
 
 <div class='box'>
@@ -3077,6 +4675,8 @@ requestAnimationFrame(loop);
 
 <div class='box'><h2>Alternatives</h2><p class='note'>Enable "Alternative frontends" in Tools to redirect supported links (YouTube/Reddit/X/Instagram) to privacy frontends.</p>
 <ul><li><a href='https://music.youtube.com'>YouTube Music</a> (redirects to Hyperpipe when enabled)</li><li><a href='https://www.youtube.com'>YouTube</a> (redirects to Piped when enabled)</li></ul></div>
+
+<p class='note'>Page locale. Une seule radio peut jouer à la fois. Fichier local : """ + path + """</p>
 </div>
 <script>
 document.addEventListener('play', function(e){
@@ -3089,6 +4689,7 @@ document.addEventListener('play', function(e){
   });
 }, true);
 </script>
+{self._local_footer(self._effective_lang())}
 </body></html>"""
 
     def handle_home_action(self, url: str):
@@ -3127,6 +4728,27 @@ document.addEventListener('play', function(e){
             if target.startswith(('http://', 'https://')):
                 self.open_url(target)
                 GLib.idle_add(self.set_game_fullscreen, True)
+            return
+        if action == 'play-hide':
+            kind = (qs.get('kind', [''])[0] or '').strip()
+            urlv = (qs.get('url', [''])[0] or '').strip()
+            self._play_hide(kind, urlv)
+            self.open_url('pb://play')
+            return
+        if action == 'play-reset':
+            self._play_reset()
+            self.open_url('pb://play')
+            return
+        if action == 'play-add':
+            name = (qs.get('name', [''])[0] or '').strip()
+            urlv = (qs.get('url', [''])[0] or '').strip()
+            self._play_add_game(name, urlv)
+            self.open_url('pb://play')
+            return
+        if action == 'play-remove-custom':
+            urlv = (qs.get('url', [''])[0] or '').strip()
+            self._play_remove_custom_game(urlv)
+            self.open_url('pb://play')
             return
         if action == 'add-bookmark':
             bm_url = (qs.get('url', [''])[0] or '').strip()
@@ -3252,6 +4874,127 @@ document.addEventListener('play', function(e){
                 self.open_url('pb://weather?refresh=1')
             else:
                 self.open_url('pb://weather')
+            return
+        if action == 'dm-scan-qr':
+            decoded = ''
+            try:
+                decoded = self._nostr_scan_qr_dialog()
+            except Exception:
+                decoded = ''
+            if decoded:
+                # keep as-is (npub/nprofile/nostr:/hex) - send/normalize handles it
+                self.open_url('pb://dm?peer=' + quote(decoded.strip(), safe=''))
+            else:
+                self.open_url('pb://dm')
+            return
+        if action == 'dm-sync':
+            peer = (qs.get('peer', [''])[0] or '').strip()
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://dm'
+                tab.webview.load_html(self.render_dm_page(query={'peer': peer}, loading=True), None)
+            self._nostr_refresh_dm_async(peer=peer)
+            return
+        if action == 'dm-send':
+            to = (qs.get('to', [''])[0] or '').strip()
+            msg = (qs.get('msg', [''])[0] or '').strip()
+            if not to or not msg:
+                self._nostr_set_status('dm', False, 'Destinataire et message requis.')
+                self.open_url('pb://dm' + ('?peer=' + quote(to, safe='') if to else ''))
+                return
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://dm'
+                tab.webview.load_html(self.render_dm_page(query={'peer': to, 'to': to}, loading=True), None)
+            self._nostr_send_dm_async(to, msg, peer=to)
+            return
+        if action == 'forum-sync':
+            channel = (qs.get('channel', [''])[0] or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://forums'
+                tab.webview.load_html(self.render_forums_page(query={'channel': channel}, loading=True), None)
+            self._nostr_refresh_forums_async(channel=channel)
+            return
+        if action == 'forum-channel-add':
+            channel = (qs.get('channel', [''])[0] or '').strip().lstrip('#').lower()
+            current = (qs.get('current', [''])[0] or channel or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
+            if channel:
+                self._forum_add_channel(channel)
+                current = channel
+            self.open_url('pb://forums?channel=' + quote(current, safe=''))
+            return
+        if action == 'forum-channel-remove':
+            channel = (qs.get('channel', [''])[0] or '').strip().lstrip('#').lower()
+            current = (qs.get('current', [''])[0] or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
+            if channel:
+                prefs = self._forum_remove_channel(channel)
+                if current == channel:
+                    current = (prefs.get('channels') or ['nostrfr'])[0]
+            self.open_url('pb://forums?channel=' + quote(current, safe=''))
+            return
+        if action == 'forum-follow-add':
+            account = (qs.get('account', [''])[0] or '').strip()
+            channel = (qs.get('channel', [''])[0] or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
+            label = (qs.get('label', [''])[0] or '').strip()
+            if account:
+                try:
+                    self._forum_add_follow(account, label=label)
+                except Exception as e:
+                    self._nostr_set_status('forums', False, f'Compte invalide: {e}')
+            self.open_url('pb://forums?channel=' + quote(channel, safe=''))
+            return
+        if action == 'forum-follow-remove':
+            pubkey = (qs.get('pubkey', [''])[0] or '').strip()
+            channel = (qs.get('channel', [''])[0] or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
+            if pubkey:
+                self._forum_remove_follow(pubkey)
+            self.open_url('pb://forums?channel=' + quote(channel, safe=''))
+            return
+        if action == 'forum-react':
+            event_id = (qs.get('event_id', [''])[0] or '').strip()
+            pubkey = (qs.get('pubkey', [''])[0] or '').strip()
+            content = (qs.get('content', [''])[0] or '+').strip() or '+'
+            channel = (qs.get('channel', [''])[0] or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
+            if not event_id:
+                self.open_url('pb://forums?channel=' + quote(channel, safe=''))
+                return
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://forums'
+                tab.webview.load_html(self.render_forums_page(query={'channel': channel}, loading=True), None)
+            self._nostr_react_forum_async(event_id, pubkey, content, channel=channel)
+            return
+        if action == 'forum-repost':
+            event_id = (qs.get('event_id', [''])[0] or '').strip()
+            channel = (qs.get('channel', [''])[0] or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
+            if not event_id:
+                self.open_url('pb://forums?channel=' + quote(channel, safe=''))
+                return
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://forums'
+                tab.webview.load_html(self.render_forums_page(query={'channel': channel}, loading=True), None)
+            self._nostr_repost_forum_async(event_id, channel=channel)
+            return
+        if action == 'forum-post':
+            channel = (qs.get('channel', [''])[0] or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
+            msg = (qs.get('msg', [''])[0] or '').strip()
+            reply_to = (qs.get('reply_to', [''])[0] or '').strip()
+            reply_pubkey = (qs.get('reply_pubkey', [''])[0] or '').strip()
+            root_id = (qs.get('root_id', [''])[0] or '').strip()
+            if not msg:
+                self._nostr_set_status('forums', False, 'Message requis.')
+                q = 'pb://forums?channel=' + quote(channel, safe='')
+                if reply_to:
+                    q += '&reply_to=' + quote(reply_to, safe='') + '&reply_pubkey=' + quote(reply_pubkey, safe='') + '&root_id=' + quote(root_id or reply_to, safe='')
+                self.open_url(q)
+                return
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://forums'
+                tab.webview.load_html(self.render_forums_page(query={'channel': channel}, loading=True), None)
+            self._nostr_post_forum_async(msg, channel=channel, reply_to=reply_to, root_id=root_id, reply_pubkey=reply_pubkey)
             return
         if action == 'weather-set-place':
             name = (qs.get('name', [''])[0] or '').strip()
@@ -3705,6 +5448,8 @@ document.addEventListener('play', function(e){
         dialog.add_button("Fermer", Gtk.ResponseType.CLOSE)
         dialog.add_button("Activer", Gtk.ResponseType.OK)
         dialog.add_button("Nouvel avatar", Gtk.ResponseType.APPLY)
+        dialog.add_button("Copier npub", 100)
+        dialog.add_button("Importer nsec", 101)
         dialog.add_button("Supprimer", Gtk.ResponseType.REJECT)
         box = dialog.get_content_area()
         box.set_border_width(8)
@@ -3770,6 +5515,7 @@ document.addEventListener('play', function(e){
                 big_image.set_from_pixbuf(pix)
             big_label.set_text(
                 f"{ident.label}\n"
+                f"Nostr npub : {ident.npub or '-'}\n"
                 f"Avatar : {Path(ident.avatar_path).name if ident.avatar_path else '(non généré)'}  ·  style {ident.avatar_style}\n"
                 f"Dossier : {self.base_dir / 'profiles' / 'default' / 'avatars'}"
             )
@@ -3779,7 +5525,7 @@ document.addEventListener('play', function(e){
         scroll.set_min_content_width(900)
         scroll.add(tree)
         box.pack_start(scroll, True, True, 0)
-        box.pack_start(Gtk.Label(label="Local uniquement. Nostr = placeholder de clé locale (pas encore signature NIP-07 réelle). I2P = compte local appairé (destination placeholder; intégration router i2pd à brancher)."), False, False, 0)
+        box.pack_start(Gtk.Label(label="Local uniquement. Nostr = vraie clé locale (npub/nsec) + NIP-07 getPublicKey/signEvent (MVP). I2P = compte local appairé (destination placeholder; intégration router i2pd à brancher)."), False, False, 0)
         dialog.show_all()
 
         while True:
@@ -3819,6 +5565,66 @@ document.addEventListener('play', function(e){
                                 break
                     except Exception:
                         pass
+                continue
+            if resp == 100 and it is not None:
+                ident_id = model[it][0]
+                ident = next((x for x in self.identity_store.identities if x.id == ident_id), None)
+                if ident:
+                    npub = (ident.npub or '').strip()
+                    if not npub:
+                        self._message("Nostr", "Aucun npub disponible pour ce compte.")
+                    else:
+                        try:
+                            cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+                            cb.set_text(npub, -1)
+                            cb.store()
+                        except Exception:
+                            pass
+                        self._message("Nostr", "npub copié dans le presse-papiers.\n\n" + npub)
+                continue
+            if resp == 101 and it is not None:
+                ident_id = model[it][0]
+                ident = next((x for x in self.identity_store.identities if x.id == ident_id), None)
+                if ident:
+                    d2 = Gtk.Dialog(title="Importer une clé Nostr (nsec)", transient_for=dialog, flags=0)
+                    d2.add_button("Annuler", Gtk.ResponseType.CANCEL)
+                    d2.add_button("Importer", Gtk.ResponseType.OK)
+                    b2 = d2.get_content_area(); b2.set_border_width(8); b2.set_spacing(6)
+                    b2.pack_start(Gtk.Label(label="Collez votre clé privée Nostr (nsec1...) depuis votre téléphone.\nElle sera stockée localement sur cet ordinateur.", xalign=0), False, False, 0)
+                    e = Gtk.Entry()
+                    e.set_visibility(False)
+                    e.set_placeholder_text("nsec1...")
+                    e.set_width_chars(60)
+                    b2.pack_start(e, False, False, 0)
+                    show = Gtk.CheckButton(label="Afficher la clé")
+                    show.connect("toggled", lambda w: e.set_visibility(w.get_active()))
+                    b2.pack_start(show, False, False, 0)
+                    d2.show_all()
+                    r2 = d2.run()
+                    val = (e.get_text() or '').strip()
+                    d2.destroy()
+                    if r2 == Gtk.ResponseType.OK and val:
+                        try:
+                            from core.nostr_nip import ensure_nostr_keys
+                            npub2, nsec2, sk, pk = ensure_nostr_keys('', val)
+                            if not sk or not pk:
+                                raise ValueError("Clé invalide")
+                            ident.npub, ident.nsec = npub2, nsec2
+                            upsert_identity(self.identity_store, ident)
+                            save_identity_store(self.base_dir, self.identity_store)
+                            if getattr(self.identity, 'id', None) == ident.id:
+                                self.identity = ident
+                            refill()
+                            try:
+                                for row in store:
+                                    if row[0] == ident_id:
+                                        tree.get_selection().select_iter(row.iter)
+                                        break
+                            except Exception:
+                                pass
+                            self._message("Nostr importé", "Compte Nostr importé.\n\nnpub : " + npub2 + "\n\nOuvrez/rafraîchissez la page Primal puis connectez-vous avec NIP-07.")
+                        except Exception as ex:
+                            self._message("Import Nostr impossible", "La clé n'a pas pu être importée.\n\nVérifiez que c'est bien un nsec valide (nsec1...).\n\nDétail: " + str(ex))
                 continue
             if resp == Gtk.ResponseType.REJECT and it is not None:
                 ident_id = model[it][0]
@@ -4286,6 +6092,39 @@ document.addEventListener('play', function(e){
             self.sidebar_stack.set_visible_child_name("bookmarks")
             self._refresh_bookmarks_sidebar()
 
+        try:
+            self._apply_sidebar_mode_style()
+        except Exception:
+            pass
+
+    def _apply_sidebar_mode_style(self):
+        stack = getattr(self, 'sidebar_stack', None)
+        if stack is None:
+            return
+        # reset
+        for name in ('sidebar-tabs', 'sidebar-bookmarks'):
+            try:
+                stack.get_style_context().remove_class(name)
+            except Exception:
+                pass
+        mode = getattr(self, '_sidebar_mode', 'tabs')
+        cls = 'sidebar-bookmarks' if mode == 'bookmarks' else 'sidebar-tabs'
+        try:
+            stack.get_style_context().add_class(cls)
+        except Exception:
+            pass
+        # mail panel tint
+        mail_box = getattr(self, 'mail_sidebar_box', None)
+        if mail_box is not None:
+            try:
+                ctx = mail_box.get_style_context()
+                if self._is_mail_context():
+                    ctx.add_class('sidebar-mail')
+                else:
+                    ctx.remove_class('sidebar-mail')
+            except Exception:
+                pass
+
     def _set_sidebar_mode(self, mode: str):
         if mode == "bookmarks":
             self.side_bm_btn.set_active(True)
@@ -4307,6 +6146,10 @@ document.addEventListener('play', function(e){
         try:
             if getattr(self, "_sidebar_mode", "tabs") == "bookmarks":
                 self._refresh_bookmarks_sidebar()
+        except Exception:
+            pass
+        try:
+            self._apply_sidebar_mode_style()
         except Exception:
             pass
 
@@ -4592,10 +6435,10 @@ document.addEventListener('play', function(e){
                      "profil local, dans un fichier réservé à votre utilisateur.</p></div>")
         return ("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
                 "<title>Messagerie</title>" + self._page_style() + "<style>" + MAIL_PAGE_CSS + "</style></head>"
-                "<body><div class='wrap'>" + self._local_nav(lang) +
+                "<body><div class='wrap'>" + self._local_nav(lang, 'mail') +
                 "<div class='mail-head'><div><h1>Messagerie</h1>"
                 "<p class='note' style='margin:6px 0 0'>IMAP / SMTP, à la demande. Aucune synchronisation en arrière-plan.</p></div></div>"
-                + "".join(top) + body + "</div></body></html>")
+                + "".join(top) + body + self._local_footer(lang) + "</div></body></html>")
 
     def _mail_list_html(self, account, url):
         mail = self._mail()
@@ -5164,9 +7007,12 @@ document.addEventListener('play', function(e){
         Gtk.StyleContext.add_provider_for_screen(screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self._theme_provider = provider
 
-    def _page_style(self) -> str:
+    def _page_style(self, extra_css: str = "") -> str:
         theme = get_theme(self.base_dir, getattr(self.settings, 'theme_id', 'nordic-frost'))
-        return "<style>" + page_css(theme) + "</style>"
+        css = page_css(theme)
+        if extra_css:
+            css += "\n" + extra_css
+        return "<style>" + css + "</style>"
 
     def _choose_theme(self):
         themes = list_themes(self.base_dir)
