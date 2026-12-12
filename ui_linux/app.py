@@ -691,7 +691,7 @@ class BrowserTab:
             try:
                 from urllib.parse import urlsplit, parse_qs
                 raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
-                for k in ('q', 'tag', 'sort', 'mine', 'ok', 'msg', 'refresh'):
+                for k in ('q', 'tag', 'sort', 'mine', 'ok', 'msg', 'refresh', 'near', 'radius', 'located', 'compose', 'author'):
                     if raw.get(k):
                         q[k] = raw[k][0]
             except Exception:
@@ -705,6 +705,21 @@ class BrowserTab:
                 GLib.idle_add(self.app._nostr_refresh_ads_async, dict(q))
             else:
                 self.webview.load_html(self.app.render_ads_page(lang=lang, query=q), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://contacts" or ul.startswith("pb://contacts?"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://contacts"
+            q = {}
+            try:
+                from urllib.parse import urlsplit, parse_qs
+                raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
+                for k in ('ok', 'msg'):
+                    if raw.get(k):
+                        q[k] = raw[k][0]
+            except Exception:
+                q = {}
+            self.webview.load_html(self.app.render_contacts_page(lang=lang, query=q), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul == "pb://videos" or ul.startswith("pb://videos?") or ul.startswith("pb://videos/") or ul == "pb:videos" or ul.startswith("pb:videos?") or ul.startswith("pb:videos/"):
@@ -1246,15 +1261,56 @@ class PrivateBrowser(Gtk.Window):
             msg = ''
             try:
                 from core import nostr_listings as nl
-                res = nl.sync_listings(self.base_dir, limit=150)
-                ok = True
-                msg = f"Annonces synchronisées ({res.get('count', 0)} événements)."
+                if q.get('near'):
+                    prefs = nl.load_ads_prefs(self.base_dir)
+                    lat = float(prefs.get('my_lat'))
+                    lon = float(prefs.get('my_lon'))
+                    radius = float(q.get('radius') or prefs.get('radius_km') or 10)
+                    res = nl.sync_near(self.base_dir, lat, lon, radius_km=radius)
+                    ok = True
+                    msg = f"Annonces à proximité synchronisées ({res.get('count', 0)} événements)."
+                else:
+                    res = nl.sync_listings(self.base_dir, limit=150)
+                    ok = True
+                    msg = f"Annonces synchronisées ({res.get('count', 0)} événements)."
             except Exception as e:
                 msg = str(e)
 
             def done():
                 self._nostr_set_status('ads', ok, msg)
                 self._ads_reload(q)
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _ads_locate_async(self, next_url: str):
+        """Géolocalisation native (GeoClue2) depuis un thread, puis retour à next_url."""
+        def work():
+            ok = False
+            msg = ''
+            try:
+                from core import geolocation
+                pos = geolocation.locate(timeout_sec=15.0)
+                from core import nostr_listings as nl
+                prefs = nl.load_ads_prefs(self.base_dir)
+                prefs.update({
+                    'my_lat': pos.get('lat'),
+                    'my_lon': pos.get('lon'),
+                    'my_accuracy': pos.get('accuracy') or 0,
+                    'my_at': int(pos.get('at') or time.time()),
+                })
+                nl.save_ads_prefs(self.base_dir, prefs)
+                ok = True
+                acc = int(round(float(pos.get('accuracy') or 0)))
+                msg = f"Position enregistrée localement (précision ~{acc} m)."
+            except Exception as e:
+                msg = str(e)
+
+            def done():
+                self._nostr_set_status('ads', ok, msg)
+                target = next_url if ok else 'pb://ads'
+                sep = '&' if '?' in target else '?'
+                self.open_url(target + sep + 'ok=' + ('1' if ok else '0') + '&msg=' + quote(msg, safe=''))
                 return False
             GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
@@ -1320,6 +1376,106 @@ class PrivateBrowser(Gtk.Window):
             def done():
                 self._nostr_set_status('ads', ok, msg)
                 self._ads_reload(q)
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _contact_edit_dialog(self, pubkey: str, hint: str = "") -> bool:
+        """Dialogue GTK : surnom + note libre pour un contact Nostr."""
+        from core.storage import get_contact_by_pubkey, set_contact_details
+        from core import nostr_client as nc
+        pk = str(pubkey or "").strip().lower()
+        if not pk:
+            return False
+        contact = get_contact_by_pubkey(self.base_dir, pk) or {}
+        prof = {}
+        try:
+            prof = nc.get_profiles(self.base_dir, [pk]).get(pk, {}) or {}
+        except Exception:
+            prof = {}
+        preset = hint or str(contact.get('nickname') or contact.get('display_name') or '').strip()
+        if not preset:
+            preset = str(prof.get('display_name') or prof.get('name') or '').strip()
+        npub = str(contact.get('nostr_npub') or '').strip()
+        if not npub:
+            try:
+                from core.nostr_nip import nip19_encode
+                npub = nip19_encode('npub', bytes.fromhex(pk))
+            except Exception:
+                npub = ''
+
+        dialog = Gtk.Dialog(title="Contact Nostr", transient_for=self, flags=0)
+        dialog.add_button("Annuler", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Enregistrer", Gtk.ResponseType.OK)
+        box = dialog.get_content_area()
+        box.set_border_width(10)
+        box.set_spacing(8)
+        grid = Gtk.Grid(column_spacing=8, row_spacing=8)
+        name_entry = Gtk.Entry()
+        name_entry.set_text(preset)
+        name_entry.set_placeholder_text("Surnom (ex: Marcel le réparateur)")
+        npub_label = Gtk.Label(label=npub or pk)
+        npub_label.set_selectable(True)
+        try:
+            npub_label.set_ellipsize(3)
+        except Exception:
+            pass
+        note_view = Gtk.TextView()
+        note_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        note_view.get_buffer().set_text(str(contact.get('notes') or ''))
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_min_content_height(110)
+        scroller.add(note_view)
+        grid.attach(Gtk.Label(label="Compte"), 0, 0, 1, 1)
+        grid.attach(npub_label, 1, 0, 1, 1)
+        grid.attach(Gtk.Label(label="Surnom"), 0, 1, 1, 1)
+        grid.attach(name_entry, 1, 1, 1, 1)
+        box.pack_start(grid, False, False, 0)
+        box.pack_start(Gtk.Label(label="Note libre (pour vous souvenir qui c’est)"), False, False, 0)
+        box.pack_start(scroller, True, True, 0)
+        box.pack_start(Gtk.Label(label="Tout reste local. Le score de confiance se calcule depuis les données publiques."), False, False, 0)
+        dialog.set_default_size(520, 360)
+        dialog.show_all()
+        resp = dialog.run()
+        name = name_entry.get_text().strip()
+        buf = note_view.get_buffer()
+        note = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True).strip()
+        dialog.destroy()
+        if resp != Gtk.ResponseType.OK:
+            return False
+        set_contact_details(self.base_dir, pk, nickname=name, notes=note, npub=npub)
+        return True
+
+    def _trust_refresh_async(self, pubkeys, limit: int = 25):
+        keys = []
+        for p in (pubkeys or []):
+            p = str(p or "").strip().lower()
+            if p and p not in keys:
+                keys.append(p)
+        keys = keys[:max(1, int(limit or 25))]
+
+        def work():
+            from core import trust
+            ok = 0
+            errors = []
+            for pk in keys:
+                try:
+                    trust.refresh(self.base_dir, pk)
+                    ok += 1
+                except Exception as e:
+                    errors.append(str(e))
+            msg = f"Scores recalculés ({ok} compte(s))."
+            if errors:
+                msg += f" {len(errors)} échec(s)."
+            tab = self.current_tab()
+
+            def done():
+                self._nostr_set_status('contacts', ok > 0, msg)
+                try:
+                    if tab and getattr(tab, '_internal_uri', '').startswith('pb://contacts'):
+                        tab.webview.load_html(self.render_contacts_page(), None)
+                except Exception:
+                    pass
                 return False
             GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
@@ -1673,6 +1829,7 @@ class PrivateBrowser(Gtk.Window):
                 + link('dm', 'pb://dm')
                 + link('forums', 'pb://forums')
                 + link('ads', 'pb://ads')
+                + link('contacts', 'pb://contacts')
                 + link('videos', 'pb://videos')
                 + link('zaps', 'pb://zaps')
                 + link('about', f'pb://about?lang={lang}') +
@@ -2678,6 +2835,7 @@ class PrivateBrowser(Gtk.Window):
         add_item(m_view, "DM Nostr (messages privés)", lambda: self.open_url('pb://dm'))
         add_item(m_view, "Forums Nostr (publics)", lambda: self.open_url('pb://forums'))
         add_item(m_view, "Petites annonces Nostr (NIP-99)", lambda: self.open_url('pb://ads'))
+        add_item(m_view, "Contacts (notes + score de confiance)", lambda: self.open_url('pb://contacts'))
         add_item(m_view, "Vidéos (pb://videos, expérimental)", lambda: self.open_url('pb://videos'))
         add_item(m_view, "Plein écran (F11)", lambda: self.set_game_fullscreen(not self._fs_mode))
         add_item(m_view, "Zoom + (basique)", lambda: self._adjust_zoom(0.1))
@@ -4385,17 +4543,67 @@ if (qEl.value.trim()) {{ doSearch(); }}
 
         search = str(q.get('q') or '').strip()
         tag = str(q.get('tag') or '').strip().lstrip('#').lower()
-        sort = str(q.get('sort') or 'recent').strip()
-        if sort not in ('recent', 'price', 'price-desc', 'title'):
-            sort = 'recent'
+        sort = str(q.get('sort') or '').strip()
         mine = str(q.get('mine') or '') in ('1', 'true', 'yes')
+        author_filter = str(q.get('author') or '').strip().lower()
+
+        prefs = nl.load_ads_prefs(self.base_dir)
+        my_lat = my_lon = None
+        try:
+            if prefs.get('my_lat') is not None and prefs.get('my_lon') is not None:
+                my_lat = float(prefs.get('my_lat'))
+                my_lon = float(prefs.get('my_lon'))
+        except (TypeError, ValueError):
+            my_lat = my_lon = None
+        try:
+            radius = float(q.get('radius') or prefs.get('radius_km') or 10)
+        except (TypeError, ValueError):
+            radius = 10.0
+        if radius not in (2.0, 5.0, 10.0, 25.0, 50.0):
+            radius = 10.0
+        near_wanted = str(q.get('near') or '') in ('1', 'true', 'yes')
+        near = bool(near_wanted and my_lat is not None and my_lon is not None)
+        if not sort:
+            sort = 'distance' if near else 'recent'
+        if sort not in ('recent', 'price', 'price-desc', 'title', 'distance'):
+            sort = 'recent'
+        if sort == 'distance' and not near:
+            sort = 'recent'
+        try:
+            geo_precision = int(q.get('geo_precision') or prefs.get('geo_precision') or 5)
+        except (TypeError, ValueError):
+            geo_precision = 5
+        if geo_precision not in (4, 5, 6):
+            geo_precision = 5
+        compose_open = str(q.get('compose') or '') in ('1', 'true', 'yes') or str(q.get('located') or '') in ('1', 'true', 'yes')
+        coords_value = ''
+        if my_lat is not None and my_lon is not None:
+            coords_value = ("%.5f, %.5f" % (my_lat, my_lon)).replace('.', '.')
+        geo_choices = (
+            (4, tr('~40 km (zone)', '~40 km (area)')),
+            (5, tr('~5 km (ville)', '~5 km (city)')),
+            (6, tr('~1 km (quartier)', '~1 km (neighbourhood)')),
+        )
+        geo_prec_opts = "".join(
+            f"<option value='{p}'" + (" selected" if p == geo_precision else "") + f">{html.escape(lbl)}</option>"
+            for p, lbl in geo_choices
+        )
+        forget_link = ''
+        if my_lat is not None:
+            forget_link = (
+                "<a href='pb://action/ads-forget-position'>"
+                + html.escape(tr('Oublier la position enregistrée', 'Forget saved position'))
+                + "</a>"
+            )
 
         items = []
         cats = []
         try:
             items = nl.list_listings(
                 self.base_dir, search=search, category=tag,
-                author=my_pub if mine else '', sort=sort, limit=300,
+                author=(author_filter or (my_pub if mine else '')), sort=sort, limit=300,
+                near=(my_lat, my_lon) if near else None,
+                radius_km=radius if near else None,
             )
         except Exception:
             items = []
@@ -4444,6 +4652,21 @@ if (qEl.value.trim()) {{ doSearch(); }}
             except Exception:
                 return ''
 
+        author_notice = ''
+        if author_filter:
+            aname = author_name(author_filter)
+            author_notice = (
+                f"<div class='notice'>👤 {html.escape(tr('Annonces de ', 'Listings by '))}<strong>{html.escape(aname)}</strong>"
+                f" · <a href='pb://action/contact-edit?pubkey={quote(author_filter, safe='')}&name={quote(aname, safe='')}'>"
+                + html.escape(tr('Ajouter / modifier le contact', 'Add / edit contact'))
+                + f"</a> · <a href='pb://ads'>" + html.escape(tr('Voir toutes les annonces', 'See all listings')) + "</a></div>"
+            )
+        try:
+            from core import trust as _trust
+            scores = _trust.get_cached_many(self.base_dir, [str(x.get('pubkey') or '') for x in items])
+        except Exception:
+            scores = {}
+
         status = (getattr(self, 'nostr_status', {}) or {}).get('ads') or {}
         status_msg = str(status.get('message') or '')
         msg = str(q.get('msg') or '') or status_msg
@@ -4456,6 +4679,37 @@ if (qEl.value.trim()) {{ doSearch(); }}
         elif msg:
             cls = 'ok' if str(ok_flag) == '1' else 'err'
             status_html = f"<div class='notice {cls}'>{html.escape(msg)}</div>"
+
+        near_banner = ''
+        if near:
+            acc_txt = ''
+            try:
+                acc = int(round(float(prefs.get('my_accuracy') or 0)))
+                if acc > 0:
+                    acc_txt = tr(f" · précision ~{acc} m", f" · accuracy ~{acc} m")
+            except (TypeError, ValueError):
+                acc_txt = ''
+            near_banner = (
+                "<div class='notice ok'>📍 "
+                + html.escape(tr(
+                    f"Annonces à moins de {nl.format_distance(radius, lang)} de votre position{acc_txt}.",
+                    f"Listings within {nl.format_distance(radius, lang)} of your position{acc_txt}.",
+                ))
+                + f" <span class='note'>{html.escape(tr('Position mémorisée localement, distances calculées hors ligne.', 'Position stored locally, distances computed offline.'))}</span>"
+                + f" <a class='chip' href='pb://ads?q={quote(search, safe='')}&tag={quote(tag, safe='')}'>"
+                + html.escape(tr('Désactiver', 'Disable')) + "</a>"
+                + " <a class='chip' href='pb://action/ads-forget-position'>"
+                + html.escape(tr('Oublier ma position', 'Forget my position')) + "</a></div>"
+            )
+        elif near_wanted and my_lat is None:
+            near_banner = (
+                "<div class='notice err'>"
+                + html.escape(tr(
+                    "Aucune position enregistrée : cliquez sur « Autour de moi » pour autoriser la géolocalisation.",
+                    "No saved position: click “Near me” to allow geolocation.",
+                ))
+                + "</div>"
+            )
 
         # --- Filtres ---
         tag_options = ["<option value=''>" + html.escape(tr('Toutes catégories', 'All categories')) + "</option>"]
@@ -4473,16 +4727,28 @@ if (qEl.value.trim()) {{ doSearch(); }}
         ):
             sel = " selected" if val == sort else ""
             sort_options.append(f"<option value='{val}'{sel}>{html.escape(label)}</option>")
+        if near:
+            sel = " selected" if sort == 'distance' else ""
+            sort_options.insert(0, f"<option value='distance'{sel}>{html.escape(tr('Distance', 'Distance'))}</option>")
         mine_val = "<input type='hidden' name='mine' value='1'>" if mine else ""
+        near_val = "<input type='hidden' name='near' value='1'>" if near else ""
+        author_val = f"<input type='hidden' name='author' value='{html.escape(author_filter, quote=True)}'>" if author_filter else ""
 
+        extra_qs = ("&mine=1" if mine else "") + ("&near=1&radius=%g" % radius if near else "")
+        if author_filter:
+            extra_qs += "&author=" + quote(author_filter, safe='')
         scope_link = (
-            f"<a class='chip' href='pb://ads?q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}'>"
+            f"<a class='chip' href='pb://ads?q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}{extra_qs}'>"
             + html.escape(tr('Toutes les annonces', 'All listings')) + "</a>"
             if mine else
-            f"<a class='chip' href='pb://ads?mine=1&q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}'>"
+            f"<a class='chip' href='pb://ads?mine=1&q={quote(search, safe='')}&tag={quote(tag, safe='')}{('&near=1&radius=%g' % radius) if near else ''}'>"
             + html.escape(tr('Mes annonces', 'My listings')) + "</a>"
         )
-        current_url = f"pb://ads?q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}" + ("&mine=1" if mine else "")
+        current_url = f"pb://ads?q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}" + extra_qs
+        radius_options = []
+        for r in (2, 5, 10, 25, 50):
+            sel = " selected" if float(r) == radius else ""
+            radius_options.append(f"<option value='{r}'{sel}>{nl.format_distance(r, lang)}</option>")
 
         # --- Cartes ---
         cards = []
@@ -4506,10 +4772,18 @@ if (qEl.value.trim()) {{ doSearch(); }}
                 plain = ' '.join(content.split())
                 summary = (plain[:180] + '…') if len(plain) > 180 else plain
             meta_bits = []
+            dist_km = it.get('_dist_km')
+            if dist_km is not None:
+                meta_bits.append("📏 " + html.escape(nl.format_distance(dist_km, lang)))
             if location:
                 meta_bits.append("📍 " + html.escape(location))
             meta_bits.append("🕒 " + html.escape(fmt_when(it.get('created_at'))))
             meta_bits.append(html.escape(author_name(pk)))
+            cached_score = (scores.get(pk) or {}).get('score')
+            if cached_score is not None:
+                meta_bits.append(
+                    f"<span title='{html.escape(tr('Score de confiance local', 'Local trust score'))}'>⭐ {int(cached_score)}/100</span>"
+                )
             cat_links = " ".join(
                 f"<a class='ad-tag' href='pb://ads?tag={quote(str(c), safe='')}'>{html.escape(str(c))}</a>"
                 for c in (it.get('categories') or [])[:5]
@@ -4550,7 +4824,9 @@ if (qEl.value.trim()) {{ doSearch(); }}
                 f"<div class='ad-meta'>{' · '.join(meta_bits)}</div>"
                 + (f"<p class='ad-summary'>{html.escape(summary)}</p>" if summary else "")
                 + detail +
-                f"<div class='ad-actions'><a class='mini-btn' href='{dm_href}'>{html.escape(tr('Contacter', 'Contact'))}</a>{own_actions}</div>"
+                f"<div class='ad-actions'><a class='mini-btn' href='{dm_href}'>{html.escape(tr('Contacter', 'Contact'))}</a>"
+                f"<a class='mini-btn' href='pb://action/contact-edit?pubkey={quote(pk, safe='')}' title='{html.escape(tr('Ajouter aux contacts', 'Add to contacts'), quote=True)}'>＋👤</a>"
+                f"{own_actions}</div>"
                 "</div></article>"
             )
         if cards:
@@ -4631,6 +4907,9 @@ if (qEl.value.trim()) {{ doSearch(); }}
 .ad-form textarea{min-height:130px;resize:vertical}
 .ad-form .btn{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-text);text-decoration:none;font-weight:700;cursor:pointer}
 .ad-count{font-size:12px;color:var(--muted);margin:4px 0 10px}
+.ad-geo{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
+.ad-geo .f{flex:1 1 120px}
+.ad-geo input[type=text],.ad-geo select{margin:0}
 @media (max-width:700px){.ad-grid{grid-template-columns:1fr}}
 """
 
@@ -4640,10 +4919,14 @@ if (qEl.value.trim()) {{ doSearch(); }}
 <h1>{html.escape(title)} <span class='note'>NIP-99</span></h1>
 <p class='note'>{html.escape(intro)}</p>
 {status_html}
+{near_banner}
+{author_notice}
 <div class='box'>
   <div class='ad-toolbar'>
     <form method='GET' action='pb://ads' style='display:contents'>
       {mine_val}
+      {near_val}
+      {author_val}
       <div class='f'><label for='ads-q'>{html.escape(tr('Rechercher', 'Search'))}</label>
         <input id='ads-q' type='text' name='q' value='{html.escape(search, quote=True)}' placeholder='{html.escape(tr('vélo, appartement, service…', 'bike, flat, service…'), quote=True)}'></div>
       <div class='f'><label for='ads-tag'>{html.escape(tr('Catégorie', 'Category'))}</label>
@@ -4654,13 +4937,18 @@ if (qEl.value.trim()) {{ doSearch(); }}
     </form>
     <div style='display:flex;gap:6px;flex-wrap:wrap;align-items:center'>
       {scope_link}
-      <a class='chip' href='pb://ads?refresh=1&q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}{"&mine=1" if mine else ""}'>↻ {html.escape(tr('Rafraîchir', 'Refresh'))}</a>
+      <form method='GET' action='pb://action/ads-near' style='display:inline-flex;gap:6px;align-items:center;margin:0'>
+        <select name='radius' onchange='this.form.submit()' style='width:auto;margin:0' title='{html.escape(tr('Rayon de recherche', 'Search radius'), quote=True)}'>{''.join(radius_options)}</select>
+        <button class='chip' type='submit' style='cursor:pointer'>📍 {html.escape(tr('Autour de moi', 'Near me'))}</button>
+      </form>
+      <a class='chip' href='pb://ads?refresh=1&q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}{extra_qs}'>↻ {html.escape(tr('Rafraîchir', 'Refresh'))}</a>
     </div>
   </div>
-  <p class='ad-count'>{html.escape(tr('Annonces affichées : ', 'Listings shown: '))}{len(items)}</p>
+  <p class='ad-count'>{html.escape(tr('Annonces affichées : ', 'Listings shown: '))}{len(items)}
+    {('· ' + html.escape(tr('triées par distance', 'sorted by distance'))) if near and sort == 'distance' else ''}</p>
 </div>
 
-<details class='box ad-form'>
+<details class='box ad-form' id='ads-compose'{' open' if compose_open else ''}>
   <summary style='cursor:pointer;font-weight:700'>➕ {html.escape(tr('Publier une annonce', 'Publish a listing'))}</summary>
   {ident_hint}
   <form method='GET' action='pb://action/ads-publish' style='margin-top:12px'>
@@ -4675,6 +4963,23 @@ if (qEl.value.trim()) {{ doSearch(); }}
       <div><label>{html.escape(tr('Lieu', 'Location'))}</label><input type='text' name='location' placeholder='{html.escape(tr('Vincennes, 94300', 'Paris, FR'), quote=True)}'></div>
       <div><label>{html.escape(tr('Catégories (séparées par des virgules)', 'Categories (comma separated)'))}</label><input type='text' name='categories' placeholder='{html.escape(tr('vélo, sport', 'bike, sports'), quote=True)}'></div>
     </div>
+    <div class='ad-geo'>
+      <div class='f'>
+        <label for='ads-coords'>{html.escape(tr('Position (latitude, longitude)', 'Position (latitude, longitude)'))}</label>
+        <input id='ads-coords' type='text' name='coords' value='{html.escape(coords_value, quote=True)}' placeholder='48.8566, 2.3522'>
+      </div>
+      <div class='f'>
+        <label for='ads-geoprec'>{html.escape(tr('Précision publiée', 'Published precision'))}</label>
+        <select id='ads-geoprec' name='geo_precision'>{geo_prec_opts}</select>
+      </div>
+      <div style='flex:0 0 auto'>
+        <a class='chip' href='pb://action/ads-locate?target=compose&radius={radius:g}' title='{html.escape(tr('Utiliser la géolocalisation du système', 'Use system geolocation'), quote=True)}'>📍 {html.escape(tr('Ma position', 'My position'))}</a>
+      </div>
+    </div>
+    <p class='note'>{html.escape(tr(
+        'La position est arrondie en geohash avant publication : elle n’est jamais envoyée en clair par le navigateur. Choisissez une précision large si vous vendez depuis chez vous.',
+        'Your position is rounded to a geohash before publishing: the browser never sends it raw. Choose a coarse precision if you sell from home.'))}
+      {forget_link}</p>
     <label>{html.escape(tr('Image (URL https, optionnel)', 'Image (https URL, optional)'))}</label>
     <input type='text' name='image' placeholder='https://…'>
     <label>{html.escape(tr('Résumé court', 'Short summary'))}</label>
@@ -4694,6 +4999,191 @@ document.getElementById('ads-tag').addEventListener('change', function(){{ this.
 document.getElementById('ads-sort').addEventListener('change', function(){{ this.form.submit(); }});
 </script>
 </body></html>"""
+
+    def render_contacts_page(self, lang: str = "fr", query=None) -> str:
+        """Liste de contacts locale : surnom, note libre, score de confiance local."""
+        lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
+        q = dict(query or {})
+        from core import trust
+        from core.storage import list_contacts
+
+        def tr(fr, en):
+            return fr if lang != "en" else en
+
+        def short(v, n=20):
+            v = str(v or '')
+            return v if len(v) <= n else v[:n] + '…'
+
+        contacts = []
+        try:
+            contacts = list_contacts(self.base_dir, limit=500)
+        except Exception:
+            contacts = []
+        nostr_contacts = [c for c in contacts if str(c.get('nostr_pubkey') or '').strip()]
+        pubkeys = [str(c.get('nostr_pubkey') or '') for c in nostr_contacts]
+
+        scores = {}
+        try:
+            scores = trust.get_cached_many(self.base_dir, pubkeys)
+        except Exception:
+            scores = {}
+        for c in nostr_contacts:
+            pk = str(c.get('nostr_pubkey') or '').lower()
+            if pk not in scores:
+                try:
+                    scores[pk] = trust.compute_local(self.base_dir, pk)
+                except Exception:
+                    scores[pk] = {'score': 0, 'components': {}, 'stats': {}, 'source': 'local'}
+
+        profiles = {}
+        try:
+            from core import nostr_client as nc
+            profiles = nc.get_profiles(self.base_dir, pubkeys)
+        except Exception:
+            profiles = {}
+
+        status = (getattr(self, 'nostr_status', {}) or {}).get('contacts') or {}
+        msg = str(q.get('msg') or '') or str(status.get('message') or '')
+        ok_flag = q.get('ok')
+        if ok_flag is None:
+            ok_flag = '1' if status.get('ok') else '0'
+        status_html = ''
+        if msg:
+            cls = 'ok' if str(ok_flag) == '1' else 'err'
+            status_html = f"<div class='notice {cls}'>{html.escape(msg)}</div>"
+
+        def contact_name(c, pk):
+            nm = str(c.get('nickname') or c.get('display_name') or '').strip()
+            if nm:
+                return nm
+            p = profiles.get(pk) or {}
+            nm = str(p.get('display_name') or p.get('name') or '').strip()
+            if nm:
+                return nm
+            return short(pk, 16)
+
+        rows = []
+        for c in nostr_contacts:
+            pk = str(c.get('nostr_pubkey') or '').lower()
+            name = contact_name(c, pk)
+            note = str(c.get('notes') or '').strip()
+            npub = str(c.get('nostr_npub') or '').strip()
+            if not npub:
+                try:
+                    from core.nostr_nip import nip19_encode
+                    npub = nip19_encode('npub', bytes.fromhex(pk))
+                except Exception:
+                    npub = ''
+            data = scores.get(pk) or {}
+            score = int(data.get('score') or 0)
+            comp = data.get('components') or {}
+            stats = data.get('stats') or {}
+            src = str(data.get('source') or 'local')
+            badge_cls = 'ok' if score >= 70 else ('mid' if score >= 40 else 'low')
+            comp_txt = " · ".join(
+                f"{html.escape(k)} {int(v)}"
+                for k, v in (
+                    (tr('profil', 'profile'), comp.get('profil', 0)),
+                    (tr('ancienneté', 'age'), comp.get('anciennete', 0)),
+                    (tr('activité', 'activity'), comp.get('activite', 0)),
+                    (tr('engagement', 'engagement'), comp.get('engagement', 0)),
+                    (tr('réseau', 'network'), comp.get('reseau', 0)),
+                )
+            )
+            stats_txt = tr(
+                f"{int(stats.get('notes') or 0)} publications · {int(stats.get('reactions_received') or 0)} réactions reçues · "
+                f"{int(stats.get('listings') or 0)} annonces · {int(stats.get('follows') or 0)} suivis",
+                f"{int(stats.get('notes') or 0)} posts · {int(stats.get('reactions_received') or 0)} reactions received · "
+                f"{int(stats.get('listings') or 0)} listings · {int(stats.get('follows') or 0)} follows",
+            )
+            note_html = f"<div class='ct-note'>{html.escape(note)}</div>" if note else (
+                f"<div class='ct-note muted'>{html.escape(tr('Aucune note : cliquez sur Modifier pour vous souvenir qui c’est.', 'No note yet: click Edit to remember who this is.'))}</div>"
+            )
+            rows.append(
+                "<div class='ct-card'>"
+                "<div class='ct-main'>"
+                f"<div class='ct-head'><strong>{html.escape(name)}</strong>"
+                f"<span class='ct-score {badge_cls}' title='{html.escape(tr('Score de confiance local', 'Local trust score'))}'>{score}/100 · {html.escape(trust.label_for(score, lang))}</span></div>"
+                f"{note_html}"
+                f"<div class='ct-meta'><code>{html.escape(short(npub, 26))}</code> · {html.escape(str(c.get('source') or 'nostr'))}"
+                f" · {html.escape(str(c.get('last_seen_at') or '')[:10])}</div>"
+                "<div class='ct-actions'>"
+                f"<a class='mini-btn' href='pb://action/contact-edit?pubkey={quote(pk, safe='')}'>{html.escape(tr('Modifier', 'Edit'))}</a>"
+                f"<a class='mini-btn' href='pb://dm?peer={quote(pk, safe='')}'>{html.escape(tr('Message', 'Message'))}</a>"
+                f"<a class='mini-btn' href='pb://ads?author={quote(pk, safe='')}'>{html.escape(tr('Annonces', 'Listings'))}</a>"
+                f"<a class='mini-btn' href='pb://action/trust-refresh?pubkey={quote(pk, safe='')}'>{html.escape(tr('↻ Score', '↻ Score'))}</a>"
+                f"<a class='mini-btn danger' href='pb://action/contact-delete?pubkey={quote(pk, safe='')}'>{html.escape(tr('Supprimer', 'Delete'))}</a>"
+                "</div>"
+                f"<details class='ct-details'><summary>{html.escape(tr('Détail du score', 'Score breakdown'))}</summary>"
+                f"<div>{comp_txt}</div><div class='note'>{html.escape(stats_txt)}</div>"
+                f"<div class='note'>{html.escape(tr('Source : ', 'Source: '))}{html.escape(src)}</div></details>"
+                "</div></div>"
+            )
+        if rows:
+            list_html = "<div class='ct-list'>" + "".join(rows) + "</div>"
+        else:
+            list_html = (
+                "<div class='box'><p class='note'>"
+                + html.escape(tr(
+                    "Aucun contact pour l’instant. Ajoutez un compte avec son npub, ou cliquez sur ＋👤 depuis une annonce.",
+                    "No contacts yet. Add an account with its npub, or click ＋👤 from a listing.",
+                ))
+                + "</p></div>"
+            )
+
+        css = """
+.ct-list{display:flex;flex-direction:column;gap:10px}
+.ct-card{display:flex;gap:12px;padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
+.ct-main{flex:1;min-width:0}
+.ct-head{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.ct-note{font-size:13px;margin-top:4px;white-space:pre-wrap;word-break:break-word}
+.ct-note.muted{color:var(--muted)}
+.ct-meta{font-size:11px;color:var(--muted);margin-top:4px;word-break:break-all}
+.ct-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ct-score{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;border:1px solid var(--border);background:var(--surface2)}
+.ct-score.ok{border-color:#6a6;color:#3a7d3a}
+.ct-score.mid{border-color:#c9a227;color:#8a6d0b}
+.ct-score.low{border-color:var(--danger);color:var(--danger)}
+.ct-details{margin-top:6px;font-size:12px;color:var(--muted)}
+.ct-details summary{cursor:pointer}
+.ct-form .row{display:flex;gap:10px;flex-wrap:wrap}
+.ct-form .row>div{flex:1 1 160px}
+.ct-form input[type=text],.ct-form textarea{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)}
+.ct-form textarea{min-height:80px;resize:vertical}
+.ct-form .btn{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-text);text-decoration:none;font-weight:700;cursor:pointer}
+.notice{padding:10px 12px;border-radius:10px;margin:10px 0;background:var(--surface2);border:1px solid var(--border)}
+.notice.err{border-color:var(--danger)}
+.notice.ok{border-color:#6a6}
+.mini-btn{display:inline-block;padding:5px 9px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-size:12px}
+.mini-btn.danger{color:var(--danger)}
+"""
+
+        title = tr("Contacts", "Contacts")
+        return f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>{html.escape(title)}</title>{self._page_style(css)}</head><body><div class='wrap'>
+{self._local_nav(lang, 'contacts')}
+<h1>{html.escape(title)}</h1>
+<p class='note'>{html.escape(tr(
+    "Votre liste de contacts reste locale. La note libre vous rappelle qui est la personne. Le score de confiance est une heuristique locale calculée à partir de données publiques (profil, publications, réactions, annonces, suivis).",
+    "Your contact list stays local. The free-form note reminds you who the person is. The trust score is a local heuristic computed from public data (profile, posts, reactions, listings, follows).",
+))}</p>
+{status_html}
+<div class='box ct-form'>
+<h2>{html.escape(tr('Ajouter un contact', 'Add a contact'))}</h2>
+<form method='GET' action='pb://action/contact-add'>
+  <div class='row'>
+    <div><label>{html.escape(tr('Compte (npub, nprofile ou hex)', 'Account (npub, nprofile or hex)'))}</label><input type='text' name='account' placeholder='npub1…'></div>
+    <div><label>{html.escape(tr('Nom / surnom (optionnel)', 'Name / nickname (optional)'))}</label><input type='text' name='name' placeholder='Marcel'></div>
+  </div>
+  <label>{html.escape(tr('Note libre (pour vous souvenir)', 'Free note (to remember)'))}</label>
+  <textarea name='note' placeholder='{html.escape(tr('Rencontré à la brocante, vend des vélos, à rappeler en septembre…', 'Met at the flea market, sells bikes, follow up in September…'), quote=True)}'></textarea>
+  <div style='margin-top:10px'><button class='btn' type='submit'>{html.escape(tr('Ajouter', 'Add'))}</button></div>
+</form>
+</div>
+<h2>{html.escape(tr('Liste', 'List'))} <span class='note'>({len(nostr_contacts)})</span></h2>
+{list_html}
+{self._local_footer(lang)}
+</div></body></html>"""
 
     def render_about_page(self, lang: str = "fr") -> str:
         lang = "en" if lang == "en" else "fr"
@@ -6313,6 +6803,88 @@ document.addEventListener('play', function(e){
                 tab.webview.load_html(self.render_forums_page(query={'channel': channel}, loading=True), None)
             self._nostr_post_forum_async(msg, channel=channel, reply_to=reply_to, root_id=root_id, reply_pubkey=reply_pubkey)
             return
+        if action == 'contact-add':
+            account = (qs.get('account', [''])[0] or '').strip()
+            name = (qs.get('name', [''])[0] or '').strip()
+            note = (qs.get('note', [''])[0] or '').strip()
+            if not account:
+                self.open_url('pb://contacts?ok=0&msg=' + quote('Compte requis (npub, nprofile ou hex).', safe=''))
+                return
+            try:
+                from core import nostr_client as nc
+                pk = nc.normalize_pubkey(account)
+            except Exception as e:
+                self.open_url('pb://contacts?ok=0&msg=' + quote(f'Compte invalide : {e}', safe=''))
+                return
+            npub = ''
+            try:
+                from core.nostr_nip import nip19_encode
+                npub = nip19_encode('npub', bytes.fromhex(pk))
+            except Exception:
+                npub = ''
+            display = ''
+            try:
+                from core import nostr_client as nc
+                prof = nc.get_profiles(self.base_dir, [pk]).get(pk, {}) or {}
+                display = str(prof.get('display_name') or prof.get('name') or '').strip()
+            except Exception:
+                display = ''
+            from core.storage import set_contact_details
+            set_contact_details(self.base_dir, pk, nickname=name, notes=note, npub=npub,
+                                display_name=(display or None))
+            self.open_url('pb://contacts?ok=1&msg=' + quote('Contact ajouté.', safe=''))
+            return
+        if action == 'contact-edit':
+            pk = (qs.get('pubkey', [''])[0] or '').strip()
+            hint = (qs.get('name', [''])[0] or '').strip()
+            saved = False
+            try:
+                saved = self._contact_edit_dialog(pk, hint=hint)
+            except Exception as e:
+                self._message('Contact', str(e))
+            if saved:
+                tab = self.current_tab()
+                uri = getattr(tab, '_internal_uri', '') if tab else ''
+                try:
+                    if (uri or '').startswith('pb://contacts'):
+                        tab.webview.load_html(self.render_contacts_page(query={'ok': '1', 'msg': 'Contact enregistré.'}), None)
+                    elif (uri or '').startswith('pb://ads'):
+                        tab.webview.load_html(self.render_ads_page(), None)
+                except Exception:
+                    pass
+            return
+        if action == 'contact-delete':
+            pk = (qs.get('pubkey', [''])[0] or '').strip()
+            ok = False
+            try:
+                from core.storage import delete_contact_by_pubkey
+                ok = delete_contact_by_pubkey(self.base_dir, pk)
+            except Exception as e:
+                self.open_url('pb://contacts?ok=0&msg=' + quote(str(e), safe=''))
+                return
+            self.open_url('pb://contacts?ok=1&msg=' + quote('Contact supprimé.' if ok else 'Contact introuvable.', safe=''))
+            return
+        if action == 'trust-refresh':
+            pk = (qs.get('pubkey', [''])[0] or '').strip()
+            if pk:
+                keys = [pk]
+            else:
+                keys = []
+                try:
+                    from core.storage import list_contacts
+                    keys = [str(c.get('nostr_pubkey') or '') for c in list_contacts(self.base_dir, limit=100) if str(c.get('nostr_pubkey') or '').strip()]
+                except Exception:
+                    keys = []
+            if not keys:
+                self.open_url('pb://contacts?ok=0&msg=' + quote('Aucun contact Nostr à recalculer.', safe=''))
+                return
+            self._nostr_set_status('contacts', True, 'Calcul des scores de confiance…')
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://contacts'
+                tab.webview.load_html(self.render_contacts_page(), None)
+            self._trust_refresh_async(keys)
+            return
         if action == 'ads-sync':
             q = {}
             for k in ('q', 'tag', 'sort', 'mine'):
@@ -6325,10 +6897,80 @@ document.addEventListener('play', function(e){
                 tab.webview.load_html(self.render_ads_page(query=q, loading=True), None)
             self._nostr_refresh_ads_async(q)
             return
+        if action == 'ads-locate':
+            target = (qs.get('target', [''])[0] or 'near').strip()
+            radius_q = (qs.get('radius', [''])[0] or '').strip()
+            if target == 'compose':
+                nxt = 'pb://ads?located=1&compose=1'
+                if radius_q:
+                    nxt += '&radius=' + quote(radius_q, safe='')
+            else:
+                nxt = 'pb://ads?near=1&sort=distance'
+                if radius_q:
+                    nxt += '&radius=' + quote(radius_q, safe='')
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://ads'
+                tab.webview.load_html(
+                    self.render_ads_page(query={'ok': '1', 'msg': 'Recherche de votre position…'}, loading=True),
+                    None,
+                )
+            self._ads_locate_async(nxt)
+            return
+        if action == 'ads-near':
+            radius_q = (qs.get('radius', [''])[0] or '').strip()
+            from core import nostr_listings as nl
+            prefs = nl.load_ads_prefs(self.base_dir)
+            try:
+                have = prefs.get('my_lat') is not None and prefs.get('my_lon') is not None
+                age = time.time() - float(prefs.get('my_at') or 0)
+            except (TypeError, ValueError):
+                have, age = False, 0.0
+            nxt = 'pb://ads?near=1&sort=distance'
+            if radius_q:
+                nxt += '&radius=' + quote(radius_q, safe='')
+            if have and age < 3600:
+                self.open_url(nxt)
+                return
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://ads'
+                tab.webview.load_html(
+                    self.render_ads_page(query={'ok': '1', 'msg': 'Recherche de votre position…'}, loading=True),
+                    None,
+                )
+            self._ads_locate_async(nxt)
+            return
+        if action == 'ads-forget-position':
+            from core import nostr_listings as nl
+            prefs = nl.load_ads_prefs(self.base_dir)
+            for k in ('my_lat', 'my_lon', 'my_accuracy', 'my_at'):
+                prefs.pop(k, None)
+            nl.save_ads_prefs(self.base_dir, prefs)
+            self.open_url('pb://ads?ok=1&msg=' + quote('Position oubliée (elle reste dans les annonces déjà publiées).', safe=''))
+            return
         if action == 'ads-publish':
             def ads_field(name):
                 return (qs.get(name, [''])[0] or '').strip()
             image = ads_field('image')
+            coords = ads_field('coords')
+            geohash_in = ads_field('geohash')
+            try:
+                geo_precision = int(ads_field('geo_precision') or 5)
+            except ValueError:
+                geo_precision = 5
+            if geo_precision not in (4, 5, 6):
+                geo_precision = 5
+            lat = lon = None
+            if coords:
+                import re as _re
+                nums = _re.findall(r'-?\d+(?:[.,]\d+)?', coords)
+                if len(nums) >= 2:
+                    try:
+                        lat = float(nums[0].replace(',', '.'))
+                        lon = float(nums[1].replace(',', '.'))
+                    except ValueError:
+                        lat = lon = None
             fields = {
                 'title': ads_field('title'),
                 'summary': ads_field('summary'),
@@ -6340,16 +6982,41 @@ document.addEventListener('play', function(e){
                 'categories': ads_field('categories'),
                 'images': [image] if image else [],
                 'status': 'active',
+                'geohash': geohash_in,
+                'lat': lat,
+                'lon': lon,
+                'geo_precision': geo_precision,
             }
             err = ''
             if not fields['title'] or not fields['content']:
                 err = 'Titre et description sont requis.'
             elif image and not image.startswith(('https://', 'http://')):
                 err = "L'URL de l'image doit commencer par https://."
+            elif coords and (lat is None or lon is None):
+                err = 'Position invalide. Format attendu : 48.8566, 2.3522'
+            elif lat is not None and not (-90.0 <= lat <= 90.0):
+                err = 'Latitude invalide (entre -90 et 90).'
+            elif lon is not None and not (-180.0 <= lon <= 180.0):
+                err = 'Longitude invalide (entre -180 et 180).'
+            elif geohash_in:
+                from core import geohash as _gh
+                if not _gh.is_geohash(geohash_in):
+                    err = 'Geohash invalide (exemple : u09tv).'
             if err:
                 self._nostr_set_status('ads', False, err)
-                self.open_url('pb://ads?ok=0&msg=' + quote(err, safe=''))
+                self.open_url('pb://ads?ok=0&msg=' + quote(err, safe='') + '&compose=1')
                 return
+            try:
+                from core import nostr_listings as nl
+                prefs = nl.load_ads_prefs(self.base_dir)
+                prefs['geo_precision'] = geo_precision
+                if lat is not None and lon is not None:
+                    prefs['my_lat'] = lat
+                    prefs['my_lon'] = lon
+                    prefs['my_at'] = int(time.time())
+                nl.save_ads_prefs(self.base_dir, prefs)
+            except Exception:
+                pass
             tab = self.current_tab()
             if tab:
                 tab._internal_uri = 'pb://ads'

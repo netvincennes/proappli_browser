@@ -42,7 +42,7 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
 - HTTPS-only (forcé en mode Strict).
 - Nettoyage des paramètres de tracking (`utm_*`, `fbclid`, `gclid`, etc.).
 - Nettoyage données global, nettoyage par site, option “effacer à la fermeture”.
-- Pages internes locales `pb://home`, `pb://news`, `pb://weather`, `pb://music`, `pb://play`, `pb://mail`, `pb://dm`, `pb://forums`, `pb://videos`, `pb://ads`, `pb://zaps`, `pb://about` (rendu HTML local, pas de dépendance distante pour le rendu).
+- Pages internes locales `pb://home`, `pb://news`, `pb://weather`, `pb://music`, `pb://play`, `pb://mail`, `pb://dm`, `pb://forums`, `pb://videos`, `pb://ads`, `pb://contacts`, `pb://zaps`, `pb://about` (rendu HTML local, pas de dépendance distante pour le rendu).
 
 ### Données locales / personnalisation
 - Favoris locaux (JSON), historique local (SQLite), stats domaines bloqués (SQLite).
@@ -85,6 +85,18 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
   - Suppression : kind 5 avec tags `e` (id) et `a` (`30402:pubkey:d`), puis marquage local.
   - Filtres locaux : recherche texte, catégorie, tri (date, prix), « mes annonces ».
   - Les images distantes sont chargées en `loading=lazy` depuis leur hébergeur (mention affichée).
+  - **Géolocalisation / proximité** :
+    - tag `g` (geohash) publié à la précision choisie (4 ≈ 40 km, 5 ≈ 5 km, 6 ≈ 1,2 km), plus les préfixes plus grossiers pour rester trouvable par les filtres `#g` (correspondance exacte).
+    - position obtenue via GeoClue2 (D-Bus système, `core/geolocation.py`) ou saisie manuelle `lat, lon` ; jamais de service distant propre.
+    - recherche « Autour de moi » : rayon 2/5/10/25/50 km, cellules geohash 4/5/6 envoyées en `#g` + flux récent global, puis filtre par distance **en local** (haversine) et tri par distance.
+    - position mémorisée dans `profiles/default/ads.json` (fichier local, 0600), oubliable à tout moment ; distances calculées hors ligne.
+- `pb://contacts` : liste de contacts locale.
+  - Fusion avec les contacts collectés par le mail/DM (`_contacts`), enrichissement par les profils Nostr kind 0 (`_nostr_profiles`).
+  - Surnom + **note libre** (« qui c’est »), modifiables via un dialogue GTK depuis la page ou depuis une annonce (＋👤).
+  - Score de confiance local (0-100) avec détail : profil (0-20), ancienneté (0-15), activité notes/réactions/annonces (0-25), engagement reçu (0-25), réseau/follows (0-15).
+    - `compute_local` : cache local instantané ; `refresh` : interroge les relais (profil, notes, réactions, annonces, follow list) puis met en cache (`_nostr_trust`).
+    - Heuristique transparente, non globale : aucun service de réputation tiers, aucune télémétrie.
+  - Actions : message (`pb://dm`), annonces de la personne (`pb://ads?author=`), recalcul du score, suppression.
 
 ### Identités / intégrations
 - Gestion locale de comptes/identités (Nostr + enregistrement compte I2P local associé).
@@ -111,7 +123,10 @@ private-browser/
 │   ├── mail.py            # Client mail local-first (IMAP/SMTP/cache/sanitisation HTML)
 │   ├── nostr.py           # Identités Nostr/I2P locales + stub NIP-07
 │   ├── nostr_client.py    # Client relais Nostr (websockets, à la demande) + caches DM/forums/profils
-│   ├── nostr_listings.py  # Petites annonces NIP-99 (kind 30402) : cache, sync, publication, suppression
+│   ├── nostr_listings.py  # Petites annonces NIP-99 (kind 30402) : cache, sync, publication, suppression, geohash
+│   ├── geohash.py         # Encodage/décodage geohash + cellules pour recherche de proximité
+│   ├── geolocation.py     # Géolocalisation système via GeoClue2 (D-Bus), sans service distant
+│   ├── trust.py           # Score de confiance local (profil, notes, réactions, annonces, follows)
 │   ├── privacy.py         # Nettoyage paramètres tracking URL
 │   ├── radios.py          # Radios/presets JSON
 │   ├── rss.py             # Flux RSS JSON + fetch/parse
@@ -147,7 +162,8 @@ private-browser/
 - `profiles/default/identities.json` : identités/comptes locaux (contient `nsec` si importé ; fichier écrit en `0600`).
 - `profiles/default/mail.json` / secrets mail locaux (profil utilisateur, permissions restreintes).
 - `profiles/default/browser.db` : SQLite (`_history`, `_blocked_events`, `_contacts`, tables mail cache `_mail_*`).
-- `profiles/default/nostr.db` : cache Nostr local (`_nostr_relays`, `_nostr_dms`, `_nostr_forum_posts`, `_nostr_profiles`, `_nostr_listings`).
+- `profiles/default/nostr.db` : cache Nostr local (`_nostr_relays`, `_nostr_dms`, `_nostr_forum_posts`, `_nostr_profiles`, `_nostr_listings`, `_nostr_trust`).
+- `profiles/default/ads.json` : préférences annonces (position mémorisée, rayon, précision geohash) — fichier local `0600`.
 - `data/themes/*.theme.json` + `profiles/default/themes/*.theme.json` : thèmes.
 - `data/lists/` : caches/listes de blocage.
 
@@ -170,7 +186,10 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - **`core/nostr_nip.py`** : primitives Nostr locales (NIP-19, NIP-01, schnorr/secp256k1).
 - **`core/nostr_nip04.py` / `core/nostr_nip44.py` / `core/nostr_nip17.py`** : chiffrement DM Nostr (NIP-04, NIP-44 v2, NIP-17).
 - **`core/nostr_client.py`** : client relais Nostr (websockets, requêtes à la demande), cache DM/forums/profils, sync profils kind 0.
-- **`core/nostr_listings.py`** : petites annonces NIP-99 (kind 30402) — cache `_nostr_listings`, sync relais, publication signée, statut vendu/actif, suppression kind 5.
+- **`core/nostr_listings.py`** : petites annonces NIP-99 (kind 30402) — cache `_nostr_listings`, sync relais, publication signée, statut vendu/actif, suppression kind 5, `g` geohash.
+- **`core/geohash.py`** : geohash sans dépendance ; cellules pour interroger `#g` et calcul de distance (haversine).
+- **`core/geolocation.py`** : GeoClue2 via D-Bus système, niveau de précision « rue », erreurs explicites, aucun appel réseau applicatif.
+- **`core/trust.py`** : score de confiance local 0-100 et cache `_nostr_trust`, calcul hors ligne ou via relais.
 - **`core/avatars.py`** : avatars SVG locaux (pas de réseau).
 - **`core/blossom.py`** : upload de fichier (MVP best effort).
 - **`ui_linux/app.py`** : fenêtre, onglets, menus, pages `pb://`, actions utilisateur (mail/DM/forums).
