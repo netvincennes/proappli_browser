@@ -336,7 +336,7 @@ class BrowserTab:
         except Exception:
             return
         req_id = str((data or {}).get('id') or '')
-        method = str((data or {}).get('method') or '')
+        method = str((data or {}).get('method') or (data or {}).get('cmd') or '')
         params = (data or {}).get('params') or {}
         if not req_id:
             return
@@ -369,7 +369,7 @@ class BrowserTab:
         except Exception:
             return
         req_id = str((data or {}).get('id') or '')
-        method = str((data or {}).get('method') or '')
+        method = str((data or {}).get('method') or (data or {}).get('cmd') or '')
         params = (data or {}).get('params') or {}
         if not req_id:
             return
@@ -392,8 +392,12 @@ class BrowserTab:
         def work():
             try:
                 result = self.app.handle_videos_bridge(method, params)
-                payload = json.dumps(result, ensure_ascii=False)
-                js = f"window.__pb_videos_resolve({json.dumps(req_id)}, {json.dumps(payload)});"
+                if not isinstance(result, dict):
+                    result = {"result": result}
+                payload = dict(result)
+                payload["id"] = req_id
+                payload["ok"] = True
+                js = f"window.__pb_videos_response({json.dumps(payload, ensure_ascii=False)});"
             except Exception as e:
                 js = f"window.__pb_videos_reject({json.dumps(req_id)}, {json.dumps(str(e))});"
             def done():
@@ -680,15 +684,69 @@ class BrowserTab:
             self.webview.load_html(self.app.render_forums_page(lang=lang, query=q), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul == "pb://ads" or ul.startswith("pb://ads?") or ul == "pb:ads" or ul.startswith("pb:ads?"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://ads"
+            q = {}
+            try:
+                from urllib.parse import urlsplit, parse_qs
+                raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
+                for k in ('q', 'tag', 'sort', 'mine', 'ok', 'msg', 'refresh'):
+                    if raw.get(k):
+                        q[k] = raw[k][0]
+            except Exception:
+                q = {}
+            filtered = bool(q.get('q') or q.get('tag') or q.get('mine'))
+            if q.get('refresh') or (not filtered and self.app._ads_cache_empty()):
+                self.webview.load_html(
+                    self.app.render_ads_page(lang=lang, query={k: v for k, v in q.items() if k != 'refresh'}, loading=True),
+                    None,
+                )
+                GLib.idle_add(self.app._nostr_refresh_ads_async, dict(q))
+            else:
+                self.webview.load_html(self.app.render_ads_page(lang=lang, query=q), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
         if ul == "pb://videos" or ul.startswith("pb://videos?") or ul.startswith("pb://videos/") or ul == "pb:videos" or ul.startswith("pb:videos?") or ul.startswith("pb:videos/"):
             lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
             self._internal_uri = "pb://videos"
             q = {}
             try:
-                q = {k: (v[0] if isinstance(v, list) else v) for k, v in parse_qs(urlsplit(u).query).items()}
+                raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
+                for k in ('q','query','sub_ok','sub_msg','refresh'):
+                    if raw.get(k):
+                        q[k] = raw[k][0]
             except Exception:
                 q = {}
-            self.webview.load_html(self.app.render_videos_page(lang=lang, query=q), None)
+            if q.get('refresh') == 'subs':
+                self.webview.load_html(self.app.render_videos_page(lang=lang, query={k:v for k,v in q.items() if k!='refresh'}, loading_subs=True), None)
+                self.app._videos_refresh_subs_async()
+            else:
+                auto = False
+                try:
+                    auto = self.app._videos_autorefresh_due()
+                except Exception:
+                    auto = False
+                if auto:
+                    self.webview.load_html(self.app.render_videos_page(lang=lang, query=q, loading_subs=True), None)
+                    GLib.idle_add(self.app._videos_refresh_subs_async)
+                else:
+                    self.webview.load_html(self.app.render_videos_page(lang=lang, query=q), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://zaps" or ul.startswith("pb://zaps?") or ul == "pb:zaps" or ul.startswith("pb:zaps?"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://zaps"
+            q = {}
+            try:
+                from urllib.parse import urlsplit, parse_qs
+                raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
+                for k in ('ok','msg'):
+                    if raw.get(k):
+                        q[k] = raw[k][0]
+            except Exception:
+                q = {}
+            self.webview.load_html(self.app.render_zaps_page(lang=lang, query=q), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul == "pb://play":
@@ -1163,6 +1221,109 @@ class PrivateBrowser(Gtk.Window):
             GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
 
+    def _ads_cache_empty(self) -> bool:
+        try:
+            from core import nostr_listings as nl
+            return nl.count_listings(self.base_dir) == 0
+        except Exception:
+            return True
+
+    def _ads_reload(self, query=None, loading=False):
+        tab = self.current_tab()
+        if not tab:
+            return
+        try:
+            tab._internal_uri = 'pb://ads'
+            tab.webview.load_html(self.render_ads_page(query=dict(query or {}), loading=loading), None)
+        except Exception:
+            pass
+
+    def _nostr_refresh_ads_async(self, query=None):
+        q = {k: v for k, v in dict(query or {}).items() if k != 'refresh'}
+
+        def work():
+            ok = False
+            msg = ''
+            try:
+                from core import nostr_listings as nl
+                res = nl.sync_listings(self.base_dir, limit=150)
+                ok = True
+                msg = f"Annonces synchronisées ({res.get('count', 0)} événements)."
+            except Exception as e:
+                msg = str(e)
+
+            def done():
+                self._nostr_set_status('ads', ok, msg)
+                self._ads_reload(q)
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _nostr_publish_listing_async(self, fields, query=None):
+        q = {k: v for k, v in dict(query or {}).items() if k != 'refresh'}
+
+        def work():
+            ok = False
+            msg = ''
+            try:
+                from core import nostr_listings as nl
+                nc, ident, keys = self._nostr_ctx()
+                if not keys.get('privhex') or not keys.get('pubhex'):
+                    raise RuntimeError('Aucune clé Nostr active')
+                res = nl.publish_listing(self.base_dir, keys['privhex'], keys['pubhex'], fields)
+                oks = [r for r in (res.get('results') or []) if r.get('ok')]
+                ok = bool(oks)
+                if ok:
+                    msg = f"Annonce publiée ({len(oks)} relais)."
+                else:
+                    reasons = '; '.join(str(r.get('reason') or r.get('url')) for r in (res.get('results') or [])[:3])
+                    msg = "Échec de publication. " + (reasons or '')
+            except Exception as e:
+                msg = str(e)
+
+            def done():
+                self._nostr_set_status('ads', ok, msg)
+                self._ads_reload(q)
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _nostr_listing_action_async(self, action, listing_d, status='', query=None):
+        """Supprime (kind 5) ou change le statut (active/sold) d'une annonce publiée."""
+        q = {k: v for k, v in dict(query or {}).items() if k != 'refresh'}
+        d = str(listing_d or '').strip()
+
+        def work():
+            ok = False
+            msg = ''
+            try:
+                from core import nostr_listings as nl
+                nc, ident, keys = self._nostr_ctx()
+                if not keys.get('privhex') or not keys.get('pubhex'):
+                    raise RuntimeError('Aucune clé Nostr active')
+                listing = nl.get_listing(self.base_dir, keys['pubhex'], d)
+                if not listing:
+                    raise RuntimeError('Annonce introuvable localement (synchronisez d’abord).')
+                if action == 'delete':
+                    res = nl.delete_listing(self.base_dir, keys['privhex'], keys['pubhex'], listing)
+                else:
+                    res = nl.set_listing_status(self.base_dir, keys['privhex'], keys['pubhex'], listing, status or 'active')
+                oks = [r for r in (res.get('results') or []) if r.get('ok')]
+                ok = bool(oks)
+                if action == 'delete':
+                    msg = f"Annonce supprimée ({len(oks)} relais)." if ok else "Échec de la suppression."
+                else:
+                    msg = ("Annonce marquée vendue." if status == 'sold' else "Annonce réactivée.") if ok else "Échec du changement de statut."
+            except Exception as e:
+                msg = str(e)
+
+            def done():
+                self._nostr_set_status('ads', ok, msg)
+                self._ads_reload(q)
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
     def _nostr_post_forum_async(self, text, channel='public', reply_to='', root_id='', reply_pubkey=''):
         tab = self.current_tab()
         def work():
@@ -1237,6 +1398,133 @@ class PrivateBrowser(Gtk.Window):
                 try:
                     if tab and getattr(tab, '_internal_uri','').startswith('pb://forums'):
                         tab.webview.load_html(self.render_forums_page(query={'channel':channel or 'public'}), None)
+                except Exception:
+                    pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _nostr_publish_profile_async(self):
+        tab = self.current_tab()
+        def work():
+            ok=False; msg=''
+            try:
+                nc, ident, keys = self._nostr_ctx()
+                if not keys.get('privhex') or not keys.get('pubhex'):
+                    raise RuntimeError('Aucune clé Nostr active')
+                ident = self._active_identity()
+                lud16 = (getattr(ident, 'lud16', '') or '').strip()
+                meta = {}
+                if lud16:
+                    meta['lud16'] = lud16
+                else:
+                    # Publish empty? we keep simple: publish without lud16 only if user had it; but allow explicit remove by including empty not possible.
+                    # If no lud16, still publish basic profile metadata (name) so button is useful.
+                    pass
+                name = (getattr(ident, 'name', '') or '').strip()
+                if name:
+                    meta.setdefault('name', name)
+                    meta.setdefault('display_name', name)
+                if not meta.get('lud16') and not lud16:
+                    # still allow publish of name-only profile
+                    meta.setdefault('name', name or 'Private Browser user')
+                res = nc.publish_profile_metadata(self.base_dir, keys['privhex'], keys['pubhex'], meta)
+                oks = [r for r in (res.get('results') or []) if r.get('ok')]
+                ok = bool(oks)
+                if ok:
+                    msg = f"Profil Nostr publié ({len(oks)} relais)." + (" Adresse Lightning incluse." if lud16 else "")
+                else:
+                    reasons = [str(r.get('reason') or '') for r in (res.get('results') or []) if r.get('reason')]
+                    msg = "Échec de publication du profil." + ((" " + reasons[0]) if reasons else "")
+            except Exception as e:
+                msg = str(e)
+            def done():
+                self._nostr_set_status('zaps', ok, msg)
+                try:
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://zaps'):
+                        tab.webview.load_html(self.render_zaps_page(query={'ok':'1' if ok else '0','msg':msg}), None)
+                except Exception:
+                    pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _videos_autorefresh_due(self, max_age_sec: int = 1800) -> bool:
+        """True when subscriptions exist and the local cache is old/missing."""
+        try:
+            from core import video_subscriptions as vsub
+            subs = vsub.load_subscriptions(self.base_dir)
+            if not subs:
+                return False
+            data = vsub.load_latest_cache(self.base_dir)
+            fetched = str(data.get('fetched_at') or '')
+            if not fetched:
+                return True
+            import datetime as _dt
+            try:
+                dt = _dt.datetime.strptime(fetched, '%Y-%m-%dT%H:%M:%S%z')
+            except Exception:
+                return True
+            age = (time.time() - dt.timestamp())
+            return age > max_age_sec
+        except Exception:
+            return False
+
+    def _videos_subscribe_async(self, channel_url, platform='', name='', instance='', account_name='', video_channel_name=''):
+        tab = self.current_tab()
+        def work():
+            ok=False; msg=''
+            try:
+                from core import video_subscriptions as vsub
+                sub = vsub.resolve_subscription(url=channel_url, platform=platform, instance=instance,
+                                                account_name=account_name, channel_name=video_channel_name,
+                                                display_name=name)
+                if name:
+                    sub['name'] = name
+                vsub.add_subscription(self.base_dir, sub)
+                ok = True
+                msg = 'Abonnement ajouté : ' + (sub.get('name') or sub.get('url') or '')
+            except Exception as e:
+                msg = str(e)
+            def done():
+                try:
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://videos'):
+                        tab.webview.load_html(self.render_videos_page(query={'sub_ok':'1' if ok else '0','sub_msg':msg}), None)
+                    else:
+                        self.open_url('pb://videos?sub_ok=' + ('1' if ok else '0') + '&sub_msg=' + quote(msg))
+                except Exception:
+                    pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _videos_refresh_subs_async(self):
+        if getattr(self, '_videos_refreshing', False):
+            return
+        self._videos_refreshing = True
+        tab = self.current_tab()
+        def work():
+            ok=False; msg=''
+            try:
+                from core import video_subscriptions as vsub
+                data = vsub.fetch_all_latest(self.base_dir, limit_per_channel=5, max_channels=30)
+                ok = not (data.get('errors')) or (data.get('count',0) > 0)
+                errs = data.get('errors') or []
+                msg = f"{data.get('count',0)} vidéo(s) récupérée(s) depuis {data.get('subs',0)} abonnement(s)."
+                if errs:
+                    names = ', '.join(str((e or {}).get('name') or '?') for e in errs[:3])
+                    msg += f" — {len(errs)} erreur(s): {names}."
+                    # show first error detail briefly
+                    first = str((errs[0] or {}).get('error') or '')
+                    if first:
+                        msg += " " + first[:220]
+            except Exception as e:
+                msg = str(e)
+            def done():
+                self._videos_refreshing = False
+                try:
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://videos'):
+                        tab.webview.load_html(self.render_videos_page(query={'sub_ok':'1' if ok else '0','sub_msg':msg}), None)
                 except Exception:
                     pass
                 return False
@@ -1320,7 +1608,7 @@ class PrivateBrowser(Gtk.Window):
         self._message("QR Nostr", "Impossible de décoder ce QR automatiquement sur ce système (décodeur QR non installé).\n\nCopiez/collez plutôt le npub, nprofile ou la clé hex du contact.")
         return ''
 
-    def _linkify_text(self, text: str) -> str:
+    def _linkify_text(self, text: str, tag_base: str = 'pb://forums?channel=') -> str:
         import re, html as _html
         raw = str(text or '')
         # Decode common HTML entities from remote content (e.g. &#x27;, &amp;).
@@ -1341,7 +1629,7 @@ class PrivateBrowser(Gtk.Window):
         # hashtags (#nostrfr) -> pb://forums?channel=... (must start with a letter to avoid HTML entity fragments)
         def repl_tag(m):
             tag = m.group(1)
-            href = 'pb://forums?channel=' + quote(tag.lower(), safe='')
+            href = tag_base + quote(tag.lower(), safe='')
             return f'<a href="{href}">#{html.escape(tag)}</a>'
         s = re.sub(r'(?<![\w/])#([A-Za-z][A-Za-z0-9_\-]{1,63})', repl_tag, s)
         return s
@@ -1384,7 +1672,9 @@ class PrivateBrowser(Gtk.Window):
                 + link('mail', 'pb://mail')
                 + link('dm', 'pb://dm')
                 + link('forums', 'pb://forums')
+                + link('ads', 'pb://ads')
                 + link('videos', 'pb://videos')
+                + link('zaps', 'pb://zaps')
                 + link('about', f'pb://about?lang={lang}') +
                 f"<a class='navicon navlang' href='pb://action/set-lang?lang={other}' title='{other_name}' aria-label='{other_name}'>{other.upper()}</a>"
                 "</nav>")
@@ -1473,10 +1763,20 @@ class PrivateBrowser(Gtk.Window):
         params = params or {}
         version = 1
         from core import videos as pv
+        # Accept both JS short names and dotted names.
+        _aliases = {
+            'search_videos': 'video.search',
+            'resolve_stream': 'video.stream',
+            'video_detail': 'video.detail',
+            'media_support': 'video.media_support',
+            'save_sources': 'video.set_sources',
+            'get_sources': 'video.get_sources',
+        }
+        method = _aliases.get(method, method)
         if method == 'video.search':
             q = str(params.get('query') or '').strip()
             page = int(params.get('page') or 1)
-            provider = str(params.get('provider') or 'peertube')
+            provider = str(params.get('provider') or 'all')
             if not q:
                 return {"version": version, "ok": True, "items": [], "page": page, "note": "Requête vide."}
             return pv.search_videos(q, page=page, limit=18, provider=provider)
@@ -1486,8 +1786,51 @@ class PrivateBrowser(Gtk.Window):
         if method == 'video.stream':
             ref = params.get('ref') or {}
             return pv.resolve_stream(ref)
+        if method in ('video.get_sources', 'video.set_sources'):
+            allowed = ['youtube', 'crowdbunker', 'odysee', 'peertube']
+            current = [s for s in (getattr(self.settings, 'video_sources', None) or []) if s in allowed]
+            if method == 'video.get_sources':
+                return {"version": version, "ok": True, "sources": current or allowed}
+            raw = params.get('sources') or []
+            if isinstance(raw, str):
+                raw = [x.strip() for x in raw.split(',') if x.strip()]
+            chosen = [x for x in allowed if x in set(raw)]
+            if not chosen:
+                chosen = list(allowed)
+            try:
+                self.settings.video_sources = chosen
+                self._save_settings_quiet()
+            except Exception:
+                pass
+            return {"version": version, "ok": True, "sources": chosen}
+        if method == 'video.media_support':
+            hls = False
+            dash = False
+            try:
+                import gi
+                gi.require_version('Gst', '1.0')
+                from gi.repository import Gst
+                Gst.init(None)
+                reg = Gst.Registry.get()
+                hls = bool(reg.find_feature('hlsdemux', 'GstElementFactory'))
+                dash = bool(reg.find_feature('dashdemux', 'GstElementFactory'))
+            except Exception:
+                pass
+            bits = ['MP4/WebM (HTML5)']
+            if hls:
+                bits.append('HLS')
+            if dash:
+                bits.append('DASH')
+            return {"version": version, "ok": True, "support": {
+                "mp4": True, "hls": hls, "dash": dash,
+                "summary": "Lecture disponible : " + ', '.join(bits) + ".",
+            }}
         if method == 'video.providers':
-            return {"version": version, "ok": True, "items": [{"id": "peertube", "name": "PeerTube (SepiaSearch)", "enabled": True}]}
+            return {"version": version, "ok": True, "items": [
+                {"id": "youtube", "name": "YouTube (yt-dlp)", "enabled": True},
+                {"id": "crowdbunker", "name": "CrowdBunker (API locale/à la demande)", "enabled": True},
+                {"id": "peertube", "name": "PeerTube (SepiaSearch)", "enabled": True},
+            ]}
         raise RuntimeError('Méthode vidéo non supportée: ' + method)
 
     def handle_nostr_bridge(self, method: str, params: dict):
@@ -2334,6 +2677,7 @@ class PrivateBrowser(Gtk.Window):
         add_item(m_view, "Page messagerie (Mail)", lambda: self.open_url('pb://mail'))
         add_item(m_view, "DM Nostr (messages privés)", lambda: self.open_url('pb://dm'))
         add_item(m_view, "Forums Nostr (publics)", lambda: self.open_url('pb://forums'))
+        add_item(m_view, "Petites annonces Nostr (NIP-99)", lambda: self.open_url('pb://ads'))
         add_item(m_view, "Vidéos (pb://videos, expérimental)", lambda: self.open_url('pb://videos'))
         add_item(m_view, "Plein écran (F11)", lambda: self.set_game_fullscreen(not self._fs_mode))
         add_item(m_view, "Zoom + (basique)", lambda: self._adjust_zoom(0.1))
@@ -2851,21 +3195,299 @@ class PrivateBrowser(Gtk.Window):
 {self._local_footer(lang)}
 </body></html>"""
 
-    def render_videos_page(self, lang: str = "fr", query=None) -> str:
+    def render_zaps_page(self, lang: str = "fr", query=None) -> str:
+        from core.avatars import render_avatar_svg, DEFAULT_AVATAR_STYLE
+        import urllib.parse as _u
+        lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
+        q = dict(query or {})
+        ident = self._active_identity()
+        identities = list(getattr(self.identity_store, 'identities', []) or [])
+        msg = str(q.get("msg") or "")
+        ok = str(q.get("ok") or "")
+        status = (getattr(self, "nostr_status", {}) or {}).get("zaps", {})
+        status_msg = str(status.get("message") or status.get("msg") or "")
+        status_ok = bool(status.get("ok"))
+
+        def tr(fr, en):
+            return fr if lang != "en" else en
+
+        def avatar_data_uri(ident_obj):
+            try:
+                ap = getattr(ident_obj, 'avatar_path', '') or ''
+                if ap:
+                    cand = self.base_dir / ap
+                    if cand.exists() and cand.is_file():
+                        svg = cand.read_text(encoding='utf-8', errors='ignore')
+                        if svg.strip().startswith('<'):
+                            return "data:image/svg+xml;utf8," + _u.quote(svg)
+                seed = f"{getattr(ident_obj,'name','')}|{getattr(ident_obj,'role','')}|{getattr(ident_obj,'npub','')}|{getattr(ident_obj,'i2p_destination','')}"
+                svg = render_avatar_svg(seed, getattr(ident_obj, 'avatar_style', None) or DEFAULT_AVATAR_STYLE)
+                return "data:image/svg+xml;utf8," + _u.quote(svg)
+            except Exception:
+                return ""
+
+        title = tr("Recevoir des zaps (Lightning)", "Receive zaps (Lightning)")
+        intro = tr(
+            "Le moyen le plus simple pour recevoir des petits pourboires (zaps) avec votre profil Nostr. 3 étapes, sans réglage compliqué.",
+            "The simplest way to receive small tips (zaps) with your Nostr profile. 3 steps, no complicated setup."
+        )
+
+        msg_html = ""
+        if msg:
+            cls = "ok" if ok == "1" else "err"
+            msg_html = f"<div class='notice {cls}'>" + html.escape(msg) + "</div>"
+        elif status_msg:
+            cls = "ok" if status_ok else "err"
+            msg_html = f"<div class='notice {cls}'>" + html.escape(status_msg) + "</div>"
+
+        # --- Identity section (kept, but simple) ---
+        ident_cards = []
+        if not identities:
+            no_ident = tr("Aucun profil Nostr sur cet appareil.", "No Nostr profile on this device.")
+            create_lbl = tr("Créer mon profil (1 clic)", "Create my profile (1 click)")
+            manage_lbl = tr("Importer un profil existant", "Import an existing profile")
+            ident_cards.append(f"""
+              <div class='notice err'>{html.escape(no_ident)}</div>
+              <div class='row'>
+                <a class='btn primary' href='pb://action/zaps-create-identity'>{html.escape(create_lbl)}</a>
+                <a class='btn' href='pb://action/zaps-open-identities'>{html.escape(manage_lbl)}</a>
+              </div>
+            """)
+        else:
+            for it in identities:
+                is_active = bool(ident and it.id == ident.id)
+                av = avatar_data_uri(it)
+                avatar_html = f"<img class='avatar' src=\"{av}\" alt='' width='56' height='56'>" if av else "<div class='avatar ph'></div>"
+                npub = getattr(it, 'npub', '') or '—'
+                lud16v = (getattr(it, 'lud16', '') or '').strip()
+                has_lud16 = bool(lud16v)
+                badge = f"<span class='badge {'ok' if has_lud16 else 'warn'}'>{html.escape(tr('Adresse Lightning prête', 'Lightning address ready') if has_lud16 else tr('Pas encore d’adresse Lightning', 'No Lightning address yet'))}</span>"
+                active_badge = f"<span class='badge active'>{html.escape(tr('Profil actif', 'Active profile'))}</span>" if is_active else ""
+                switch_btn = "" if is_active else f"<a class='btn smallbtn' href='pb://action/zaps-switch-identity?id={html.escape(_u.quote(it.id, safe=''), quote=True)}'>{html.escape(tr('Utiliser ce profil', 'Use this profile'))}</a>"
+                ident_cards.append(f"""
+                <div class='idcard {'is-active' if is_active else ''}'>
+                  {avatar_html}
+                  <div class='idmeta'>
+                    <div class='idname'>{html.escape(getattr(it,'name','') or tr('Sans nom','Unnamed'))} {active_badge} {badge}</div>
+                    <div class='small muted'>Nostr : <code>{html.escape(npub)}</code></div>
+                    <div class='small muted'>Lightning : <code>{html.escape(lud16v or '—')}</code></div>
+                  </div>
+                  <div class='idactions'>{switch_btn}</div>
+                </div>""")
+            ident_cards.append(f"""
+              <div class='row' style='margin-top:10px'>
+                <a class='btn' href='pb://action/zaps-create-identity'>{html.escape(tr('Créer un autre profil', 'Create another profile'))}</a>
+                <a class='btn' href='pb://action/zaps-open-identities'>{html.escape(tr('Gérer / importer des profils', 'Manage / import profiles'))}</a>
+              </div>""")
+
+        # --- Main simple flow for active identity ---
+        receive_html = ""
+        if ident is None:
+            receive_html = f"<p class='muted'>{html.escape(tr('Créez ou activez un profil ci-dessus, puis revenez ici.', 'Create or activate a profile above, then come back here.'))}</p>"
+        else:
+            lud16 = (getattr(ident, "lud16", "") or "")
+            name = (getattr(ident, 'name', '') or tr('Mon profil', 'My profile'))
+            # Step 2: get lightning address (Blink recommended, but any works)
+            blink_btn = tr("Ouvrir Blink (recommandé, simple)", "Open Blink (recommended, simple)")
+            already_lbl = tr("Vous avez déjà une adresse Lightning ?", "Already have a Lightning address?")
+            already_text = tr(
+                "Parfait : collez-la ci-dessous. Cela fonctionne avec Blink, Wallet of Satoshi, Phoenix, Breez, Alby ou tout autre wallet qui fournit une adresse du type nom@domaine.",
+                "Great: paste it below. This works with Blink, Wallet of Satoshi, Phoenix, Breez, Alby, or any wallet that gives an address like name@domain."
+            )
+            addr_label = tr("Votre adresse Lightning", "Your Lightning address")
+            addr_ph = tr("ex: prenom@blink.sv", "e.g. name@blink.sv")
+            save_btn = tr("Enregistrer", "Save")
+            save_publish_btn = tr("Enregistrer et publier", "Save and publish")
+            publish_note = tr("Un seul clic : l’adresse est enregistrée sur cet appareil et publiée sur votre profil Nostr pour que les autres puissent vous envoyer des zaps. L'adresse est publique (c’est normal).", "One click: the address is saved on this device and published on your Nostr profile so others can send you zaps. The address is public (that’s normal).")
+            test_note = tr("Test : demandez à quelqu’un d’envoyer un petit zap à votre profil Nostr. L’argent arrive dans votre wallet.", "Test: ask someone to send a small zap to your Nostr profile. The money arrives in your wallet.")
+
+            other_wallets = tr("Autres wallets (utilisateurs avancés)", "Other wallets (advanced users)")
+            other_wallets_note = tr("Si vous utilisez déjà un autre wallet, gardez-le : collez simplement son adresse Lightning ci-dessus.", "If you already use another wallet, keep it: just paste its Lightning address above.")
+
+            receive_html = f"""
+            <div class='step'>
+              <div class='stepn'>1</div>
+              <div class='stepb'>
+                <div class='stept'>{html.escape(tr('Votre profil', 'Your profile'))}</div>
+                <div class='small muted'>{html.escape(tr('Profil actif :', 'Active profile:'))} <strong>{html.escape(name)}</strong></div>
+              </div>
+            </div>
+
+            <div class='step'>
+              <div class='stepn'>2</div>
+              <div class='stepb'>
+                <div class='stept'>{html.escape(tr('Obtenir une adresse Lightning (simple)', 'Get a Lightning address (simple)'))}</div>
+                <p class='small muted' style='margin:6px 0'>{html.escape(tr("Recommandé pour débuter : Blink (simple, adresse du type prenom@blink.sv).", "Recommended for beginners: Blink (simple, address like name@blink.sv)."))}</p>
+                <div class='row' style='margin:8px 0'>
+                  <a class='btn primary' href='https://www.blink.sv/' target='_blank' rel='noopener noreferrer'>{html.escape(blink_btn)}</a>
+                </div>
+                <details class='small' style='margin-top:8px'>
+                  <summary>{html.escape(already_lbl)}</summary>
+                  <p style='margin:8px 0'>{html.escape(already_text)}</p>
+                  <p class='muted'>{html.escape(other_wallets_note)}</p>
+                  <ul class='links'>
+                    <li><a href='https://www.walletofsatoshi.com/' target='_blank' rel='noopener noreferrer'>Wallet of Satoshi</a></li>
+                    <li><a href='https://phoenix.acinq.co/' target='_blank' rel='noopener noreferrer'>Phoenix</a></li>
+                    <li><a href='https://breez.technology/' target='_blank' rel='noopener noreferrer'>Breez</a></li>
+                    <li><a href='https://getalby.com/' target='_blank' rel='noopener noreferrer'>Alby</a></li>
+                  </ul>
+                </details>
+              </div>
+            </div>
+
+            <div class='step'>
+              <div class='stepn'>3</div>
+              <div class='stepb'>
+                <div class='stept'>{html.escape(tr('Coller votre adresse et publier', 'Paste your address and publish'))}</div>
+                <form method='GET' action='pb://action/zaps-save-publish' style='margin-top:8px'>
+                  <label for='lud16'>{html.escape(addr_label)}</label>
+                  <input type='text' id='lud16' name='lud16' value="{html.escape(lud16, quote=True)}" placeholder="{html.escape(addr_ph, quote=True)}" inputmode='email' autocomplete='off' spellcheck='false'>
+                  <div class='row'>
+                    <button class='btn primary' type='submit'>{html.escape(save_publish_btn)}</button>
+                  </div>
+                </form>
+                <p class='small' style='margin-top:10px'>{html.escape(publish_note)}</p>
+                <p class='small oktext'>✅ {html.escape(test_note)}</p>
+              </div>
+            </div>
+            """
+
+        # Advanced details (hidden by default)
+        advanced_title = tr("Détails (avancé)", "Details (advanced)")
+        advanced_note = tr(
+            "Pour la plupart des gens, rien à faire ici. Ces infos sont utiles si vous utilisez déjà Nostr/Lightning.",
+            "For most people, nothing to do here. This is useful if you already use Nostr/Lightning."
+        )
+        npub = (getattr(ident, "npub", "") or "—") if ident else "—"
+        lud16v = ((getattr(ident, "lud16", "") or "").strip() or "—") if ident else "—"
+        nsec_present = bool(getattr(ident, "nsec", "") or "") if ident else False
+        advanced_html = f"""
+          <details class='card details'>
+            <summary><strong>{html.escape(advanced_title)}</strong></summary>
+            <p class='small muted' style='margin-top:8px'>{html.escape(advanced_note)}</p>
+            <div class='kv'><span class='k'>Profil Nostr (npub, public)</span><code class='v'>{html.escape(npub)}</code></div>
+            <div class='kv'><span class='k'>{html.escape(tr('Adresse Lightning (publique)', 'Lightning address (public)'))}</span><code class='v'>{html.escape(lud16v)}</code></div>
+            <div class='kv'><span class='k'>{html.escape(tr('Clé privée (nsec, secrète, locale)', 'Private key (nsec, secret, local)'))}</span><span class='v'>{html.escape(tr('présente sur cet appareil' if nsec_present else 'absente', 'present on this device' if nsec_present else 'missing'))}</span></div>
+            <p class='small muted' style='margin-top:10px'>{html.escape(tr("La clé privée reste sur votre appareil. Ne la partagez jamais. L’adresse Lightning est publique pour recevoir des zaps.", "The private key stays on your device. Never share it. The Lightning address is public so you can receive zaps."))}</p>
+            <p style='margin-top:10px'><a class='btn smallbtn' href='pb://action/zaps-publish-profile'>{html.escape(tr('Publier à nouveau sur Nostr', 'Publish again to Nostr'))}</a></p>
+          </details>
+        """
+
+        safety = [
+            tr("Commencez avec de petits montants.", "Start with small amounts."),
+            tr("Votre clé privée Nostr reste sur cet appareil. Ne la partagez jamais.", "Your Nostr private key stays on this device. Never share it."),
+            tr("L’adresse Lightning est publique (normal pour recevoir des zaps).", "The Lightning address is public (normal for receiving zaps)."),
+            tr("Plus tard (envoi de zaps) : une confirmation sera demandée avant chaque paiement.", "Later (sending zaps): confirmation will be asked before each payment."),
+        ]
+        safety_html = "".join(f"<li>{html.escape(x)}</li>" for x in safety)
+
+        return f"""<!doctype html>
+<html lang="{html.escape(lang)}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{html.escape(title)}</title>
+  {self._page_style()}
+  <style>
+    body{{margin:0;font-family:sans-serif;background:#f6f7fb;color:#1f2937}}
+    .wrap{{max-width:980px;margin:0 auto;padding:24px}}
+    .card{{background:#fff;border:1px solid #d9deea;border-radius:16px;padding:18px;box-shadow:0 6px 20px rgba(0,0,0,.04);margin-bottom:14px}}
+    h1{{margin:0 0 8px;font-size:28px}} h2{{margin:0 0 10px;font-size:18px}}
+    p,li{{line-height:1.55}} .muted{{color:#5b6472}}
+    .notice{{padding:10px 12px;border-radius:10px;margin:10px 0;border:1px solid #d9deea;background:#f8fafc}}
+    .notice.ok{{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}}
+    .notice.err{{background:#fef2f2;border-color:#fecaca;color:#991b1b}}
+    .warn{{background:#fff8e6;border:1px solid #f2dfae;border-radius:10px;padding:10px 12px}}
+    label{{display:block;font-weight:600;margin:10px 0 6px}}
+    input[type=text]{{width:100%;max-width:520px;padding:12px 14px;border:1px solid #cfd6e4;border-radius:10px;font-size:16px}}
+    .row{{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}}
+    .btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid #cfd6e4;background:#f8fafc;color:#1f2937;text-decoration:none;font-weight:600}}
+    .btn.primary{{background:#2563eb;border-color:#2563eb;color:#fff}}
+    .btn.smallbtn{{padding:6px 10px;font-size:13px}}
+    .small{{font-size:13px;color:#5b6472}}
+    ul.links{{margin:8px 0 0 20px;padding:0}}
+    .idcard{{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid #e5e7eb;border-radius:12px;margin:10px 0;background:#fafbff}}
+    .idcard.is-active{{border-color:#93c5fd;background:#f0f7ff}}
+    .avatar{{width:56px;height:56px;border-radius:14px;border:1px solid #d9deea;background:#fff;flex:0 0 auto}}
+    .avatar.ph{{background:#eef2f7}}
+    .idmeta{{flex:1;min-width:0}}
+    .idname{{font-weight:700;margin-bottom:4px}}
+    .idactions{{flex:0 0 auto}}
+    .badge{{display:inline-block;font-size:12px;padding:3px 8px;border-radius:999px;border:1px solid #d9deea;margin-left:6px;background:#f8fafc;color:#374151}}
+    .badge.ok{{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}}
+    .badge.warn{{background:#fff7ed;border-color:#fed7aa;color:#9a3412}}
+    .badge.active{{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}}
+    code{{background:#f3f4f6;padding:2px 6px;border-radius:6px;word-break:break-all}}
+    .step{{display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-bottom:1px solid #eef0f4}}
+    .step:last-child{{border-bottom:0;padding-bottom:0}}
+    .stepn{{width:30px;height:30px;border-radius:999px;background:#2563eb;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:0 0 auto}}
+    .stepb{{flex:1;min-width:0}}
+    .stept{{font-weight:700;font-size:16px;margin-bottom:2px}}
+    .oktext{{color:#166534}}
+    details.card summary{{cursor:pointer}}
+    .kv{{display:flex;gap:10px;align-items:flex-start;margin:8px 0;flex-wrap:wrap}}
+    .kv .k{{min-width:220px;color:#5b6472;font-weight:600}}
+    .kv .v{{word-break:break-all}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  {self._local_nav(lang, active='zaps')}
+  <div class="card">
+    <h1>⚡ {html.escape(title)}</h1>
+    <p class="muted">{html.escape(intro)}</p>
+    {msg_html}
+  </div>
+
+  <div class="card">
+    <h2>{html.escape(tr('Votre profil', 'Your profile'))}</h2>
+    {''.join(ident_cards)}
+  </div>
+
+  <div class="card">
+    <h2>{html.escape(tr('Recevoir des zaps', 'Receive zaps'))}</h2>
+    {receive_html}
+  </div>
+
+  {advanced_html}
+
+  <div class="card">
+    <h2>{html.escape(tr('Conseils de sécurité', 'Safety tips'))}</h2>
+    <ul>{safety_html}</ul>
+  </div>
+  {self._local_footer(lang)}
+</div>
+</body>
+</html>"""
+
+
+    def render_videos_page(self, lang: str = "fr", query=None, loading_subs: bool = False) -> str:
+        from core import video_subscriptions as vsub
+        from urllib.parse import quote as _q
         lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
         q = dict(query or {})
         initial_q = html.escape(str(q.get('q') or q.get('query') or ''), quote=True)
+        sub_ok = str(q.get('sub_ok') or '')
+        sub_msg = str(q.get('sub_msg') or '')
+        subs = []
+        latest = {'items': [], 'errors': [], 'count': 0, 'subs': 0, 'fetched_at': ''}
+        try:
+            subs = vsub.load_subscriptions(self.base_dir)
+            latest = vsub.load_latest_cache(self.base_dir)
+        except Exception:
+            subs = []
+
         title = "Vidéos" if lang != "en" else "Videos"
-        intro = ("Page locale expérimentale. Recherche multi-sources via le cœur local (pas de requête réseau directe depuis la page). "
+        intro = ("Page locale expérimentale. Recherche et abonnements via le cœur local (pas de requête réseau directe depuis la page). "
                  "Cliquez sur une vignette pour lancer la lecture.") if lang != "en" else (
-                 "Experimental local page. Multi-source search goes through the local core (no direct network requests from the page). "
+                 "Experimental local page. Search and subscriptions go through the local core (no direct network requests from the page). "
                  "Click a thumbnail to play.")
         lbl_search = "Rechercher une vidéo..." if lang != "en" else "Search videos..."
         lbl_search_btn = "Rechercher" if lang != "en" else "Search"
         lbl_test = "Test support média" if lang != "en" else "Media support test"
         lbl_ready = "Prêt. Recherche PeerTube via SepiaSearch (cœur local, sans tracking page)." if lang != "en" else "Ready. PeerTube search via SepiaSearch (local core, no page-side tracking)."
-        lbl_sources = ("Sources actuelles : PeerTube. TikTok/Instagram : pas d’API publique stable intégrée pour l’instant (à évaluer plus tard via connecteurs dédiés/prévisualisations officielles)." if lang != "en"
-                       else "Current sources: PeerTube. TikTok/Instagram: no stable public API integrated yet (to evaluate later via dedicated connectors/official embeds).")
+        lbl_sources = ("Recherche : majorité YouTube (via yt-dlp si installé) + CrowdBunker + complément PeerTube. Abonnements : YouTube, PeerTube, Odysee, CrowdBunker (récupération locale à la demande, API/flux publics)." if lang != "en"
+                       else "Search: YouTube majority (via yt-dlp if installed) + CrowdBunker + PeerTube. Subscriptions: YouTube, PeerTube, Odysee, CrowdBunker (fetched locally on demand, public APIs/feeds).")
         lbl_log = "Journal IPC" if lang != "en" else "IPC log"
         lbl_player = "Lecteur" if lang != "en" else "Player"
         lbl_fullscreen = "Plein écran" if lang != "en" else "Fullscreen"
@@ -2879,6 +3501,83 @@ class PrivateBrowser(Gtk.Window):
         lbl_open_source = "Source" if lang != "en" else "Source"
         lbl_playing = "Lecture en cours (flux localement résolu)." if lang != "en" else "Playing (stream resolved locally)."
 
+        # Subscriptions HTML
+        sub_notice = ""
+        if sub_msg:
+            cls = 'ok' if sub_ok == '1' else 'err'
+            sub_notice = f"<div class='v-notice {cls}'>" + html.escape(sub_msg) + "</div>"
+        if loading_subs:
+            sub_notice += f"<div class='v-notice'>" + html.escape("Récupération des dernières vidéos..." if lang!='en' else "Fetching latest videos...") + "</div>"
+        # show last refresh errors (helpful for debugging e.g. outdated yt-dlp)
+        cache_errors = list((latest or {}).get('errors') or [])
+        if cache_errors and not loading_subs:
+            err_lines = []
+            for e in cache_errors[:5]:
+                name = html.escape(str((e or {}).get('name') or ''))
+                err = html.escape(str((e or {}).get('error') or ''))
+                err_lines.append(f"<li><strong>{name}</strong> : <span style='white-space:pre-wrap'>{err}</span></li>")
+            hint = ''
+            joined = ' '.join(str((e or {}).get('error') or '') for e in cache_errors).lower()
+            if '403' in joined or 'yt-dlp' in joined or 'unable to download json metadata' in joined:
+                hint = "<div class='v-muted' style='margin-top:8px'>" + html.escape(
+                    "Conseil : CrowdBunker/YouTube dépendent de yt-dlp. Si vous voyez 403, mettez yt-dlp à jour (ex: python3 -m pip install -U yt-dlp) puis relancez l'actualisation."
+                    if lang!='en' else
+                    "Tip: CrowdBunker/YouTube depend on yt-dlp. If you see 403, update yt-dlp (e.g. python3 -m pip install -U yt-dlp) then refresh again."
+                ) + "</div>"
+            sub_notice += "<div class='v-notice err'><div><strong>" + html.escape("Erreurs lors de la dernière actualisation :" if lang!='en' else "Errors during last refresh:") + "</strong></div><ul style='margin:8px 0 0 18px;padding:0'>" + ''.join(err_lines) + "</ul>" + hint + "</div>"
+
+        subs_rows = []
+        for ssub in subs:
+            sname = html.escape(str(ssub.get('name') or ssub.get('url') or ''))
+            splat = html.escape(str(ssub.get('platform') or ''))
+            surl = str(ssub.get('url') or '')
+            sid = html.escape(str(ssub.get('id') or ''), quote=True)
+            link = f"<a href='{html.escape(surl, quote=True)}' target='_blank' rel='noopener noreferrer'>{sname}</a>" if surl else sname
+            subs_rows.append(f"<div class='sub-row'><span class='sub-pill'>{splat}</span><span class='sub-name'>{link}</span><a class='v-btn small danger' href='pb://action/videos-unsubscribe?id={sid}'>{"Se désabonner" if lang!='en' else "Unsubscribe"}</a></div>")
+        subs_list_html = ''.join(subs_rows) if subs_rows else f"<p class='v-muted'>{html.escape('Aucun abonnement pour le moment.' if lang!='en' else 'No subscriptions yet.')}</p>"
+
+        latest_items = list((latest or {}).get('items') or [])[:40]
+        latest_html_items = []
+        for it in latest_items:
+            t = html.escape(str(it.get('title') or it.get('url') or ''))
+            u = html.escape(str(it.get('url') or ''), quote=True)
+            ch = html.escape(str(it.get('channel') or it.get('subscription_name') or ''))
+            plat = html.escape(str(it.get('platform') or ''))
+            pub = html.escape(str(it.get('published') or ''))
+            thumb = str(it.get('thumbnail') or '')
+            thumb_html = f"<img class='v-thumb' src='{html.escape(thumb, quote=True)}' loading='lazy' alt=''>" if thumb.startswith(('https://','http://')) else "<div class='v-thumb-placeholder'>vidéo</div>"
+            # play action: for youtube/odysee open source in new tab (no direct local stream resolver yet), for peertube try resolve if we have enough info
+            play_btn = ''
+            if str(it.get('platform')) == 'peertube' and it.get('url'):
+                # open source page for now; peertube search results support play in results area
+                pass
+            meta = " · ".join([x for x in [plat, ch, pub] if x])
+            latest_html_items.append(f"""
+            <div class='v-card sub-card'>
+              <button class='v-thumb-btn' type='button' data-sub-url='{u}' data-sub-platform='{plat}' data-sub-title='{t}'>{thumb_html}</button>
+              <div class='v-title'><a href='{u}' target='_blank' rel='noopener noreferrer'>{t}</a></div>
+              <div class='v-meta'>{meta}</div>
+            </div>""")
+        latest_html = ''.join(latest_html_items) if latest_html_items else f"<p class='v-muted' id='subs-empty'>{html.escape('Aucune vidéo chargée. Cliquez sur “Rafraîchir les abonnements”.' if lang!='en' else 'No videos loaded. Click “Refresh subscriptions”.')}</p>"
+        fetched_at = html.escape(str((latest or {}).get('fetched_at') or ''))
+
+        add_lbl = "Ajouter une chaîne (URL)" if lang!='en' else "Add a channel (URL)"
+        add_ph = "https://www.youtube.com/@chaine ou /channel/UC..., https://odysee.com/@Nom:ID, https://crowdbunker.com/@Nom, PeerTube..." if lang!='en' else "https://www.youtube.com/@channel or /channel/UC..., https://odysee.com/@Name:ID, https://crowdbunker.com/@Name, PeerTube..."
+        add_btn = "S'abonner" if lang!='en' else "Subscribe"
+        refresh_lbl = "Rafraîchir les abonnements" if lang!='en' else "Refresh subscriptions"
+        subs_title = "Abonnements" if lang!='en' else "Subscriptions"
+        latest_title = "Dernières vidéos des abonnements" if lang!='en' else "Latest from subscriptions"
+        subs_help = ("Collez une URL de chaîne YouTube, PeerTube, Odysee ou CrowdBunker. Les vidéos sont récupérées localement à la demande (RSS public ou yt-dlp selon la source)." if lang!='en'
+                     else "Paste a YouTube, PeerTube, Odysee or CrowdBunker channel URL. Videos are fetched locally on demand (public RSS or yt-dlp depending on source).")
+        platform_lbl = "Plateforme" if lang!='en' else "Platform"
+
+        _allowed_src = ('youtube', 'crowdbunker', 'odysee', 'peertube')
+        saved_sources = [x for x in (getattr(self.settings, 'video_sources', None) or []) if x in _allowed_src]
+        if not saved_sources:
+            saved_sources = list(_allowed_src)
+        def _chk(name):
+            return ' checked' if name in saved_sources else ''
+
         return f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>{html.escape(title)}</title>{self._page_style()}
 <style>
@@ -2886,8 +3585,12 @@ class PrivateBrowser(Gtk.Window):
 .v-box{{padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}}
 .v-muted{{color:var(--muted);font-size:13px}}
 .v-input{{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)}}
-.v-btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:700;cursor:pointer}}
+.v-btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:700;cursor:pointer;font-size:13px}}
 .v-btn.primary{{background:var(--accent);color:#fff;border-color:var(--accent)}}
+.v-btn.small{{padding:6px 10px;font-size:12px}}
+.v-btn.danger{{background:#fff5f5;color:#a33}}
+.srcopt{{display:inline-flex;align-items:center;gap:5px;font-size:13px;padding:6px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface2);cursor:pointer;user-select:none}}
+.srcopt input{{margin:0}}
 .v-row{{display:flex;gap:8px;flex-wrap:wrap;align-items:center}}
 .v-results{{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}}
 .v-card{{border:1px solid var(--border);border-radius:12px;background:var(--surface2);padding:10px}}
@@ -2901,20 +3604,82 @@ class PrivateBrowser(Gtk.Window):
 .v-meta{{font-size:12px;color:var(--muted)}}
 .v-player-wrap{{margin-bottom:14px;display:none}}
 .v-player-wrap.active{{display:block}}
+.v-player{{position:relative}}
+.v-fs-close{{position:absolute;top:10px;right:10px;z-index:99999;display:none;align-items:center;justify-content:center;width:42px;height:42px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(0,0,0,.7);color:#fff;font-size:20px;line-height:1;cursor:pointer}}
+.v-player:fullscreen .v-fs-close,.v-player:-webkit-full-screen .v-fs-close{{display:flex}}
+#embed-wrap{{position:absolute;inset:0;background:#000;display:none}}
+#embed-frame{{width:100%;height:100%;border:0}}
 .v-player video{{width:100%;max-height:56vh;background:#000;border-radius:10px}}
 .v-player:fullscreen,.v-player:-webkit-full-screen{{background:#000;padding:0;border-radius:0}}
 .v-player:fullscreen video,.v-player:-webkit-full-screen video{{max-height:100vh;height:100vh;width:100vw;border-radius:0}}
 pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--surface2);border:1px solid var(--border);padding:10px;border-radius:10px;max-height:220px;overflow:auto}}
+.v-notice{{padding:10px 12px;border-radius:10px;margin:10px 0;border:1px solid #d9deea;background:#f8fafc}}
+.v-notice.ok{{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}}
+.v-notice.err{{background:#fef2f2;border-color:#fecaca;color:#991b1b}}
+.sub-row{{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}}
+.sub-row:last-child{{border-bottom:0}}
+.sub-pill{{font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);color:var(--muted);text-transform:uppercase}}
+.sub-name{{flex:1;min-width:120px}}
+.sub-name a{{color:inherit}}
+.sub-form{{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px}}
+.sub-form .field{{flex:1;min-width:220px}}
+.sub-form label{{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}}
 @media (max-width:900px){{.v-grid{{grid-template-columns:1fr}}}}
 </style></head><body><div class='wrap'>
 {self._local_nav(lang, 'videos')}
 <h1>{html.escape(title)}</h1>
 <p class='note'>{html.escape(intro)}</p>
+{sub_notice}
+
+<div class='v-box' style='margin-bottom:16px'>
+  <div class='v-row' style='justify-content:space-between'>
+    <h2 style='margin:0'>{html.escape(subs_title)}</h2>
+    <a class='v-btn' href='pb://action/videos-refresh-subs'>{html.escape(refresh_lbl)}</a>
+  </div>
+  <p class='v-muted' style='margin:8px 0'>{html.escape(subs_help)}</p>
+  {subs_list_html}
+  <form method='GET' action='pb://action/videos-subscribe' class='sub-form'>
+    <div class='field'>
+      <label for='suburl'>{html.escape(add_lbl)}</label>
+      <input id='suburl' class='v-input' type='text' name='channel_url' placeholder='{html.escape(add_ph, quote=True)}' spellcheck='false'>
+    </div>
+    <div>
+      <label for='platform'>{html.escape(platform_lbl)}</label>
+      <select id='platform' class='v-input' name='platform' style='max-width:180px'>
+        <option value=''>Auto</option>
+        <option value='youtube'>YouTube</option>
+        <option value='peertube'>PeerTube</option>
+        <option value='odysee'>Odysee</option>
+        <option value='crowdbunker'>CrowdBunker</option>
+      </select>
+    </div>
+    <div>
+      <button class='v-btn primary' type='submit'>{html.escape(add_btn)}</button>
+    </div>
+  </form>
+</div>
+
+<div class='v-box' style='margin-bottom:16px'>
+  <div class='v-row' style='justify-content:space-between'>
+    <h2 style='margin:0'>{html.escape(latest_title)}</h2>
+    <span class='v-muted'>{fetched_at}</span>
+  </div>
+  <div class='v-results' style='margin-top:12px'>{latest_html}</div>
+</div>
+
 <div class='v-grid'>
   <div class='v-box'>
     <h2 style='margin-top:0'>{('Recherche' if lang!='en' else 'Search')}</h2>
     <div class='v-row'>
       <input id='q' class='v-input' value='{initial_q}' placeholder='{html.escape(lbl_search, quote=True)}'>
+    </div>
+    <div class='v-row' id='src-box' style='margin-top:10px'>
+      <span class='v-muted'>{html.escape('Sources :' if lang!='en' else 'Sources:')}</span>
+      <label class='srcopt'><input type='checkbox' class='src' value='youtube'{_chk('youtube')}> YouTube</label>
+      <label class='srcopt'><input type='checkbox' class='src' value='crowdbunker'{_chk('crowdbunker')}> CrowdBunker</label>
+      <label class='srcopt'><input type='checkbox' class='src' value='odysee'{_chk('odysee')}> Odysee</label>
+      <label class='srcopt'><input type='checkbox' class='src' value='peertube'{_chk('peertube')}> PeerTube</label>
+      <button class='v-btn small' id='btn-src-all' type='button'>{html.escape('Tout' if lang!='en' else 'All')}</button>
     </div>
     <div class='v-row' style='margin-top:10px'>
       <button class='v-btn primary' id='btn-search'>{html.escape(lbl_search_btn)}</button>
@@ -2936,6 +3701,8 @@ pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:
       </div>
       <div class='v-player' id='player-box'>
         <video id='player' controls playsinline></video>
+        <div id='embed-wrap'><iframe id='embed-frame' allow='autoplay; fullscreen; encrypted-media; picture-in-picture' allowfullscreen></iframe></div>
+        <button id='btn-exit-fs' class='v-fs-close' type='button' title='{html.escape('Fermer le plein écran' if lang!='en' else 'Close fullscreen', quote=True)}' aria-label='{html.escape('Fermer le plein écran' if lang!='en' else 'Close fullscreen', quote=True)}'>✕</button>
       </div>
       <p class='v-muted' id='player-meta'></p>
     </div>
@@ -2951,213 +3718,347 @@ const PBV = (() => {{
   function log(msg) {{
     const el = document.getElementById('log');
     const line = '[' + new Date().toLocaleTimeString() + '] ' + msg;
-    el.textContent = line + '\\n' + el.textContent;
+    el.textContent = (el.textContent ? el.textContent + '\\n' : '') + line;
+    el.scrollTop = el.scrollHeight;
   }}
-  window.__pb_videos_resolve = (id, payloadJson) => {{
-    const p = pending.get(id); if (!p) return; pending.delete(id);
-    try {{ p.resolve(JSON.parse(payloadJson)); }} catch(e) {{ p.resolve(payloadJson); }}
-  }};
-  window.__pb_videos_reject = (id, err) => {{
-    const p = pending.get(id); if (!p) return; pending.delete(id); p.reject(new Error(String(err||'error')));
-  }};
-  function call(method, params) {{
+  function onResponse(payload) {{
+    log('<= ' + JSON.stringify(payload).slice(0, 500));
+    const id = payload && payload.id;
+    if (id && pending.has(id)) {{
+      const p = pending.get(id);
+      pending.delete(id);
+      if (payload.ok) p.resolve(payload); else p.reject(payload.error || {{message:'Unknown error'}});
+    }}
+  }}
+  function send(cmd, params) {{
+    const id = 'v' + (++seq) + '-' + Date.now();
+    const payload = {{id, cmd, params: params || {{}}}};
+    log('=> ' + JSON.stringify(payload));
     return new Promise((resolve, reject) => {{
-      const id = 'v' + (++seq) + '-' + Math.random().toString(16).slice(2);
       pending.set(id, {{resolve, reject}});
       try {{
-        const payload = JSON.stringify({{id, method, params: params||{{}}}});
+        const msg = JSON.stringify(payload);
         if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pbVideos) {{
-          window.webkit.messageHandlers.pbVideos.postMessage(payload);
+          window.webkit.messageHandlers.pbVideos.postMessage(msg);
         }} else {{
           pending.delete(id);
-          reject(new Error('pbVideos bridge unavailable'));
+          reject({{message:'pbVideos bridge unavailable (open this page via pb://videos)'}});
         }}
-      }} catch(e) {{ pending.delete(e); reject(e); }}
+      }} catch (e) {{
+        pending.delete(id);
+        reject({{message:String(e)}});
+      }}
     }});
   }}
-  return {{call, log}};
+  window.__pb_videos_response = onResponse;
+  window.__pb_videos_reject = (id, message) => onResponse({{id, ok:false, error:{{message}}}});
+  return {{send, log}};
 }})();
 
-function esc(s){{ return String(s||'').replace(/[&<>"']/g, c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c])); }}
-const I18N = {{
-  noResults: {json.dumps(lbl_no_results)},
-  resolving: {json.dumps(lbl_resolving)},
-  noStream: {json.dumps(lbl_no_stream)},
-  embed: {json.dumps(lbl_embed)},
-  source: {json.dumps(lbl_open_source)},
-  playing: {json.dumps(lbl_playing)},
-  fullscreen: {json.dumps(lbl_fullscreen)},
-  exitFullscreen: {json.dumps(lbl_exit_fullscreen)},
-  player: {json.dumps(lbl_player)},
-}};
+const statusEl = document.getElementById('status');
+const resultsEl = document.getElementById('results');
+const qEl = document.getElementById('q');
+const playerWrap = document.getElementById('player-wrap');
+const player = document.getElementById('player');
+const playerTitle = document.getElementById('player-title');
+const playerTitleWrap = document.getElementById('player-title-wrap');
+const playerMeta = document.getElementById('player-meta');
+const fullscreenBtn = document.getElementById('btn-fullscreen');
+const closePlayerBtn = document.getElementById('btn-close-player');
+const LBL_FULLSCREEN = {json.dumps(lbl_fullscreen)};
+const LBL_EXIT_FULLSCREEN = {json.dumps(lbl_exit_fullscreen)};
 
-let LAST_ITEMS = [];
-let CURRENT_ITEM = null;
+function setStatus(msg) {{ statusEl.textContent = msg; }}
+function esc(s) {{ return String(s ?? '').replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c])); }}
+function fmtDur(sec) {{
+  sec = Number(sec||0); if (!sec) return '';
+  const h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60), s = Math.floor(sec%60);
+  return h ? (h+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')) : (m+':'+String(s).padStart(2,'0'));
+}}
 
-async function runSearch() {{
-  const q = document.getElementById('q').value.trim();
-  const status = document.getElementById('status');
-  status.textContent = '…';
+function hideEmbed() {{
+  const w = document.getElementById('embed-wrap');
+  const f = document.getElementById('embed-frame');
+  if (f) f.src = 'about:blank';
+  if (w) w.style.display = 'none';
+  player.style.display = '';
+}}
+function showEmbed(url) {{
+  const w = document.getElementById('embed-wrap');
+  const f = document.getElementById('embed-frame');
+  try {{ player.pause(); }} catch (e) {{}}
+  player.removeAttribute('src');
+  player.load();
+  player.style.display = 'none';
+  if (f) f.src = url;
+  if (w) w.style.display = 'block';
+}}
+async function exitFullscreenIfAny() {{
   try {{
-    const res = await PBV.call('video.search', {{query:q, page:1, filters:{{}} }});
-    PBV.log('video.search OK: ' + (res.items?res.items.length:0) + ' items');
-    status.textContent = (res.note || 'OK');
-    renderResults(res.items || []);
-  }} catch(e) {{
-    PBV.log('video.search ERR: ' + e.message);
-    status.textContent = 'Erreur: ' + e.message;
+    if (document.fullscreenElement) {{ await document.exitFullscreen(); return; }}
+    if (document.webkitFullscreenElement) {{ await document.webkitExitFullscreen(); return; }}
+    if (player && player.webkitExitFullscreen) {{ player.webkitExitFullscreen(); return; }}
+  }} catch (e) {{}}
+}}
+function closePlayer() {{
+  try {{ player.pause(); }} catch (e) {{}}
+  player.removeAttribute('src');
+  player.load();
+  hideEmbed();
+  playerWrap.classList.remove('active');
+  playerTitle.textContent = {json.dumps(lbl_player)};
+  playerTitleWrap.onclick = null;
+  playerTitleWrap.style.cursor = '';
+  playerMeta.textContent = '';
+}}
+function syncFullscreenUi() {{
+  const box = document.getElementById('player-box');
+  const active = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  fullscreenBtn.textContent = active ? LBL_EXIT_FULLSCREEN : LBL_FULLSCREEN;
+  fullscreenBtn.onclick = async () => {{
+    try {{
+      if (document.fullscreenElement) {{ await document.exitFullscreen(); return; }}
+      if (document.webkitFullscreenElement) {{ await document.webkitExitFullscreen(); return; }}
+      if (box.requestFullscreen) await box.requestFullscreen();
+      else if (box.webkitRequestFullscreen) box.webkitRequestFullscreen();
+      else if (player.webkitEnterFullscreen) player.webkitEnterFullscreen();
+    }} catch (e) {{ PBV.log('fullscreen error: ' + e); }}
+  }};
+}}
+document.addEventListener('fullscreenchange', syncFullscreenUi);
+document.addEventListener('webkitfullscreenchange', syncFullscreenUi);
+closePlayerBtn.addEventListener('click', async () => {{ await exitFullscreenIfAny(); closePlayer(); }});
+const exitFsBtn = document.getElementById('btn-exit-fs');
+if (exitFsBtn) exitFsBtn.addEventListener('click', async () => {{ await exitFullscreenIfAny(); closePlayer(); }});
+document.addEventListener('keydown', (e) => {{
+  if (e.key === 'Escape' && playerWrap.classList.contains('active')) {{
+    // Some WebKit builds do not exit fullscreen on Escape; force close.
+    if (document.fullscreenElement || document.webkitFullscreenElement) exitFullscreenIfAny();
   }}
+}});
+syncFullscreenUi();
+
+function subscribeUrlForItem(it) {{
+  const p = String(it.provider || '');
+  if (p === 'peertube') {{
+    const ref = it.ref || {{}};
+    const instance = ref.instance || '';
+    // prefer video channel name from url; fallback to account
+    let vchan = '';
+    try {{
+      const u = new URL(it.url || '');
+      const parts = (u.pathname || '').split('/');
+      const idx = parts.indexOf('video-channels');
+      if (idx >= 0 && parts[idx+1]) vchan = parts[idx+1];
+    }} catch(e) {{}}
+    const params = new URLSearchParams();
+    params.set('platform','peertube');
+    if (instance) params.set('instance', instance);
+    if (vchan) params.set('video_channel_name', vchan);
+    else if (ref.accountName) params.set('account_name', ref.accountName);
+    if (it.channel) params.set('name', it.channel);
+    if (it.url) params.set('channel_url', it.url);
+    return 'pb://action/videos-subscribe?' + params.toString();
+  }}
+  // YouTube/Odysee not returned by current PeerTube search, but keep generic
+  if (it.channel_url) {{
+    const params = new URLSearchParams();
+    params.set('channel_url', it.channel_url);
+    if (p) params.set('platform', p);
+    if (it.channel) params.set('name', it.channel);
+    return 'pb://action/videos-subscribe?' + params.toString();
+  }}
+  return '';
 }}
 
 function renderResults(items) {{
-  LAST_ITEMS = Array.isArray(items) ? items : [];
-  const root = document.getElementById('results');
-  if (!LAST_ITEMS.length) {{ root.innerHTML = '<div class="v-muted">' + esc(I18N.noResults) + '</div>'; return; }}
-  root.innerHTML = LAST_ITEMS.map((it, idx) => {{
-    const thumb = it.thumbnail
-      ? `<img class="v-thumb" loading="lazy" src="${{esc(it.thumbnail)}}" alt="">`
-      : `<div class="v-thumb-placeholder">PB Videos</div>`;
-    const dur = it.durationSec ? ` · ${{Math.floor(it.durationSec/60)}}:${{String(it.durationSec%60).padStart(2,'0')}}` : '';
-    const views = (it.views !== null && it.views !== undefined) ? ` · ${{esc(it.views)}} vues` : '';
-    return `
-    <div class="v-card">
-      <button class="v-thumb-btn" data-play="${{idx}}" title="${{esc(it.title||'')}}">
-        ${{thumb}}
+  resultsEl.innerHTML = '';
+  if (!items || !items.length) {{
+    resultsEl.innerHTML = '<p class="v-muted">' + {json.dumps(lbl_no_results)} + '</p>';
+    return;
+  }}
+  for (const it of items) {{
+    const card = document.createElement('div');
+    card.className = 'v-card';
+    const meta = [it.channel, fmtDur(it.durationSec), it.publishedAt ? String(it.publishedAt).slice(0,10) : ''].filter(Boolean).join(' · ');
+    const refJson = esc(JSON.stringify(it.ref || {{}}));
+    const subUrl = subscribeUrlForItem(it);
+    const subBtn = subUrl ? `<a class="v-btn small" href="${{esc(subUrl)}}">{'S’abonner' if lang!='en' else 'Subscribe'}</a>` : '';
+    const sourceLink = it.url ? `<a class="v-btn small" href="${{esc(it.url)}}" target="_blank" rel="noopener noreferrer">{html.escape(lbl_open_source)}</a>` : '';
+    card.innerHTML = `
+      <button class="v-thumb-btn" type="button" data-play-ref="${{refJson}}" data-title="${{esc(it.title||'')}}" data-source-url="${{esc(it.url||'')}}">
+        ${{it.thumbnail ? `<img class="v-thumb" src="${{esc(it.thumbnail)}}" loading="lazy" alt="">` : `<div class="v-thumb-placeholder">PeerTube</div>`}}
       </button>
-      <div class="v-title">${{it.url ? `<a href="${{esc(it.url)}}">${{esc(it.title)}}</a>` : esc(it.title)}}</div>
-      <div class="v-meta">${{esc(it.channel||'')}} · ${{esc(it.provider||'')}}${{dur}}${{views}}</div>
-    </div>`;
-  }}).join('');
-  root.querySelectorAll('[data-play]').forEach(btn => {{
-    btn.addEventListener('click', () => {{
-      const i = parseInt(btn.getAttribute('data-play')||'-1', 10);
-      const it = LAST_ITEMS[i];
-      if (it) playItem(it);
-    }});
-  }});
-}}
-
-function updateFullscreenButton() {{
-  const btn = document.getElementById('btn-fullscreen');
-  const active = !!(document.fullscreenElement || document.webkitFullscreenElement);
-  btn.textContent = active ? I18N.exitFullscreen : I18N.fullscreen;
-}}
-
-function showPlayer(show) {{
-  const wrap = document.getElementById('player-wrap');
-  wrap.classList.toggle('active', !!show);
-  if (!show) {{
-    const v = document.getElementById('player');
-    try {{ v.pause(); }} catch(e) {{}}
-    try {{ v.removeAttribute('src'); v.load(); }} catch(e) {{}}
-    document.getElementById('player-meta').textContent = '';
-    document.getElementById('player-title-wrap').innerHTML = '<span id="player-title">' + esc(I18N.player) + '</span>';
-    CURRENT_ITEM = null;
-    if (document.fullscreenElement && document.exitFullscreen) {{ document.exitFullscreen().catch(()=>{{}}); }}
-    if (document.webkitFullscreenElement && document.webkitExitFullscreen) {{ try {{ document.webkitExitFullscreen(); }} catch(e) {{}} }}
+      <div class="v-title"><a href="${{esc(it.url||'#')}}" target="_blank" rel="noopener noreferrer">${{esc(it.title||'(sans titre)')}}</a></div>
+      <div class="v-meta">${{esc(meta)}}</div>
+      <div class="v-row" style="margin-top:8px">${{subBtn}}${{sourceLink}}</div>
+    `;
+    const playBtn = card.querySelector('[data-play-ref]');
+    if (playBtn) {{
+      playBtn.addEventListener('click', async () => {{
+        const ref = JSON.parse(playBtn.getAttribute('data-play-ref') || '{{}}');
+        await playRef(ref, playBtn.getAttribute('data-title') || '', playBtn.getAttribute('data-source-url') || '');
+      }});
+    }}
+    resultsEl.appendChild(card);
   }}
 }}
 
-function setPlayerTitle(it, fallbackTitle) {{
-  const wrap = document.getElementById('player-title-wrap');
-  const title = (it && it.title) || fallbackTitle || I18N.player;
-  const url = (it && it.url) || '';
-  if (url) {{
-    wrap.innerHTML = '<a id="player-title-link" href="' + esc(url) + '" style="color:inherit;text-decoration:none">' + esc(title) + '</a>';
-  }} else {{
-    wrap.innerHTML = '<span id="player-title">' + esc(title) + '</span>';
-  }}
-}}
-
-async function playItem(it) {{
-  const status = document.getElementById('status');
-  const meta = document.getElementById('player-meta');
-  status.textContent = I18N.resolving;
+async function playRef(ref, title, sourceUrl) {{
   try {{
-    const res = await PBV.call('video.stream', {{ref: it.ref || {{}}}});
-    PBV.log('video.stream OK: ' + (res.kind||'?') + ' variants=' + ((res.variants||[]).length));
-    const v = document.getElementById('player');
-    const variants = Array.isArray(res.variants) ? res.variants : [];
-    const progressive = variants.find(x => (String(x.mime||'').includes('mp4') || String(x.url||'').includes('.mp4'))) || variants[0];
-    const src = (progressive && progressive.url) || '';
-    if (src) {{
-      CURRENT_ITEM = Object.assign({{}}, it, {{title: res.title || it.title || '', url: it.url || res.url || ''}});
-      showPlayer(true);
-      setPlayerTitle(CURRENT_ITEM, res.title || it.title);
-      v.src = src;
-      meta.textContent = (res.title || it.title || '') + ' — ' + src;
-      v.play().catch(()=>{{}});
-      status.textContent = res.note || I18N.playing;
-      try {{ document.getElementById('player-wrap').scrollIntoView({{behavior:'smooth', block:'start'}}); }} catch(e) {{}}
+    setStatus({json.dumps(lbl_resolving)});
+    playerWrap.classList.add('active');
+    playerTitle.textContent = title || {json.dumps(lbl_player)};
+    playerMeta.textContent = '';
+    hideEmbed();
+    player.removeAttribute('src');
+    player.load();
+    if (sourceUrl) {{
+      playerTitleWrap.style.cursor = 'pointer';
+      playerTitleWrap.title = sourceUrl;
+      playerTitleWrap.onclick = () => window.open(sourceUrl, '_blank', 'noopener');
+    }} else {{
+      playerTitleWrap.onclick = null;
+      playerTitleWrap.style.cursor = '';
+      playerTitleWrap.title = '';
+    }}
+    const res = await PBV.send('resolve_stream', {{ ref, quality: 'best' }});
+    const variants = (res.variants || []).filter(v => v && v.url);
+    if (!variants.length) {{
+      const src = res.sourceUrl || sourceUrl || '';
+      const provider = String((ref && ref.provider) || '');
+      const isYouTube = provider === 'youtube' || /youtube\\.com|youtu\\.be/.test(src);
+      if (isYouTube) {{
+        // User preference: YouTube links open in a new tab instead of the preview.
+        if (src) window.open(src, '_blank', 'noopener');
+        playerWrap.classList.remove('active');
+        hideEmbed();
+        playerMeta.textContent = '';
+        setStatus({json.dumps('Ouvert dans un nouvel onglet.' if lang!='en' else 'Opened in a new tab.')});
+        return;
+      }}
+      if (res.embedUrl) {{
+        showEmbed(res.embedUrl);
+        playerMeta.textContent = {json.dumps('Lecture via embed (source ouverte dans l’aperçu).' if lang!='en' else 'Playing via embed (inside the preview).')};
+        setStatus({json.dumps('Lecture via embed.' if lang!='en' else 'Playing via embed.')});
+        playerWrap.scrollIntoView({{behavior:'smooth', block:'start'}});
+        return;
+      }}
+      playerMeta.textContent = {json.dumps(lbl_no_stream)};
+      setStatus({json.dumps(lbl_no_stream)});
       return;
     }}
-    if (res.embedUrl) {{
-      showPlayer(false);
-      meta.innerHTML = '';
-      status.innerHTML = esc(I18N.embed) + ': <a href="' + esc(res.embedUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(res.embedUrl) + '</a>';
-      return;
-    }}
-    showPlayer(false);
-    status.textContent = res.note || I18N.noStream;
-  }} catch(e) {{
-    PBV.log('video.stream ERR: ' + e.message);
-    status.textContent = 'Erreur: ' + e.message;
+    hideEmbed();
+    const chosen = variants.find(v => /mp4|webm|ogg/.test(String(v.mime||'').toLowerCase()))
+      || variants.find(v => player.canPlayType(String(v.mime||'')))
+      || variants[0];
+    player.onerror = () => {{
+      const src = res.sourceUrl || sourceUrl || '';
+      playerMeta.innerHTML = {json.dumps('Lecture impossible dans l’aperçu.' if lang!='en' else 'Cannot play in the preview.')}
+        + (src ? ' <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + {json.dumps('Ouvrir la source' if lang!='en' else 'Open source')} + '</a>' : '');
+      setStatus({json.dumps('Lecture impossible dans l’aperçu.' if lang!='en' else 'Cannot play in the preview.')});
+    }};
+    player.src = chosen.url;
+    player.play().catch(()=>{{}});
+    const q = chosen.quality ? (' · ' + chosen.quality) : '';
+    playerMeta.textContent = {json.dumps(lbl_playing)} + q;
+    setStatus({json.dumps(lbl_playing)});
+    playerWrap.scrollIntoView({{behavior:'smooth', block:'start'}});
+  }} catch (e) {{
+    const msg = (e && e.message) ? e.message : JSON.stringify(e);
+    setStatus('Erreur: ' + msg);
+    playerMeta.textContent = 'Erreur: ' + msg;
   }}
 }}
 
-async function mediaSupportTest() {{
-  const v = document.createElement('video');
-  const tests = [
-    ['MP4 (H.264/AAC)', 'video/mp4; codecs="avc1.42E01E, mp4a.40.2"'],
-    ['WebM (VP9/Opus)', 'video/webm; codecs="vp9, opus"'],
-    ['WebM (VP8/Vorbis)', 'video/webm; codecs="vp8, vorbis"'],
-    ['HLS (m3u8)', 'application/vnd.apple.mpegurl'],
-    ['HLS (audio.mpegurl)', 'audio/mpegurl'],
-    ['DASH (mpd)', 'application/dash+xml'],
-  ];
-  const lines = [];
-  for (const [name, mime] of tests) {{
-    let r = '';
-    try {{ r = v.canPlayType(mime) || ''; }} catch(e) {{ r = 'err'; }}
-    lines.push(name + ': ' + (r || '""'));
-  }}
-  lines.push('MSE: ' + (!!window.MediaSource));
-  lines.push('ManagedMediaSource: ' + (!!window.ManagedMediaSource));
-  const txt = lines.join('\\n');
-  PBV.log('media support\\n' + txt);
-  document.getElementById('status').textContent = 'Test support média effectué (voir journal).';
-}}
-
-document.getElementById('btn-search').addEventListener('click', runSearch);
-document.getElementById('btn-test').addEventListener('click', mediaSupportTest);
-document.getElementById('q').addEventListener('keydown', (e)=>{{ if(e.key==='Enter') runSearch(); }});
-document.getElementById('btn-close-player').addEventListener('click', () => showPlayer(false));
-document.getElementById('btn-fullscreen').addEventListener('click', async () => {{
-  const box = document.getElementById('player-box');
-  const v = document.getElementById('player');
+document.getElementById('btn-test').addEventListener('click', async () => {{
   try {{
-    const active = !!(document.fullscreenElement || document.webkitFullscreenElement);
-    if (active) {{
-      if (document.exitFullscreen) await document.exitFullscreen();
-      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-      return;
-    }}
-    if (box.requestFullscreen) await box.requestFullscreen();
-    else if (v.requestFullscreen) await v.requestFullscreen();
-    else if (box.webkitRequestFullscreen) box.webkitRequestFullscreen();
-    else if (v.webkitRequestFullscreen) v.webkitRequestFullscreen();
-  }} catch(e) {{
-    PBV.log('fullscreen ERR: ' + e.message);
+    setStatus('Test…');
+    const res = await PBV.send('media_support', {{}});
+    setStatus((res.support && res.support.summary) ? res.support.summary : 'OK');
+  }} catch (e) {{
+    setStatus('Erreur: ' + ((e && e.message) || JSON.stringify(e)));
   }}
 }});
-document.addEventListener('fullscreenchange', updateFullscreenButton);
-document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
-mediaSupportTest();
-if (document.getElementById('q').value.trim()) runSearch();
+
+function refForSubscription(url, platform) {{
+  try {{
+    const u = new URL(url);
+    if (platform === 'crowdbunker') {{
+      const parts = (u.pathname || '').split('/').filter(Boolean);
+      const vid = (parts[0] === 'v' && parts[1]) ? parts[1] : '';
+      return {{ provider: 'crowdbunker', id: vid, url }};
+    }}
+    if (platform === 'peertube') {{
+      const parts = (u.pathname || '').split('/').filter(Boolean);
+      return {{ provider: 'peertube', instance: u.hostname, id: parts[parts.length-1] || '', url }};
+    }}
+    if (platform === 'odysee') {{
+      const segs = (u.pathname || '').split('/').filter(Boolean);
+      const seg = decodeURIComponent(segs[segs.length-1] || '');
+      const i = seg.indexOf(':');
+      return {{ provider: 'odysee', name: i >= 0 ? seg.slice(0, i) : seg, id: i >= 0 ? seg.slice(i+1) : '', url }};
+    }}
+    return {{ provider: platform, url }};
+  }} catch (e) {{
+    return {{ provider: platform, url }};
+  }}
+}}
+document.querySelectorAll('[data-sub-url]').forEach(btn => {{
+  btn.addEventListener('click', () => {{
+    const url = btn.getAttribute('data-sub-url') || '';
+    const plat = (btn.getAttribute('data-sub-platform') || '').toLowerCase();
+    const title = btn.getAttribute('data-sub-title') || '';
+    if (!url) return;
+    if (plat === 'youtube' || /youtube\\.com|youtu\\.be/.test(url)) {{
+      window.open(url, '_blank', 'noopener');
+      return;
+    }}
+    playRef(refForSubscription(url, plat), title, url);
+  }});
+}});
+
+function selectedSources() {{
+  return Array.from(document.querySelectorAll('input.src:checked')).map(x => x.value);
+}}
+function saveSources() {{
+  const sources = selectedSources();
+  PBV.send('save_sources', {{ sources }}).catch(() => {{}});
+}}
+document.querySelectorAll('input.src').forEach(cb => cb.addEventListener('change', saveSources));
+const allSrcBtn = document.getElementById('btn-src-all');
+if (allSrcBtn) allSrcBtn.addEventListener('click', () => {{
+  document.querySelectorAll('input.src').forEach(cb => {{ cb.checked = true; }});
+  saveSources();
+}});
+
+async function doSearch() {{
+  const q = qEl.value.trim();
+  if (!q) return;
+  const sel = selectedSources();
+  if (!sel.length) {{
+    setStatus({json.dumps('Sélectionnez au moins une source.' if lang!='en' else 'Select at least one source.')});
+    return;
+  }}
+  const provider = sel.join(',');
+  try {{
+    setStatus('Recherche…');
+    resultsEl.innerHTML = '';
+    const res = await PBV.send('search_videos', {{ q, limit: 12, page: 0, provider }});
+    renderResults(res.items || []);
+    const n = (res.items || []).length;
+    const note = res.note ? (' — ' + res.note) : '';
+    setStatus(n + ' résultat(s)' + note);
+  }} catch (e) {{
+    setStatus('Erreur: ' + ((e && e.message) || JSON.stringify(e)));
+  }}
+}}
+document.getElementById('btn-search').addEventListener('click', doSearch);
+qEl.addEventListener('keydown', (e) => {{ if (e.key === 'Enter') {{ e.preventDefault(); doSearch(); }} }});
+if (qEl.value.trim()) {{ doSearch(); }}
 </script>
 {self._local_footer(lang)}
 </body></html>"""
-
     def render_forums_page(self, lang: str = "fr", query=None, loading=False) -> str:
 
         lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
@@ -3463,6 +4364,337 @@ if (document.getElementById('q').value.trim()) runSearch();
 </div>
 {self._local_footer(lang)}
 </div></body></html>"""
+    def render_ads_page(self, lang: str = "fr", query=None, loading: bool = False) -> str:
+        """Petites annonces Nostr (NIP-99, kind 30402) : cache local, publication explicite."""
+        lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
+        q = dict(query or {})
+        from core import nostr_client as nc
+        from core import nostr_listings as nl
+
+        def tr(fr, en):
+            return fr if lang != "en" else en
+
+        ident = self._active_identity()
+        try:
+            _nc, _ident, keys = self._nostr_ctx()
+        except Exception:
+            keys = {"npub": "", "pubhex": ""}
+        my_pub = str(keys.get("pubhex") or "").strip().lower()
+        npub = html.escape((getattr(ident, "npub", "") or keys.get("npub") or "—"))
+        id_name = html.escape((getattr(ident, "label", "") or "—"))
+
+        search = str(q.get('q') or '').strip()
+        tag = str(q.get('tag') or '').strip().lstrip('#').lower()
+        sort = str(q.get('sort') or 'recent').strip()
+        if sort not in ('recent', 'price', 'price-desc', 'title'):
+            sort = 'recent'
+        mine = str(q.get('mine') or '') in ('1', 'true', 'yes')
+
+        items = []
+        cats = []
+        try:
+            items = nl.list_listings(
+                self.base_dir, search=search, category=tag,
+                author=my_pub if mine else '', sort=sort, limit=300,
+            )
+        except Exception:
+            items = []
+        if mine and not my_pub:
+            items = []
+        try:
+            cats = nl.categories(self.base_dir)
+        except Exception:
+            cats = []
+
+        profiles = {}
+        try:
+            profiles = nc.get_profiles(self.base_dir, [str(x.get('pubkey') or '') for x in items])
+        except Exception:
+            profiles = {}
+        contacts = {}
+        try:
+            from core.storage import get_contacts_by_pubkeys
+            contacts = get_contacts_by_pubkeys(self.base_dir, [str(x.get('pubkey') or '') for x in items])
+        except Exception:
+            contacts = {}
+
+        def short(v, n=18):
+            v = str(v or '')
+            return v if len(v) <= n else v[:n] + '…'
+
+        def author_name(pk):
+            pk = str(pk or '').strip().lower()
+            c = contacts.get(pk) or {}
+            nm = str(c.get('nickname') or c.get('display_name') or '').strip()
+            if nm:
+                return nm
+            p = profiles.get(pk) or {}
+            nm = str(p.get('display_name') or p.get('name') or '').strip()
+            if nm:
+                return nm
+            try:
+                from core.nostr_nip import nip19_encode
+                return short(nip19_encode('npub', bytes.fromhex(pk)), 18)
+            except Exception:
+                return short(pk, 16)
+
+        def fmt_when(ts):
+            try:
+                return time.strftime('%d/%m/%Y', time.localtime(int(ts))) if ts else ''
+            except Exception:
+                return ''
+
+        status = (getattr(self, 'nostr_status', {}) or {}).get('ads') or {}
+        status_msg = str(status.get('message') or '')
+        msg = str(q.get('msg') or '') or status_msg
+        ok_flag = q.get('ok')
+        if ok_flag is None:
+            ok_flag = '1' if status.get('ok') else '0'
+        status_html = ''
+        if loading:
+            status_html = f"<div class='notice'>{html.escape(tr('Synchronisation des annonces…', 'Syncing listings…'))}</div>"
+        elif msg:
+            cls = 'ok' if str(ok_flag) == '1' else 'err'
+            status_html = f"<div class='notice {cls}'>{html.escape(msg)}</div>"
+
+        # --- Filtres ---
+        tag_options = ["<option value=''>" + html.escape(tr('Toutes catégories', 'All categories')) + "</option>"]
+        for c, n in cats[:40]:
+            sel = " selected" if c == tag else ""
+            tag_options.append(
+                f"<option value='{html.escape(c, quote=True)}'{sel}>#{html.escape(c)} ({int(n)})</option>"
+            )
+        sort_options = []
+        for val, label in (
+            ('recent', tr('Plus récentes', 'Newest')),
+            ('price', tr('Prix croissant', 'Price: low to high')),
+            ('price-desc', tr('Prix décroissant', 'Price: high to low')),
+            ('title', tr('Titre (A→Z)', 'Title (A→Z)')),
+        ):
+            sel = " selected" if val == sort else ""
+            sort_options.append(f"<option value='{val}'{sel}>{html.escape(label)}</option>")
+        mine_val = "<input type='hidden' name='mine' value='1'>" if mine else ""
+
+        scope_link = (
+            f"<a class='chip' href='pb://ads?q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}'>"
+            + html.escape(tr('Toutes les annonces', 'All listings')) + "</a>"
+            if mine else
+            f"<a class='chip' href='pb://ads?mine=1&q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}'>"
+            + html.escape(tr('Mes annonces', 'My listings')) + "</a>"
+        )
+        current_url = f"pb://ads?q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}" + ("&mine=1" if mine else "")
+
+        # --- Cartes ---
+        cards = []
+        for it in items:
+            pk = str(it.get('pubkey') or '').strip().lower()
+            own = bool(my_pub) and pk == my_pub
+            title = str(it.get('title') or '').strip() or tr('Sans titre', 'Untitled')
+            summary = str(it.get('summary') or '').strip()
+            content = str(it.get('content') or '').strip()
+            location = str(it.get('location') or '').strip()
+            price_txt = nl.format_price(it, lang)
+            sold = str(it.get('status') or '') == 'sold'
+            imgs = [im for im in (it.get('images') or []) if str(im.get('url') or '').startswith(('https://', 'http://'))]
+            thumb = str(imgs[0].get('url') or '') if imgs else ''
+            media = (
+                f"<img class='ad-thumb' src='{html.escape(thumb, quote=True)}' loading='lazy' alt=''>"
+                if thumb else
+                f"<div class='ad-thumb ad-thumb-empty' aria-hidden='true'>🏷️</div>"
+            )
+            if not summary:
+                plain = ' '.join(content.split())
+                summary = (plain[:180] + '…') if len(plain) > 180 else plain
+            meta_bits = []
+            if location:
+                meta_bits.append("📍 " + html.escape(location))
+            meta_bits.append("🕒 " + html.escape(fmt_when(it.get('created_at'))))
+            meta_bits.append(html.escape(author_name(pk)))
+            cat_links = " ".join(
+                f"<a class='ad-tag' href='pb://ads?tag={quote(str(c), safe='')}'>{html.escape(str(c))}</a>"
+                for c in (it.get('categories') or [])[:5]
+            )
+            extra_imgs = ""
+            if len(imgs) > 1:
+                extra_imgs = "<div class='ad-gallery'>" + "".join(
+                    f"<img src='{html.escape(str(im.get('url')), quote=True)}' loading='lazy' alt=''>"
+                    for im in imgs[1:6]
+                ) + "</div>"
+            detail = ""
+            if content or extra_imgs or cat_links:
+                detail = (
+                    "<details class='ad-details'>"
+                    f"<summary>{html.escape(tr('Détails', 'Details'))}</summary>"
+                    f"<div class='ad-content'>{self._linkify_text(content, tag_base='pb://ads?tag=')}</div>"
+                    f"{extra_imgs}"
+                    + (f"<div class='ad-tags'>{cat_links}</div>" if cat_links else "")
+                    + "</details>"
+                )
+            dm_href = "pb://dm?peer=" + quote(pk, safe='')
+            own_actions = ""
+            if own:
+                qs_base = f"&d={quote(str(it.get('d') or ''), safe='')}&q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}"
+                if sold:
+                    own_actions += f"<a class='mini-btn' href='pb://action/ads-status?status=active{qs_base}'>{html.escape(tr('Réactiver', 'Reactivate'))}</a>"
+                else:
+                    own_actions += f"<a class='mini-btn' href='pb://action/ads-status?status=sold{qs_base}'>{html.escape(tr('Marquer vendue', 'Mark as sold'))}</a>"
+                own_actions += f"<a class='mini-btn danger' href='pb://action/ads-delete?d={quote(str(it.get('d') or ''), safe='')}&q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}'>{html.escape(tr('Supprimer', 'Delete'))}</a>"
+            badge = f"<span class='ad-sold'>{html.escape(tr('Vendue', 'Sold'))}</span>" if sold else ""
+            price_html = f"<span class='ad-price'>{html.escape(price_txt)}</span>" if price_txt else f"<span class='ad-price muted'>{html.escape(tr('Prix libre', 'No price'))}</span>"
+            cards.append(
+                "<article class='ad-card'>"
+                f"<div class='ad-media'>{media}</div>"
+                "<div class='ad-body'>"
+                f"<div class='ad-head'>{price_html}{badge}</div>"
+                f"<h3 class='ad-title'>{html.escape(title)}</h3>"
+                f"<div class='ad-meta'>{' · '.join(meta_bits)}</div>"
+                + (f"<p class='ad-summary'>{html.escape(summary)}</p>" if summary else "")
+                + detail +
+                f"<div class='ad-actions'><a class='mini-btn' href='{dm_href}'>{html.escape(tr('Contacter', 'Contact'))}</a>{own_actions}</div>"
+                "</div></article>"
+            )
+        if cards:
+            grid_html = "<div class='ad-grid'>" + "".join(cards) + "</div>"
+        else:
+            empty_txt = tr(
+                "Aucune annonce pour l’instant. Lancez une synchronisation ou publiez la première.",
+                "No listings yet. Sync or publish the first one."
+            )
+            grid_html = f"<div class='box'><p class='note'>{html.escape(empty_txt)}</p></div>"
+
+        # --- Formulaire de publication ---
+        currency_opts = "<option value=''>—</option>" + "".join(
+            f"<option value='{c}'" + (" selected" if c == 'EUR' else "") + f">{c}</option>"
+            for c in nl.CURRENCIES
+        )
+        freq_labels = {
+            '': tr('Paiement unique', 'One-time'),
+            'hour': tr('Par heure', 'Per hour'),
+            'day': tr('Par jour', 'Per day'),
+            'week': tr('Par semaine', 'Per week'),
+            'month': tr('Par mois', 'Per month'),
+            'year': tr('Par an', 'Per year'),
+        }
+        freq_opts = "".join(f"<option value='{v}'>{html.escape(lbl)}</option>" for v, lbl in freq_labels.items())
+
+        intro = tr(
+            "Petites annonces publiques sur Nostr (NIP-99, kind 30402). Publier est explicite : rien ne part sans clic. Le cache reste local.",
+            "Public classifieds on Nostr (NIP-99, kind 30402). Publishing is explicit: nothing leaves without a click. Cache stays local."
+        )
+        title = tr("Petites annonces", "Classifieds")
+
+        ident_hint = ''
+        if not my_pub:
+            ident_hint = (
+                f"<p class='notice err'>{html.escape(tr('Aucune identité Nostr active : créez-en une sur ', 'No active Nostr identity: create one on '))}"
+                "<a href='pb://zaps'>pb://zaps</a>.</p>"
+            )
+
+        css = """
+.ad-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+.ad-toolbar .f{flex:1 1 160px;min-width:140px}
+.ad-toolbar label{margin:0 0 4px}
+.ad-toolbar input[type=text],.ad-toolbar select{margin:0}
+.chip{display:inline-block;padding:6px 10px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-size:12px}
+.chip:hover{border-color:var(--accent)}
+.ad-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.ad-card{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
+.ad-media{aspect-ratio:4/3;background:var(--surface2);display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--border)}
+.ad-thumb{width:100%;height:100%;object-fit:cover;display:block}
+.ad-thumb-empty{font-size:42px;opacity:.55}
+.ad-body{padding:12px;display:flex;flex-direction:column;gap:6px;flex:1}
+.ad-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ad-price{font-weight:800;font-size:18px;color:var(--accent)}
+.ad-price.muted{font-weight:500;font-size:13px;color:var(--muted)}
+.ad-sold{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--surface2);border:1px solid var(--danger);color:var(--danger)}
+.ad-title{margin:0;font-size:16px;line-height:1.3;word-break:break-word}
+.ad-meta{font-size:11px;color:var(--muted);word-break:break-word}
+.ad-summary{margin:0;font-size:13px;color:var(--text);word-break:break-word}
+.ad-details{margin-top:2px;font-size:13px}
+.ad-details summary{cursor:pointer;color:var(--muted)}
+.ad-content{margin-top:8px;white-space:pre-wrap;word-break:break-word}
+.ad-content a{color:var(--accent)}
+.ad-gallery{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ad-gallery img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--border)}
+.ad-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ad-tag{font-size:11px;padding:3px 8px;border-radius:999px;background:var(--surface2);border:1px solid var(--border);color:var(--muted);text-decoration:none}
+.ad-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:8px}
+.mini-btn{display:inline-block;padding:5px 9px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-size:12px;line-height:1.4}
+.mini-btn:hover{border-color:var(--accent);text-decoration:none}
+.mini-btn.danger{color:var(--danger)}
+.notice{padding:10px 12px;border-radius:10px;margin:10px 0;background:var(--surface2);border:1px solid var(--border)}
+.notice.err{border-color:var(--danger)}
+.notice.ok{border-color:#6a6}
+.ad-form .row{display:flex;gap:10px;flex-wrap:wrap}
+.ad-form .row>div{flex:1 1 150px}
+.ad-form input[type=text],.ad-form select,.ad-form textarea{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)}
+.ad-form textarea{min-height:130px;resize:vertical}
+.ad-form .btn{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-text);text-decoration:none;font-weight:700;cursor:pointer}
+.ad-count{font-size:12px;color:var(--muted);margin:4px 0 10px}
+@media (max-width:700px){.ad-grid{grid-template-columns:1fr}}
+"""
+
+        return f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>{html.escape(title)}</title>{self._page_style(css)}</head><body><div class='wrap'>
+{self._local_nav(lang, 'ads')}
+<h1>{html.escape(title)} <span class='note'>NIP-99</span></h1>
+<p class='note'>{html.escape(intro)}</p>
+{status_html}
+<div class='box'>
+  <div class='ad-toolbar'>
+    <form method='GET' action='pb://ads' style='display:contents'>
+      {mine_val}
+      <div class='f'><label for='ads-q'>{html.escape(tr('Rechercher', 'Search'))}</label>
+        <input id='ads-q' type='text' name='q' value='{html.escape(search, quote=True)}' placeholder='{html.escape(tr('vélo, appartement, service…', 'bike, flat, service…'), quote=True)}'></div>
+      <div class='f'><label for='ads-tag'>{html.escape(tr('Catégorie', 'Category'))}</label>
+        <select id='ads-tag' name='tag'>{''.join(tag_options)}</select></div>
+      <div class='f'><label for='ads-sort'>{html.escape(tr('Tri', 'Sort'))}</label>
+        <select id='ads-sort' name='sort'>{''.join(sort_options)}</select></div>
+      <div><button class='chip' type='submit' style='cursor:pointer'>🔎 {html.escape(tr('Filtrer', 'Filter'))}</button></div>
+    </form>
+    <div style='display:flex;gap:6px;flex-wrap:wrap;align-items:center'>
+      {scope_link}
+      <a class='chip' href='pb://ads?refresh=1&q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}{"&mine=1" if mine else ""}'>↻ {html.escape(tr('Rafraîchir', 'Refresh'))}</a>
+    </div>
+  </div>
+  <p class='ad-count'>{html.escape(tr('Annonces affichées : ', 'Listings shown: '))}{len(items)}</p>
+</div>
+
+<details class='box ad-form'>
+  <summary style='cursor:pointer;font-weight:700'>➕ {html.escape(tr('Publier une annonce', 'Publish a listing'))}</summary>
+  {ident_hint}
+  <form method='GET' action='pb://action/ads-publish' style='margin-top:12px'>
+    <label>{html.escape(tr('Titre', 'Title'))} *</label>
+    <input type='text' name='title' maxlength='140' required placeholder='{html.escape(tr('Vélo de ville, appartement 2 pièces, cours de maths…', 'City bike, 2-room flat, maths lessons…'), quote=True)}'>
+    <div class='row'>
+      <div><label>{html.escape(tr('Prix', 'Price'))}</label><input type='text' name='price' inputmode='decimal' placeholder='0'></div>
+      <div><label>{html.escape(tr('Devise', 'Currency'))}</label><select name='currency'>{currency_opts}</select></div>
+      <div><label>{html.escape(tr('Fréquence', 'Frequency'))}</label><select name='frequency'>{freq_opts}</select></div>
+    </div>
+    <div class='row'>
+      <div><label>{html.escape(tr('Lieu', 'Location'))}</label><input type='text' name='location' placeholder='{html.escape(tr('Vincennes, 94300', 'Paris, FR'), quote=True)}'></div>
+      <div><label>{html.escape(tr('Catégories (séparées par des virgules)', 'Categories (comma separated)'))}</label><input type='text' name='categories' placeholder='{html.escape(tr('vélo, sport', 'bike, sports'), quote=True)}'></div>
+    </div>
+    <label>{html.escape(tr('Image (URL https, optionnel)', 'Image (https URL, optional)'))}</label>
+    <input type='text' name='image' placeholder='https://…'>
+    <label>{html.escape(tr('Résumé court', 'Short summary'))}</label>
+    <input type='text' name='summary' maxlength='200' placeholder='{html.escape(tr('Une phrase pour donner envie.', 'One sentence to catch interest.'), quote=True)}'>
+    <label>{html.escape(tr('Description', 'Description'))} *</label>
+    <textarea name='content' required placeholder='{html.escape(tr('État, dimensions, conditions, contact…', 'Condition, size, terms, contact…'), quote=True)}'></textarea>
+    <p class='note'>{html.escape(tr('L’annonce est signée par votre identité Nostr active et publiée sur vos relais. Les images distantes sont chargées depuis leur hébergeur.', 'The listing is signed with your active Nostr identity and published to your relays. Remote images load from their host.'))}</p>
+    <button class='btn' type='submit'>{html.escape(tr('Publier l’annonce', 'Publish listing'))}</button>
+  </form>
+</details>
+
+{grid_html}
+{self._local_footer(lang)}
+</div>
+<script>
+document.getElementById('ads-tag').addEventListener('change', function(){{ this.form.submit(); }});
+document.getElementById('ads-sort').addEventListener('change', function(){{ this.form.submit(); }});
+</script>
+</body></html>"""
+
     def render_about_page(self, lang: str = "fr") -> str:
         lang = "en" if lang == "en" else "fr"
         common_style = self._page_style()
@@ -4836,6 +6068,91 @@ document.addEventListener('play', function(e){
             else:
                 self.open_url('pb://home')
             return
+        if action in ('zaps-save-lud16', 'zaps-save-publish'):
+            lud16 = (qs.get('lud16', [''])[0] or '').strip()
+            ident = self._active_identity()
+            if ident is None:
+                self.open_url('pb://zaps?ok=0&msg=' + quote('Aucune identité Nostr active.'))
+                return
+            if action == 'zaps-save-publish' and not lud16:
+                self.open_url('pb://zaps?ok=0&msg=' + quote("Saisissez votre adresse Lightning (exemple : prenom@blink.sv)."))
+                return
+            # basic validation: allow empty (clear) or a lightning address like name@domain
+            if lud16 and (('@' not in lud16) or (' ' in lud16) or ('/' in lud16) or len(lud16) > 200 or lud16.count('@') != 1):
+                self.open_url('pb://zaps?ok=0&msg=' + quote("Cette adresse Lightning ne semble pas valide. Exemple : prenom@blink.sv"))
+                return
+            if lud16:
+                local, domain = lud16.split('@', 1)
+                if not local or not domain or '.' not in domain:
+                    self.open_url('pb://zaps?ok=0&msg=' + quote("Cette adresse Lightning ne semble pas valide. Exemple : prenom@blink.sv"))
+                    return
+            ident.lud16 = lud16
+            try:
+                upsert_identity(self.identity_store, ident)
+                save_identity_store(self.base_dir, self.identity_store)
+                if action == 'zaps-save-publish':
+                    self.open_url('pb://zaps?ok=1&msg=' + quote('Adresse enregistrée. Publication sur Nostr…'))
+                    self._nostr_publish_profile_async()
+                else:
+                    msg = 'Adresse Lightning enregistrée localement.' if lud16 else 'Adresse Lightning supprimée localement.'
+                    self.open_url('pb://zaps?ok=1&msg=' + quote(msg))
+            except Exception as e:
+                self.open_url('pb://zaps?ok=0&msg=' + quote(str(e)))
+            return
+        if action == 'zaps-publish-profile':
+            self._nostr_publish_profile_async()
+            return
+        if action == 'zaps-open-identities':
+            try:
+                self._show_identities_dialog()
+            except Exception as e:
+                self._message('Nostr', str(e))
+            self.open_url('pb://zaps')
+            return
+        if action == 'zaps-create-identity':
+            try:
+                self._create_identity_dialog()
+            except Exception as e:
+                self._message('Nostr', str(e))
+            self.open_url('pb://zaps')
+            return
+        if action == 'zaps-switch-identity':
+            ident_id = (qs.get('id', [''])[0] or '').strip()
+            if ident_id:
+                try:
+                    ident = next((x for x in self.identity_store.identities if x.id == ident_id), None)
+                    if ident:
+                        self.identity_store.active_id = ident.id
+                        upsert_identity(self.identity_store, ident)
+                        save_identity_store(self.base_dir, self.identity_store)
+                        self.identity = ident
+                except Exception:
+                    pass
+            self.open_url('pb://zaps')
+            return
+        if action == 'videos-subscribe':
+            channel_url = (qs.get('channel_url', [''])[0] or qs.get('url', [''])[0] or '').strip()
+            platform = (qs.get('platform', [''])[0] or '').strip().lower()
+            name = (qs.get('name', [''])[0] or '').strip()
+            instance = (qs.get('instance', [''])[0] or '').strip()
+            channel_id = (qs.get('channel_id', [''])[0] or '').strip()
+            account_name = (qs.get('account_name', [''])[0] or '').strip()
+            video_channel_name = (qs.get('video_channel_name', [''])[0] or '').strip()
+            self._videos_subscribe_async(channel_url, platform, name, instance, account_name, video_channel_name)
+            return
+        if action == 'videos-unsubscribe':
+            sub_id = (qs.get('id', [''])[0] or '').strip()
+            feed_url = (qs.get('feed_url', [''])[0] or '').strip()
+            try:
+                from core import video_subscriptions as vsub
+                vsub.remove_subscription(self.base_dir, sub_id=sub_id, feed_url=feed_url)
+                self.open_url('pb://videos?sub_ok=1&sub_msg=' + quote('Abonnement supprimé.'))
+            except Exception as e:
+                self.open_url('pb://videos?sub_ok=0&sub_msg=' + quote(str(e)))
+            return
+        if action == 'videos-refresh-subs':
+            self._videos_refresh_subs_async()
+            return
         if action == 'search':
             q = (qs.get('q', [''])[0] or '').strip()
             engine = (qs.get('engine', [''])[0] or '').strip()
@@ -4995,6 +6312,71 @@ document.addEventListener('play', function(e){
                 tab._internal_uri = 'pb://forums'
                 tab.webview.load_html(self.render_forums_page(query={'channel': channel}, loading=True), None)
             self._nostr_post_forum_async(msg, channel=channel, reply_to=reply_to, root_id=root_id, reply_pubkey=reply_pubkey)
+            return
+        if action == 'ads-sync':
+            q = {}
+            for k in ('q', 'tag', 'sort', 'mine'):
+                v = (qs.get(k, [''])[0] or '').strip()
+                if v:
+                    q[k] = v
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://ads'
+                tab.webview.load_html(self.render_ads_page(query=q, loading=True), None)
+            self._nostr_refresh_ads_async(q)
+            return
+        if action == 'ads-publish':
+            def ads_field(name):
+                return (qs.get(name, [''])[0] or '').strip()
+            image = ads_field('image')
+            fields = {
+                'title': ads_field('title'),
+                'summary': ads_field('summary'),
+                'content': ads_field('content'),
+                'price': ads_field('price'),
+                'currency': ads_field('currency'),
+                'frequency': ads_field('frequency'),
+                'location': ads_field('location'),
+                'categories': ads_field('categories'),
+                'images': [image] if image else [],
+                'status': 'active',
+            }
+            err = ''
+            if not fields['title'] or not fields['content']:
+                err = 'Titre et description sont requis.'
+            elif image and not image.startswith(('https://', 'http://')):
+                err = "L'URL de l'image doit commencer par https://."
+            if err:
+                self._nostr_set_status('ads', False, err)
+                self.open_url('pb://ads?ok=0&msg=' + quote(err, safe=''))
+                return
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://ads'
+                tab.webview.load_html(self.render_ads_page(loading=True), None)
+            self._nostr_publish_listing_async(fields)
+            return
+        if action in ('ads-delete', 'ads-status'):
+            listing_d = (qs.get('d', [''])[0] or '').strip()
+            q = {}
+            for k in ('q', 'tag', 'sort', 'mine'):
+                v = (qs.get(k, [''])[0] or '').strip()
+                if v:
+                    q[k] = v
+            status = (qs.get('status', [''])[0] or '').strip().lower()
+            if not listing_d:
+                self.open_url('pb://ads')
+                return
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://ads'
+                tab.webview.load_html(self.render_ads_page(query=q, loading=True), None)
+            self._nostr_listing_action_async(
+                'delete' if action == 'ads-delete' else 'status',
+                listing_d,
+                status=status or 'sold',
+                query=q,
+            )
             return
         if action == 'weather-set-place':
             name = (qs.get('name', [''])[0] or '').strip()
@@ -5462,13 +6844,14 @@ document.addEventListener('play', function(e){
             active = get_active_identity(self.identity_store)
             for ident in self.identity_store.identities:
                 pix = self._avatar_pixbuf(ident, 48)
+                is_active = bool(active and ident.id == active.id)
                 store.append([
                     ident.id,
                     ident.label,
                     ident.npub,
                     (ident.i2p_destination[:24] + '...') if ident.i2p_destination else '',
                     ident.avatar_path,
-                    '*' if (active and ident.id == active.id) else '',
+                    '✓' if is_active else '',
                     pix,
                     ident.avatar_style,
                 ])
@@ -5486,10 +6869,17 @@ document.addEventListener('play', function(e){
         tree.append_column(col_pix)
         for col_title, src, expand in [("Actif", 5, False), ("Compte", 1, True), ("Nostr (npub)", 2, True), ("I2P destination", 3, True)]:
             renderer = Gtk.CellRendererText()
+            if col_title == "Actif":
+                renderer.set_property("foreground", "#1a9a4a")
+                renderer.set_property("weight", 700)
+                renderer.set_property("scale", 1.4)
+                renderer.set_property("xalign", 0.5)
             renderer.set_property("ellipsize", 3)
             col = Gtk.TreeViewColumn(col_title, renderer, text=src)
             col.set_resizable(True)
             col.set_expand(expand)
+            if col_title == "Actif":
+                col.set_min_width(60)
             tree.append_column(col)
 
         # Large preview of the selected account

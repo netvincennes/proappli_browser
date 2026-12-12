@@ -38,6 +38,7 @@ python3 -m ui_linux.app
 - Menu: autoriser/bloquer site, gérer listes, nettoyage global ou par site, test DNS.
 - Option d’effacement des données à la fermeture.
 - Nostr: identité locale placeholder + stub NIP-07 injecté (`window.nostr`).
+- Petites annonces Nostr (NIP-99, kind 30402) : page `pb://ads`, publication signée, filtres locaux, statut vendu, suppression (kind 5).
 
 ## Notes MVP
 - Le blocage de requêtes s’appuie sur les listes noires/blanches du cœur (`data/blacklist.txt`, `data/whitelist.txt`).
