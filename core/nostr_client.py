@@ -730,3 +730,42 @@ def sync_forum_posts(base_dir: Path, channel: str = "public", limit: int = 100) 
 def ensure_keys_for_identity(npub: str, nsec: str) -> Dict[str, str]:
     npub2, nsec2, sk, pk = ensure_nostr_keys(npub, nsec)
     return {"npub": npub2, "nsec": nsec2, "privhex": sk, "pubhex": pk}
+
+
+def get_my_profile(base_dir: Path, pubhex: str) -> Dict[str, Any]:
+    if not pubhex:
+        return {}
+    prof = get_profiles(base_dir, [pubhex]).get(pubhex.lower(), {})
+    return prof
+
+
+def publish_profile_metadata(base_dir: Path, privhex: str, pubhex: str, metadata: Dict[str, Any], relays: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Publish Nostr kind 0 profile metadata (NIP-01). metadata is merged into existing profile."""
+    existing = get_my_profile(base_dir, pubhex)
+    merged: Dict[str, Any] = {}
+    # keep common existing fields
+    for k in ("name", "display_name", "about", "picture", "nip05", "lud16", "lud06", "website", "banner"):
+        v = existing.get(k)
+        if v:
+            merged[k] = v
+    for k, v in (metadata or {}).items():
+        if v is None:
+            continue
+        if isinstance(v, str):
+            v = v.strip()
+            if v == "":
+                merged.pop(k, None)
+                continue
+        merged[k] = v
+    ev = {
+        "pubkey": pubhex,
+        "created_at": int(time.time()),
+        "kind": 0,
+        "tags": [],
+        "content": json.dumps(merged, ensure_ascii=False, separators=(",", ":")),
+    }
+    ev = sign_event(ev, privhex, pubhex)
+    target_relays = relays or PROFILE_RELAYS
+    results = publish_event(base_dir, ev, relays=target_relays)
+    upsert_profile(base_dir, ev)
+    return {"event": ev, "results": results, "metadata": merged}

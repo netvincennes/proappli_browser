@@ -26,6 +26,7 @@ class Identity:
     # Nostr
     npub: str = ""
     nsec: str = ""  # local only
+    lud16: str = ""  # Lightning address for zaps (public, optional)
     # I2P (local account record / pairing)
     i2p_name: str = ""
     i2p_destination: str = ""  # placeholder/base64-like local identifier until real i2pd integration
@@ -172,6 +173,7 @@ def _identity_from_dict(d: dict) -> Optional[Identity]:
             role=str(d.get("role") or ""),
             npub=str(d.get("npub") or ""),
             nsec=str(d.get("nsec") or ""),
+            lud16=str(d.get("lud16") or ""),
             i2p_name=str(d.get("i2p_name") or ""),
             i2p_destination=str(d.get("i2p_destination") or ""),
             i2p_created=bool(d.get("i2p_created", False)),

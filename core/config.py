@@ -48,6 +48,8 @@ class Settings:
     i2p_proxy_host: str = "127.0.0.1"
     i2p_proxy_port: int = 4444
     mail_last_account: str = ""  # id of the mail account shown last (client mail local-first)
+    # Video search sources remembered between sessions (youtube, crowdbunker, odysee, peertube)
+    video_sources: List[str] = field(default_factory=lambda: ["youtube", "crowdbunker", "odysee", "peertube"])
     language: str = "auto"  # auto|fr|en (extensible)
     whitelist: List[str] = field(default_factory=list)
     blacklist: List[str] = field(default_factory=list)
