@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from core import nostr_client as nc
+from core import geohash as gh_mod
 from core.nostr_nip import sign_event
 
 KIND_LISTING = 30402
@@ -38,6 +39,9 @@ CREATE TABLE IF NOT EXISTS _nostr_listings (
   frequency TEXT,
   location TEXT,
   status TEXT,
+  geohash TEXT,
+  lat REAL,
+  lon REAL,
   categories TEXT,
   images TEXT,
   published_at INTEGER,
@@ -62,8 +66,45 @@ def _connect(base_dir: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(nc.db_path(base_dir)))
     conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA)
+    # migration douce des bases existantes
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(_nostr_listings)").fetchall()}
+        for col, typ in (("geohash", "TEXT"), ("lat", "REAL"), ("lon", "REAL")):
+            if col not in cols:
+                conn.execute(f"ALTER TABLE _nostr_listings ADD COLUMN {col} {typ}")
+    except Exception:
+        pass
     conn.commit()
     return conn
+
+
+def ads_prefs_path(base_dir: Path) -> Path:
+    return Path(base_dir) / "profiles" / "default" / "ads.json"
+
+
+def load_ads_prefs(base_dir: Path) -> Dict[str, Any]:
+    try:
+        with open(ads_prefs_path(base_dir), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_ads_prefs(base_dir: Path, prefs: Dict[str, Any]) -> None:
+    p = ads_prefs_path(base_dir)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(prefs or {}, f, ensure_ascii=False, indent=2)
+        tmp.replace(p)
+        try:
+            p.chmod(0o600)
+        except Exception:
+            pass
+    except Exception:
+        pass
 
 
 # --- Lecture d'événement -----------------------------------------------------
@@ -133,6 +174,21 @@ def parse_listing(ev: Dict[str, Any]) -> Dict[str, Any]:
             cat = str(t[1]).strip().lstrip("#").lower()
             if cat not in categories:
                 categories.append(cat)
+    geoh = (_tag_value(ev, "g") or "").strip().lower()
+    # si plusieurs tags g (précisions multiples), on garde le plus précis
+    for t in ev.get("tags") or []:
+        if isinstance(t, list) and len(t) >= 2 and t[0] == "g":
+            cand = str(t[1]).strip().lower()
+            if gh_mod.is_geohash(cand) and len(cand) > len(geoh):
+                geoh = cand
+    if not gh_mod.is_geohash(geoh):
+        geoh = ""
+    lat = lon = None
+    if geoh:
+        try:
+            lat, lon, _le, _ln = gh_mod.decode(geoh)
+        except Exception:
+            lat = lon = None
     return {
         "id": str(ev.get("id") or ""),
         "pubkey": str(ev.get("pubkey") or "").strip().lower(),
@@ -145,6 +201,9 @@ def parse_listing(ev: Dict[str, Any]) -> Dict[str, Any]:
         "frequency": str(price_tag[3]).lower() if len(price_tag) > 3 else "",
         "location": _tag_value(ev, "location"),
         "status": (_tag_value(ev, "status", "active") or "active").lower(),
+        "geohash": geoh,
+        "lat": lat,
+        "lon": lon,
         "categories": categories,
         "images": images,
         "published_at": _int_or(_tag_value(ev, "published_at", "0")),
@@ -179,12 +238,13 @@ def cache_listing(base_dir: Path, ev: Dict[str, Any]) -> Optional[Dict[str, Any]
         conn.execute(
             "INSERT OR REPLACE INTO _nostr_listings"
             "(id,pubkey,d,title,summary,content,price,currency,frequency,location,status,"
-            "categories,images,published_at,created_at,deleted,raw) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "geohash,lat,lon,categories,images,published_at,created_at,deleted,raw) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 item["id"], item["pubkey"], item["d"], item["title"], item["summary"],
                 item["content"], item["price"], item["currency"], item["frequency"],
-                item["location"], item["status"], json.dumps(item["categories"]),
+                item["location"], item["status"], item.get("geohash") or "",
+                item.get("lat"), item.get("lon"), json.dumps(item["categories"]),
                 json.dumps(item["images"]), item["published_at"], item["created_at"],
                 0, item["raw"],
             ),
@@ -240,6 +300,8 @@ def list_listings(
     author: str = "",
     sort: str = "recent",
     limit: int = 300,
+    near: Optional[tuple] = None,
+    radius_km: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
     """Annonces du cache local, dédoublonnées par (pubkey, d) en gardant la plus récente."""
     conn = _connect(base_dir)
@@ -282,7 +344,34 @@ def list_listings(
         except ValueError:
             return float("inf")
 
-    if sort == "price":
+    near_lat = near_lon = None
+    if near:
+        try:
+            near_lat, near_lon = float(near[0]), float(near[1])
+        except (TypeError, ValueError):
+            near_lat = near_lon = None
+    if near_lat is not None:
+        for x in items:
+            ilat, ilon = x.get("lat"), x.get("lon")
+            try:
+                x["_dist_km"] = gh_mod.haversine_km(near_lat, near_lon, float(ilat), float(ilon))
+            except (TypeError, ValueError):
+                x["_dist_km"] = None
+        if radius_km:
+            try:
+                rmax = float(radius_km)
+            except (TypeError, ValueError):
+                rmax = 0
+            if rmax > 0:
+                items = [x for x in items if x.get("_dist_km") is not None and x["_dist_km"] <= rmax]
+
+    def dist_key(x):
+        d = x.get("_dist_km")
+        return (d is None, d if d is not None else 0.0)
+
+    if sort == "distance":
+        items.sort(key=lambda x: (dist_key(x), -when(x)))
+    elif sort == "price":
         items.sort(key=lambda x: (price_key(x), -when(x)))
     elif sort == "price-desc":
         items.sort(key=lambda x: (-price_key(x) if price_key(x) != float("inf") else float("inf"), -when(x)))
@@ -338,6 +427,45 @@ def categories(base_dir: Path) -> List[tuple]:
 
 def sync_listings(base_dir: Path, limit: int = 150, timeout: float = 10.0) -> Dict[str, Any]:
     filters = [{"kinds": [KIND_LISTING], "limit": int(limit or 150)}]
+    return _sync_with_filters(base_dir, filters, timeout=timeout)
+
+
+def sync_near(
+    base_dir: Path,
+    lat: float,
+    lon: float,
+    radius_km: float = 10.0,
+    limit: int = 200,
+    timeout: float = 10.0,
+) -> Dict[str, Any]:
+    """Interroge les relais sur les cellules geohash autour d'une position.
+
+    Les filtres `#g` de Nostr sont des correspondances exactes : on énumère
+    les cellules aux précisions 4 (~40 km) et 5 (~5 km). Les annonces publiées
+    avec une précision plus fine ajoutent aussi les `g` plus grossiers.
+    """
+    cells4 = gh_mod.cells_for_radius(lat, lon, radius_km, precisions=(4,), max_cells=120)
+    cells5 = gh_mod.cells_for_radius(lat, lon, radius_km, precisions=(5,), max_cells=200)
+    cells6 = gh_mod.cells_for_radius(lat, lon, radius_km, precisions=(6,), max_cells=200) if radius_km <= 3 else []
+    filters = []
+    if cells4:
+        filters.append({"kinds": [KIND_LISTING], "#g": cells4, "limit": int(limit or 200)})
+    if cells5 and radius_km <= 15:
+        filters.append({"kinds": [KIND_LISTING], "#g": cells5, "limit": int(limit or 200)})
+    if cells6:
+        filters.append({"kinds": [KIND_LISTING], "#g": cells6, "limit": int(limit or 200)})
+    # Les autres clients publient souvent un geohash très précis (7+ caractères) :
+    # les filtres `#g` exacts ne peuvent pas les cibler. On complète donc avec un
+    # flux récent global, filtré par distance en local.
+    filters.append({"kinds": [KIND_LISTING], "limit": max(300, int(limit or 200))})
+    if not filters:
+        return {"count": 0, "stored": 0, "profiles": 0, "cells": 0}
+    res = _sync_with_filters(base_dir, filters, timeout=timeout)
+    res["cells"] = len(cells4) + len(cells5) + len(cells6)
+    return res
+
+
+def _sync_with_filters(base_dir: Path, filters: List[Dict[str, Any]], timeout: float = 10.0) -> Dict[str, Any]:
     events = nc.query_events(base_dir, filters, timeout=timeout)
     stored = 0
     pubkeys: List[str] = []
@@ -388,6 +516,27 @@ def build_listing_event(
     tags.append(["published_at", str(published_at)])
     if location:
         tags.append(["location", location])
+    geo = str(fields.get("geohash") or "").strip().lower()
+    if not gh_mod.is_geohash(geo):
+        flat = flon = None
+        try:
+            flat = float(fields.get("lat"))
+            flon = float(fields.get("lon"))
+        except (TypeError, ValueError):
+            flat = flon = None
+        if flat is not None and flon is not None and -90.0 <= flat <= 90.0 and -180.0 <= flon <= 180.0:
+            prec = max(4, min(7, _int_or(fields.get("geo_precision"), 5)))
+            geo = gh_mod.encode(flat, flon, prec)
+        else:
+            geo = ""
+    if geo:
+        # Précision choisie + préfixes plus grossiers : les recherches `#g`
+        # (correspondance exacte) trouvent l'annonce à plusieurs rayons.
+        if len(geo) <= 4:
+            tags.append(["g", geo])
+        else:
+            for p in range(4, len(geo) + 1):
+                tags.append(["g", geo[:p]])
     if price:
         pt = ["price", price]
         if currency:
@@ -509,6 +658,21 @@ _FREQ_LABEL = {
     "fr": {"hour": "heure", "day": "jour", "week": "semaine", "month": "mois", "year": "an"},
     "en": {"hour": "hour", "day": "day", "week": "week", "month": "month", "year": "year"},
 }
+
+
+def format_distance(km: Optional[float], lang: str = "fr") -> str:
+    if km is None:
+        return ""
+    try:
+        d = float(km)
+    except (TypeError, ValueError):
+        return ""
+    if d < 1.0:
+        return "%d m" % int(round(d * 1000))
+    if d < 10.0:
+        txt = "%.1f km" % d
+        return txt.replace(".", ",") if lang != "en" else txt
+    return "%d km" % int(round(d))
 
 
 def format_price(listing: Dict[str, Any], lang: str = "fr") -> str:

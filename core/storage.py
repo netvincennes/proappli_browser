@@ -207,6 +207,53 @@ def upsert_contact_email(base_dir: Path, email_addr: str, *, display_name: str =
             )
 
 
+def set_contact_details(base_dir: Path, pubkey: str, *, nickname=None, notes=None,
+                        display_name=None, npub: str = "") -> dict | None:
+    """Met à jour (ou crée) un contact Nostr : surnom, note libre, nom affiché.
+
+    Les champs à None ne sont pas modifiés : on peut donc enregistrer une note
+    sans écraser le surnom, et inversement.
+    """
+    pk = _norm_pubkey(pubkey)
+    if not pk:
+        return None
+    init_db(base_dir)
+    with _connect(base_dir) as conn:
+        row = conn.execute(
+            "SELECT id, nickname, notes, display_name, nostr_npub FROM _contacts WHERE nostr_pubkey=?",
+            (pk,),
+        ).fetchone()
+        if row:
+            new_nick = str(row["nickname"] or "") if nickname is None else str(nickname).strip()
+            new_notes = str(row["notes"] or "") if notes is None else str(notes).strip()
+            new_disp = str(row["display_name"] or "") if display_name is None else str(display_name).strip()
+            new_npub = (npub or "").strip() or str(row["nostr_npub"] or "")
+            conn.execute(
+                """UPDATE _contacts
+                   SET nickname=?, notes=?, display_name=?, nostr_npub=?, updated_at=?, last_seen_at=?
+                   WHERE nostr_pubkey=?""",
+                (new_nick, new_notes, new_disp, new_npub, _now(), _now(), pk),
+            )
+        else:
+            conn.execute(
+                """INSERT INTO _contacts(display_name,nickname,email,emails_json,nostr_pubkey,nostr_npub,nip05,picture_url,notes,source,created_at,updated_at,last_seen_at)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                ((display_name or "").strip(), (nickname or "").strip(), "", "[]", pk,
+                 (npub or "").strip(), "", "", (notes or "").strip(), "nostr", _now(), _now(), _now()),
+            )
+    return get_contact_by_pubkey(base_dir, pk)
+
+
+def delete_contact_by_pubkey(base_dir: Path, pubkey: str) -> bool:
+    pk = _norm_pubkey(pubkey)
+    if not pk:
+        return False
+    init_db(base_dir)
+    with _connect(base_dir) as conn:
+        cur = conn.execute("DELETE FROM _contacts WHERE nostr_pubkey=?", (pk,))
+    return bool(cur.rowcount)
+
+
 def get_contact_by_pubkey(base_dir: Path, pubkey: str):
     pk = _norm_pubkey(pubkey)
     if not pk:
