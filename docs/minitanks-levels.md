@@ -121,7 +121,28 @@ Ennemis (proposition de base, à équilibrer) :
 | `a` | artillerie | 3 | 0,6 | 3,0 s | marque le sol |
 | `b` | boss | 30 | 0,7 | 1,5 s | 3 phases |
 
-## 6. Prochaine étape
+## 6. Campagne jouable (prototype)
+
+`packaging/proappli/_play/minitanks/campaign.html` — généré par `tools/build_campaign.py` à partir
+du **moteur du jeu local** (`data/games/play-minitanks.html`) et de `data/games/levels/world1.json`.
+
+Repris du moteur d'origine : chenilles et impacts sur les tanks, fumée quand un char est abîmé,
+fissures des briques, particules d'explosion, onde de choc, tremblement de caméra, traces de
+chenilles, halos d'obus, sons WebAudio, viseur automatique, IA de recherche de chemin, HUD,
+contrôles clavier/manette/tactiles, menu et écrans de fin.
+
+Ajouté pour le pack :
+- grille **21 × 13** (tuile 38 px, 798 × 494) ;
+- tuiles `B` (destructible), `#` (acier), `W`, `G`, `M` (boue, −38 % de vitesse), `I` (glace),
+  `L` (lave, dégâts continus), `P` (pont fragile → eau), `D` (porte) ;
+- entités : mines `O`, émetteurs de feu `F`, clôtures `R`, clés `K`, interrupteurs `S` ;
+- progression sauvegardée localement (`localStorage`, clé `minitanks.campaign`) ;
+- 12 niveaux du monde 1 (tous les gabarits), écran de fin de série.
+
+Vérifié dans Private Browser : chargement, 12 niveaux, apparition des ennemis, déplacement,
+tir et particules, mine (−24 PV), lave (−16 PV/s), clé qui ouvre la porte, pont qui cède.
+
+## 7. Prochaine étape
 
 1. Déposer le pack (`tank_levels.json`) dans `data/games/levels/`.
 2. Lancer le validateur, corriger les erreurs bloquantes, produire `tank_levels.fixed.json`
