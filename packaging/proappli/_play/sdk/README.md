@@ -107,8 +107,8 @@ const top = await PBGames.Scores.top('monjeu', { best: 10 });
 
 ## Ajouter un jeu
 
-1. Créer `_play/<jeu>/index.php` (page + lobby) et copier `signal.php`/`relay.php`
-   ou les partager.
+1. Créer `_play/<jeu>/index.php` (page + lobby) et réutiliser `relay.php`
+   (un seul endpoint : rooms + relais).
 2. Charger `<script src="../sdk/pbgames.js"></script>`.
 3. Utiliser `PBGames.Net` pour la room et `PBGames.Scores` pour le classement.
 4. Côté serveur : rien à installer, `_play/scores/` doit être inscriptible.
