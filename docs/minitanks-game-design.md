@@ -188,7 +188,12 @@ Chaque lot est jouable seul et n'invalide pas les précédents.
 
 ---
 
-## 9. Références
+## 9. Pack de niveaux
+
+Voir `docs/minitanks-levels.md` : 158 niveaux reçus (120 campagne, 5 survie, 10 contre-la-montre,
+8 défense, 5 duels, 10 puzzles), validateur `tools/validate_levels.py`, corrections et règles de tuiles.
+
+## 10. Références
 
 - Tank Hero (Clapfoot, 2010) — App Store : https://apps.apple.com/gb/app/tank-hero/id438314348
 - Tank Hero: Laser Wars — https://www.pocketgamer.com/tank-hero-laser-wars/review/
