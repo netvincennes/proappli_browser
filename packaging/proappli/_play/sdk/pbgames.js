@@ -273,69 +273,127 @@
   }
 
   // ------------------------------------------------------------------ net
+  // Rooms multi-joueurs (jusqu'à 6) + relais de messages, en polling PHP.
   function makeNet(opts) {
-    const cfg = Object.assign({ signal: 'signal.php', relay: 'relay.php', pollMs: 120 }, opts || {});
-    let room = '', role = '', lastId = 0, timer = null, onMessage = null, onPeer = null;
+    const cfg = Object.assign({ api: 'relay.php', pollMs: 110, name: '' }, opts || {});
+    let room = '', pid = '', host = '', players = [], max = 6, lastId = 0, timer = null;
+    let onMessage = null, onRoster = null;
 
-    async function call(url, action, params) {
-      const q = new URLSearchParams(Object.assign({ action }, params || {}));
-      const res = await fetch(url + '?' + q.toString(), { cache: 'no-store' });
-      try { return await res.json(); } catch (e) { return { ok: false, error: 'bad_json' }; }
+    function newPid() {
+      const b = new Uint8Array(8);
+      crypto.getRandomValues(b);
+      return bytesToHex(b);
+    }
+
+    async function api(action, params) {
+      const body = new URLSearchParams(Object.assign({ action }, params || {}));
+      let res;
+      try {
+        res = await fetch(cfg.api, { method: 'POST', body, cache: 'no-store' });
+      } catch (e) {
+        return { ok: false, error: 'network' };
+      }
+      let data = null;
+      try { data = await res.json(); } catch (e) { return { ok: false, error: 'bad_json', status: res.status }; }
+      if (!data || typeof data !== 'object') data = { ok: false, error: 'bad_payload' };
+      data.status = res.status;
+      return data;
+    }
+
+    function setRoster(res) {
+      if (Array.isArray(res.players)) players = res.players;
+      if (typeof res.host === 'string') host = res.host;
+      if (res.max) max = Number(res.max) || max;
+      if (onRoster) onRoster(players, host, pid, max);
     }
 
     const net = {
       get room() { return room; },
-      get role() { return role; },
+      get pid() { return pid; },
+      get players() { return players; },
+      get host() { return host; },
+      get max() { return max; },
+      get isHost() { return !!pid && host === pid; },
+      get me() { return players.find(p => p.pid === pid) || null; },
       get connected() { return !!room; },
-      async create() {
-        const r = await call(cfg.signal, 'create');
+
+      async create(name) {
+        pid = pid || newPid();
+        const r = await api('create', { pid, name: name || cfg.name });
         if (!r.ok) throw new Error(r.error || 'create_failed');
-        room = r.room; role = 'host'; lastId = 0;
+        room = r.code;
+        lastId = 0;
+        setRoster(r);
         return room;
       },
-      async join(code) {
+
+      async join(code, name) {
         const c = String(code || '').trim().toUpperCase();
         if (!/^[A-Z0-9]{6}$/.test(c)) throw new Error('bad_code');
-        const r = await call(cfg.signal, 'join', { room: c });
-        if (!r.ok) throw new Error(r.error || 'join_failed');
-        room = c; role = 'guest'; lastId = 0;
+        pid = pid || newPid();
+        const r = await api('join', { code: c, pid, name: name || cfg.name });
+        if (!r.ok) {
+          const err = new Error(r.error || 'join_failed');
+          err.code = r.error;
+          throw err;
+        }
+        room = c;
+        lastId = 0;
+        setRoster(r);
         return room;
       },
+
       async post(payload) {
         if (!room) return null;
         const data = typeof payload === 'string' ? payload : JSON.stringify(payload);
-        return await call(cfg.relay, 'post', { room, role, data });
+        return await api('post', { code: room, pid, data });
       },
+
       async pollOnce() {
         if (!room) return null;
-        const r = await call(cfg.relay, 'poll', { room, role, since: String(lastId) });
-        if (!r.ok) return r;
+        const r = await api('poll', { code: room, pid, since: String(lastId) });
+        if (!r.ok) {
+          if (r.error === 'room_gone') {
+            room = ''; players = []; host = ''; net.stop();
+            if (onRoster) onRoster([], '', pid, max);
+          }
+          return r;
+        }
         for (const m of (r.messages || [])) {
           const id = Number(m.id) || 0;
           if (id > lastId) lastId = id;
-          if (m.role === role) continue;
           let msg = m.data;
           try { msg = JSON.parse(m.data); } catch (e) { /* texte brut */ }
           if (onMessage) onMessage(msg, m);
         }
-        if (onPeer) onPeer(Number(r.peer_seen) > 0);
+        setRoster(r);
         return r;
       },
-      start(handler, peerHandler) {
+
+      start(handler, rosterHandler) {
         onMessage = handler || null;
-        onPeer = peerHandler || null;
+        onRoster = rosterHandler || null;
         if (timer) clearInterval(timer);
         timer = setInterval(() => { net.pollOnce().catch(() => {}); }, cfg.pollMs);
         net.pollOnce().catch(() => {});
       },
+
       stop() {
         if (timer) clearInterval(timer);
-        timer = null; onMessage = null; onPeer = null;
+        timer = null;
+        onMessage = null;
+        onRoster = null;
       },
+
       async leave() {
         net.stop();
-        if (room) { await call(cfg.relay, 'leave', { room }).catch(() => {}); room = ''; role = ''; }
-        lastId = 0;
+        if (room) { await api('leave', { code: room, pid }).catch(() => {}); }
+        room = ''; players = []; host = ''; lastId = 0;
+      },
+
+      async list() {
+        const r = await api('list');
+        return (r && r.rooms) || [];
       }
     };
     return net;
@@ -408,7 +466,7 @@
   }
 
   window.PBGames = {
-    version: '1.0.0',
+    version: '1.1.0',
     npubEncode, npubShort,
     schnorrVerify, verifyEvent, eventId,
     who, hasSigner, randomNonce, signChallenge, verifyChallenge,

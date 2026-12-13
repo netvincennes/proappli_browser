@@ -13,10 +13,10 @@ _play/
     pbgames.js      bibliothèque client (window.PBGames)
     scores.php      stockage des scores signés (JSONL, par jeu)
   minitanks/
-    index.php       jeu (lobby + arène + classement)
-    signal.php      création / connexion de rooms
-    relay.php       relais de messages (polling)
+    index.php       jeu (lobby + liste des rooms + arène + classement)
+    relay.php       rooms (6 joueurs max) + relais de messages (polling)
   scores/           données : <jeu>.jsonl (créé automatiquement)
+  minitanks/rooms/  données des rooms (fichiers JSON, purge auto)
 ```
 
 ## Pourquoi le relais PHP et pas WebSocket
@@ -44,18 +44,32 @@ Vérification d'un événement (Schnorr BIP-340, pur JS) :
 await PBGames.verifyEvent(ev);      // true/false (sha256 + Schnorr BIP-340 inclus)
 ```
 
-### Rooms et transport
+### Rooms et transport (jusqu'à 6 joueurs, sans mot de passe)
 
 ```js
-const net = PBGames.Net({ signal: 'signal.php', relay: 'relay.php', pollMs: 100 });
-await net.create();            // hôte : code à 6 caractères
-await net.join('ABC123');      // invité
-net.start(msg => { ... });     // messages de l'autre joueur (objets JSON)
-await net.post({ t: 'hello' }); // envoi
+const net = PBGames.Net({ api: 'relay.php', pollMs: 110, name: 'Mon pseudo' });
+await net.create();               // hôte : code à 6 caractères
+await net.join('ABC123');        // joueur
+const rooms = await net.list();  // [{ code, players, max, created, names }]
+
+net.start((msg, env) => {
+  // msg = charge utile JSON émise par un autre joueur
+  // env.pid = pid de l'expéditeur (identifiant de session, 16 hex)
+}, (players, hostPid, myPid, max) => {
+  // liste des joueurs : [{ pid, name, host, verified }]
+});
+
+net.isHost;        // vrai si je suis l'hôte
+net.players;       // roster courant
+await net.post({ t: 'hello' });
 await net.leave();
 ```
 
-`net.start` filtre automatiquement les messages de sa propre rôle.
+- Un seul endpoint : `relay.php` (actions `create`, `join`, `poll`, `post`, `leave`, `list`).
+- **6 joueurs maximum** par room, réglé côté serveur (`MAX_PLAYERS`).
+- Un joueur sans nouvelles pendant 30 s est retiré ; l'hôte est promu automatiquement.
+- Pas de mot de passe : les rooms sont publiques et listées avec leur nombre de joueurs.
+- `net.start` filtre automatiquement les messages envoyés par soi-même.
 
 ### Authentification par Nostr (hôte = vérificateur)
 
