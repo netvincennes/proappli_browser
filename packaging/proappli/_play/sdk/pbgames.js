@@ -1,0 +1,419 @@
+/* Private Browser — PB Games SDK (partagé par tous les jeux)
+ *
+ * Fournit, sans dépendance externe :
+ *   - auth   : identité Nostr (NIP-07 / pont Private Browser), challenge/réponse
+ *   - rooms  : création / connexion de rooms (signal.php)
+ *   - net    : transport abstrait (relais PHP par défaut, polling)
+ *   - scores : envoi et lecture de scores signés + vérification Schnorr BIP-340
+ *
+ * Aucun compte, aucune télémétrie. Les scores sont signés par le joueur ;
+ * le serveur ne fait que stocker, la vérification se fait dans le navigateur.
+ */
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------------ bech32
+  const CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+  function bech32Polymod(values) {
+    const GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+    let chk = 1;
+    for (const v of values) {
+      const b = chk >> 25;
+      chk = ((chk & 0x1ffffff) << 5) ^ v;
+      for (let i = 0; i < 5; i++) if ((b >> i) & 1) chk ^= GEN[i];
+    }
+    return chk;
+  }
+  function bech32HrpExpand(hrp) {
+    const out = [];
+    for (const c of hrp) out.push(c.charCodeAt(0) >> 5);
+    out.push(0);
+    for (const c of hrp) out.push(c.charCodeAt(0) & 31);
+    return out;
+  }
+  function convertBits(data, from, to, pad) {
+    let acc = 0, bits = 0, out = [];
+    const maxv = (1 << to) - 1;
+    for (let v of data) {
+      acc = (acc << from) | v;
+      bits += from;
+      while (bits >= to) { bits -= to; out.push((acc >> bits) & maxv); }
+    }
+    if (pad) { if (bits > 0) out.push((acc << (to - bits)) & maxv); }
+    else if (bits >= from || ((acc << (to - bits)) & maxv)) throw new Error('bech32 padding');
+    return out;
+  }
+  function hexToBytes(hex) {
+    const a = new Uint8Array(hex.length >> 1);
+    for (let i = 0; i < a.length; i++) a[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    return a;
+  }
+  function bytesToHex(b) {
+    let s = '';
+    for (const x of b) s += x.toString(16).padStart(2, '0');
+    return s;
+  }
+  function npubEncode(pubhex) {
+    try {
+      const data = convertBits(hexToBytes(pubhex), 8, 5, true);
+      const hrp = 'npub';
+      const values = bech32HrpExpand(hrp).concat(data).concat([0, 0, 0, 0, 0, 0]);
+      const pm = bech32Polymod(values) ^ 1;
+      const chk = [];
+      for (let i = 0; i < 6; i++) chk.push((pm >> (5 * (5 - i))) & 31);
+      return hrp + '1' + data.concat(chk).map(x => CHARSET[x]).join('');
+    } catch (e) { return ''; }
+  }
+  function npubShort(npub) {
+    if (!npub || npub.length < 16) return npub || '';
+    return npub.slice(0, 10) + '…' + npub.slice(-4);
+  }
+
+  // ------------------------------------------------------- SHA-256 (sync)
+  const SHA_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ]);
+  function rotr(x, n) { return ((x >>> n) | (x << (32 - n))) >>> 0; }
+  function sha256(bytes) {
+    const H = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+    const len = bytes.length;
+    const blocks = Math.ceil((len + 9) / 64);
+    const padded = new Uint8Array(blocks * 64);
+    padded.set(bytes);
+    padded[len] = 0x80;
+    const dv = new DataView(padded.buffer);
+    const bits = len * 8;
+    dv.setUint32(blocks * 64 - 8, Math.floor(bits / 4294967296));
+    dv.setUint32(blocks * 64 - 4, bits >>> 0);
+    const w = new Uint32Array(64);
+    for (let i = 0; i < blocks; i++) {
+      const off = i * 64;
+      for (let t = 0; t < 16; t++) w[t] = dv.getUint32(off + t * 4);
+      for (let t = 16; t < 64; t++) {
+        const s0 = rotr(w[t - 15], 7) ^ rotr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+        const s1 = rotr(w[t - 2], 17) ^ rotr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+        w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0;
+      }
+      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (let t = 0; t < 64; t++) {
+        const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + SHA_K[t] + w[t]) >>> 0;
+        const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0;
+        d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    const out = new Uint8Array(32);
+    const odv = new DataView(out.buffer);
+    for (let i = 0; i < 8; i++) odv.setUint32(i * 4, H[i]);
+    return out;
+  }
+  function concatBytes(list) {
+    let n = 0;
+    for (const a of list) n += a.length;
+    const out = new Uint8Array(n);
+    let off = 0;
+    for (const a of list) { out.set(a, off); off += a.length; }
+    return out;
+  }
+  function taggedPrefix(name) {
+    const h = sha256(new TextEncoder().encode(name));
+    return concatBytes([h, h]);
+  }
+  const CHALLENGE_PREFIX = taggedPrefix('BIP0340/challenge');
+
+  // ------------------------------------------------- secp256k1 / BIP-340
+  const P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
+  const N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+  const GX = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798n;
+  const GY = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8n;
+  const G = [GX, GY];
+
+  function mod(a, m) { const r = a % m; return r >= 0n ? r : r + m; }
+  function inv(a, m) {
+    let oldR = mod(a, m), r = m, oldS = 1n, s = 0n;
+    while (r !== 0n) {
+      const q = oldR / r;
+      const t = oldR - q * r; oldR = r; r = t;
+      const u = oldS - q * s; oldS = s; s = u;
+    }
+    if (oldR !== 1n) throw new Error('not invertible');
+    return mod(oldS, m);
+  }
+  function powMod(b, e, m) { let r = 1n; b = mod(b, m); while (e > 0n) { if (e & 1n) r = r * b % m; b = b * b % m; e >>= 1n; } return r; }
+  function ptAdd(p, q) {
+    if (!p) return q;
+    if (!q) return p;
+    if (p[0] === q[0]) {
+      if (mod(p[1] + q[1], P) === 0n) return null;
+      const l = mod(3n * p[0] * p[0] * inv(2n * p[1], P), P);
+      const x = mod(l * l - 2n * p[0], P);
+      return [x, mod(l * (p[0] - x) - p[1], P)];
+    }
+    const l = mod((q[1] - p[1]) * inv(q[0] - p[0], P), P);
+    const x = mod(l * l - p[0] - q[0], P);
+    return [x, mod(l * (p[0] - x) - p[1], P)];
+  }
+  function ptMul(k, p) {
+    let r = null, addend = p, e = k;
+    while (e > 0n) { if (e & 1n) r = ptAdd(r, addend); addend = ptAdd(addend, addend); e >>= 1n; }
+    return r;
+  }
+  function liftX(x) {
+    if (x >= P) return null;
+    const c = mod(x * x * x + 7n, P);
+    const y = powMod(c, (P + 1n) / 4n, P);
+    if (mod(y * y, P) !== c) return null;
+    return [x, (y & 1n) === 0n ? y : P - y];
+  }
+  function bigFromBytes(b) { let v = 0n; for (const x of b) v = (v << 8n) | BigInt(x); return v; }
+  function schnorrVerify(pubHex, msgHex, sigHex) {
+    try {
+      if (!pubHex || pubHex.length !== 64 || !sigHex || sigHex.length !== 128) return false;
+      if (!msgHex || msgHex.length !== 64) return false;
+      const pkBytes = hexToBytes(pubHex);
+      const pk = liftX(bigFromBytes(pkBytes));
+      if (!pk) return false;
+      const rxBytes = hexToBytes(sigHex.slice(0, 64));
+      const s = bigFromBytes(hexToBytes(sigHex.slice(64)));
+      if (s >= N) return false;
+      if (bigFromBytes(rxBytes) >= P) return false;
+      const e = mod(bigFromBytes(sha256(concatBytes([CHALLENGE_PREFIX, rxBytes, pkBytes, hexToBytes(msgHex)]))), N);
+      const R = ptAdd(ptMul(s, G), ptMul(mod(N - e, N), pk));
+      if (!R) return false;
+      if (R[1] & 1n) return false;
+      return R[0] === bigFromBytes(rxBytes);
+    } catch (e) { return false; }
+  }
+
+  // ------------------------------------------------------------ event utils
+  function sha256Hex(text) {
+    return bytesToHex(sha256(new TextEncoder().encode(text)));
+  }
+  function eventSerial(ev) {
+    return JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags || [], ev.content || '']);
+  }
+  function eventId(ev) { return sha256Hex(eventSerial(ev)); }
+
+  const V_CACHE_KEY = 'pbgames.verified.v1';
+  function readCache() {
+    try { return JSON.parse(localStorage.getItem(V_CACHE_KEY) || '{}'); } catch (e) { return {}; }
+  }
+  function writeCache(c) {
+    try {
+      const keys = Object.keys(c);
+      if (keys.length > 800) for (const k of keys.slice(0, keys.length - 800)) delete c[k];
+      localStorage.setItem(V_CACHE_KEY, JSON.stringify(c));
+    } catch (e) { /* quota */ }
+  }
+
+  async function verifyEvent(ev) {
+    if (!ev || !ev.pubkey || !ev.sig || !ev.id) return false;
+    const cache = readCache();
+    if (cache[ev.id] === 1) return true;
+    const id = eventId(ev);
+    if (id !== ev.id) return false;
+    const ok = schnorrVerify(ev.pubkey, id, ev.sig);
+    if (ok) { cache[ev.id] = 1; writeCache(cache); }
+    return ok;
+  }
+
+  // ------------------------------------------------------------------ auth
+  function hasSigner() { return !!(window.nostr && typeof window.nostr.signEvent === 'function'); }
+
+  async function who() {
+    const out = { pubkey: '', npub: '', name: window.__pb_identity_name || '', signer: hasSigner() };
+    try {
+      if (out.signer) out.pubkey = await window.nostr.getPublicKey();
+      else if (window.__pb_nostr_pubkey_hex) out.pubkey = window.__pb_nostr_pubkey_hex;
+    } catch (e) { /* pas de clé */ }
+    if (out.pubkey) out.npub = npubEncode(out.pubkey);
+    return out;
+  }
+
+  function randomNonce() {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    return bytesToHex(b);
+  }
+
+  async function signChallenge(nonce, game) {
+    if (!hasSigner()) throw new Error('signer_unavailable');
+    return await window.nostr.signEvent({
+      kind: 22242,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [['challenge', nonce], ['game', game || 'pbgames']],
+      content: 'pbgames-auth'
+    });
+  }
+
+  async function verifyChallenge(ev, nonce, game, maxAgeSec) {
+    if (!ev || Number(ev.kind) !== 22242) return null;
+    const tags = ev.tags || [];
+    const has = (name, value) => tags.some(t => Array.isArray(t) && t[0] === name && (value === undefined || t[1] === value));
+    if (!has('challenge', nonce)) return null;
+    if (game && !has('game', game)) return null;
+    const now = Math.floor(Date.now() / 1000);
+    const age = Math.abs(now - Number(ev.created_at || 0));
+    if (age > (maxAgeSec || 300)) return null;
+    if (!(await verifyEvent(ev))) return null;
+    return { pubkey: ev.pubkey, npub: npubEncode(ev.pubkey) };
+  }
+
+  // ------------------------------------------------------------------ net
+  function makeNet(opts) {
+    const cfg = Object.assign({ signal: 'signal.php', relay: 'relay.php', pollMs: 120 }, opts || {});
+    let room = '', role = '', lastId = 0, timer = null, onMessage = null, onPeer = null;
+
+    async function call(url, action, params) {
+      const q = new URLSearchParams(Object.assign({ action }, params || {}));
+      const res = await fetch(url + '?' + q.toString(), { cache: 'no-store' });
+      try { return await res.json(); } catch (e) { return { ok: false, error: 'bad_json' }; }
+    }
+
+    const net = {
+      get room() { return room; },
+      get role() { return role; },
+      get connected() { return !!room; },
+      async create() {
+        const r = await call(cfg.signal, 'create');
+        if (!r.ok) throw new Error(r.error || 'create_failed');
+        room = r.room; role = 'host'; lastId = 0;
+        return room;
+      },
+      async join(code) {
+        const c = String(code || '').trim().toUpperCase();
+        if (!/^[A-Z0-9]{6}$/.test(c)) throw new Error('bad_code');
+        const r = await call(cfg.signal, 'join', { room: c });
+        if (!r.ok) throw new Error(r.error || 'join_failed');
+        room = c; role = 'guest'; lastId = 0;
+        return room;
+      },
+      async post(payload) {
+        if (!room) return null;
+        const data = typeof payload === 'string' ? payload : JSON.stringify(payload);
+        return await call(cfg.relay, 'post', { room, role, data });
+      },
+      async pollOnce() {
+        if (!room) return null;
+        const r = await call(cfg.relay, 'poll', { room, role, since: String(lastId) });
+        if (!r.ok) return r;
+        for (const m of (r.messages || [])) {
+          const id = Number(m.id) || 0;
+          if (id > lastId) lastId = id;
+          if (m.role === role) continue;
+          let msg = m.data;
+          try { msg = JSON.parse(m.data); } catch (e) { /* texte brut */ }
+          if (onMessage) onMessage(msg, m);
+        }
+        if (onPeer) onPeer(Number(r.peer_seen) > 0);
+        return r;
+      },
+      start(handler, peerHandler) {
+        onMessage = handler || null;
+        onPeer = peerHandler || null;
+        if (timer) clearInterval(timer);
+        timer = setInterval(() => { net.pollOnce().catch(() => {}); }, cfg.pollMs);
+        net.pollOnce().catch(() => {});
+      },
+      stop() {
+        if (timer) clearInterval(timer);
+        timer = null; onMessage = null; onPeer = null;
+      },
+      async leave() {
+        net.stop();
+        if (room) { await call(cfg.relay, 'leave', { room }).catch(() => {}); room = ''; role = ''; }
+        lastId = 0;
+      }
+    };
+    return net;
+  }
+
+  // --------------------------------------------------------------- scores
+  function makeScores(opts) {
+    const cfg = Object.assign({ endpoint: '../sdk/scores.php' }, opts || {});
+
+    async function post(ev) {
+      const q = new URLSearchParams({ action: 'post', event: JSON.stringify(ev) });
+      const res = await fetch(cfg.endpoint + '?' + q.toString(), { cache: 'no-store' });
+      try { return await res.json(); } catch (e) { return { ok: false, error: 'bad_json' }; }
+    }
+
+    const scores = {
+      async submit(game, score, extra) {
+        if (!hasSigner()) throw new Error('signer_unavailable');
+        const content = Object.assign({ game, score: Number(score) }, extra || {});
+        const name = (window.__pb_identity_name || '').slice(0, 40);
+        const tags = [['d', game], ['game', game]];
+        if (name) tags.push(['name', name]);
+        const ev = {
+          kind: 30078,
+          created_at: Math.floor(Date.now() / 1000),
+          tags,
+          content: JSON.stringify(content)
+        };
+        const signed = await window.nostr.signEvent(ev);
+        if (!signed || !signed.sig) throw new Error('sign_failed');
+        return await post(signed);
+      },
+      async list(game, limit) {
+        const q = new URLSearchParams({ action: 'list', game, limit: String(limit || 200) });
+        const res = await fetch(cfg.endpoint + '?' + q.toString(), { cache: 'no-store' });
+        let data = null;
+        try { data = await res.json(); } catch (e) { return []; }
+        return (data && data.events) || [];
+      },
+      async top(game, opts2) {
+        const o = Object.assign({ limit: 200, best: 5 }, opts2 || {});
+        const events = await scores.list(game, o.limit);
+        const byPub = new Map();
+        for (const ev of events) {
+          if (!ev || ev.kind !== 30078) continue;
+          let content = null;
+          try { content = JSON.parse(ev.content || '{}'); } catch (e) { continue; }
+          if (!content || content.game !== game) continue;
+          const score = Number(content.score);
+          if (!isFinite(score) || score < 0) continue;
+          if (!(await verifyEvent(ev))) continue;
+          const nameTag = (ev.tags || []).find(t => Array.isArray(t) && t[0] === 'name');
+          const name = (nameTag && nameTag[1]) || '';
+          const cur = byPub.get(ev.pubkey);
+          if (!cur || score > cur.score) {
+            byPub.set(ev.pubkey, {
+              pubkey: ev.pubkey,
+              npub: npubEncode(ev.pubkey),
+              name,
+              score,
+              at: ev.created_at,
+              verified: true
+            });
+          }
+        }
+        return Array.from(byPub.values()).sort((a, b) => b.score - a.score).slice(0, o.best);
+      }
+    };
+    return scores;
+  }
+
+  window.PBGames = {
+    version: '1.0.0',
+    npubEncode, npubShort,
+    schnorrVerify, verifyEvent, eventId,
+    who, hasSigner, randomNonce, signChallenge, verifyChallenge,
+    Net: makeNet, makeNet,
+    Scores: makeScores(), makeScores,
+    utils: { hexToBytes, bytesToHex, mod, sha256 }
+  };
+})();

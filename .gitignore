@@ -5,3 +5,7 @@ build/
 dist/
 exports/
 *.log
+
+# Bundled binaries (ffmpeg etc.), not committed
+bin/*
+!bin/README.md

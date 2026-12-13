@@ -292,6 +292,22 @@ def get_profiles(base_dir: Path, pubkeys: List[str]) -> Dict[str, Dict[str, Any]
     return out
 
 
+def get_profile_lud16(base_dir: Path, pubkey: str) -> str:
+    """Return the lud16 Lightning address stored in a cached kind 0 profile."""
+    pk = str(pubkey or "").strip().lower()
+    if len(pk) != 64:
+        return ""
+    try:
+        with _connect(base_dir) as conn:
+            row = conn.execute("SELECT raw FROM _nostr_profiles WHERE pubkey=?", (pk,)).fetchone()
+        if not row:
+            return ""
+        meta = _safe_profile_json(str(row["raw"] or ""))
+        return str(meta.get("lud16") or "").strip()
+    except Exception:
+        return ""
+
+
 def sync_profiles(base_dir: Path, pubkeys: List[str], timeout: float = 8.0) -> Dict[str, Any]:
     # only hex pubkeys
     clean = []

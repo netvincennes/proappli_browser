@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import re
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Dict, List
 
@@ -144,9 +147,9 @@ def preset_radios() -> List[Dict[str, str]]:
 
 def default_radios() -> List[Dict[str, str]]:
     return [
-        {"name": "FIP", "url": "https://icecast.radiofrance.fr/fip-midfi.mp3"},
-        {"name": "France Inter", "url": "https://icecast.radiofrance.fr/franceinter-midfi.mp3"},
-        {"name": "Radio Paradise (Main)", "url": "https://stream.radioparadise.com/mp3-192"},
+        {"name": "FIP", "url": "https://icecast.radiofrance.fr/fip-midfi.mp3", "country": "FR"},
+        {"name": "France Inter", "url": "https://icecast.radiofrance.fr/franceinter-midfi.mp3", "country": "FR"},
+        {"name": "Radio Paradise (Main)", "url": "https://stream.radioparadise.com/mp3-192", "country": "US"},
     ]
 
 
@@ -167,8 +170,158 @@ def _normalize(items) -> List[Dict[str, str]]:
             if key in seen:
                 continue
             seen.add(key)
-            out.append({"name": name or url, "url": url})
+            logo = str(row.get("logo", "")).strip()
+            country = str(row.get("country", "")).strip().upper()
+            # Migrate old labels like "FR - FIP" to name "FIP" + country "FR".
+            if not country:
+                m = re.match(r"^([A-Z]{2})\s*-\s*(.+)$", name or "")
+                if m:
+                    country = m.group(1)
+                    name = m.group(2).strip()
+            out.append({
+                "name": name or url,
+                "url": url,
+                "country": country,
+                "favorite": bool(row.get("favorite", False)),
+                "logo": logo,
+                "logo_checked": bool(row.get("logo_checked", False)),
+            })
     return out
+
+
+def _is_image_url(url: str) -> bool:
+    u = (url or "").strip().lower()
+    if not u.startswith(("http://", "https://")):
+        return False
+    if any(u.split("?")[0].endswith(ext) for ext in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico")):
+        return True
+    return ("favicon" in u) or ("logo" in u and "wikipedia.org/wiki/" not in u)
+
+
+def _valid_image(url: str, timeout: float = 4.0) -> bool:
+    if not _is_image_url(url):
+        return False
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "image/*,*/*;q=0.8"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            chunk = resp.read(2048)
+        return bool(chunk) and (ctype.startswith("image/") or _is_image_url(url))
+    except Exception:
+        return False
+
+
+def _ddg_icon(host: str) -> str:
+    host = (host or "").strip().lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if not host:
+        return ""
+    return "https://icons.duckduckgo.com/ip3/" + host + ".ico"
+
+
+def fetch_radio_logo(name: str, stream_url: str = "", timeout: float = 8.0) -> str:
+    """Find a working station logo (Radio Browser favicon, else site icon)."""
+    name = (name or "").strip()
+    if not name:
+        return ""
+    url = "https://de1.api.radio-browser.info/json/stations/search?" + urllib.parse.urlencode({
+        "name": name,
+        "limit": "20",
+        "hidebroken": "true",
+    })
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "PrivateBrowser/0.1", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return ""
+    if not isinstance(data, list):
+        return ""
+
+    exact = name.lower().strip()
+    exacts, close, others = [], [], []
+    for st in data:
+        if not isinstance(st, dict):
+            continue
+        nm = str(st.get("name") or "").strip().lower()
+        if nm == exact:
+            exacts.append(st)
+        elif nm.startswith(exact) or nm.endswith(exact) or (exact in nm and len(nm) <= len(exact) + 4):
+            close.append(st)
+        else:
+            others.append(st)
+
+    ordered = exacts + close
+    # 1) Try a working favicon from an exact/close match only (avoid wrong stations).
+    for st in ordered[:6]:
+        fav = str(st.get("favicon") or "").strip()
+        if fav and _valid_image(fav):
+            return fav
+    # 2) Fall back to the site icon of the best matching station.
+    chosen = (ordered + [None])[0]
+    host = ""
+    if isinstance(chosen, dict):
+        home = str(chosen.get("homepage") or "").strip()
+        stream = str(chosen.get("url_resolved") or chosen.get("url") or "").strip()
+        for cand in (home, stream):
+            try:
+                host = urllib.parse.urlsplit(cand).netloc
+            except Exception:
+                host = ""
+            if host:
+                break
+    if not host and stream_url:
+        try:
+            host = urllib.parse.urlsplit(stream_url).netloc
+        except Exception:
+            host = ""
+    icon = _ddg_icon(host)
+    if icon and _valid_image(icon):
+        return icon
+    return ""
+
+
+def toggle_radio_favorite(base_dir: Path, url: str) -> bool:
+    target = (url or "").strip().lower()
+    radios = load_radios(base_dir)
+    state = False
+    for r in radios:
+        if str(r.get("url") or "").lower() == target:
+            r["favorite"] = not bool(r.get("favorite"))
+            state = bool(r["favorite"])
+            break
+    save_radios(base_dir, radios)
+    return state
+
+
+def set_radio_logo_checked(base_dir: Path, url: str) -> None:
+    target = (url or "").strip().lower()
+    radios = load_radios(base_dir)
+    changed = False
+    for r in radios:
+        if str(r.get("url") or "").lower() == target:
+            r["logo_checked"] = True
+            changed = True
+            break
+    if changed:
+        save_radios(base_dir, radios)
+
+
+def set_radio_logo(base_dir: Path, url: str, logo: str) -> None:
+    target = (url or "").strip().lower()
+    logo = (logo or "").strip()
+    if not logo:
+        return
+    radios = load_radios(base_dir)
+    changed = False
+    for r in radios:
+        if str(r.get("url") or "").lower() == target:
+            r["logo"] = logo
+            changed = True
+            break
+    if changed:
+        save_radios(base_dir, radios)
 
 
 def load_radios(base_dir: Path) -> List[Dict[str, str]]:
@@ -192,15 +345,16 @@ def save_radios(base_dir: Path, radios: List[Dict[str, str]]) -> None:
     path.write_text(json.dumps(clean, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def add_radio(base_dir: Path, name: str, url: str) -> None:
+def add_radio(base_dir: Path, name: str, url: str, country: str = "") -> None:
     radios = load_radios(base_dir)
     name = (name or "").strip()
     url = (url or "").strip()
+    country = (country or "").strip().upper()
     if not url.startswith(("http://", "https://")):
         return
     if any(r.get("url", "").lower() == url.lower() for r in radios):
         return
-    radios.append({"name": name or url, "url": url})
+    radios.append({"name": name or url, "url": url, "country": country})
     save_radios(base_dir, radios)
 
 

@@ -86,6 +86,11 @@ def init_db(base_dir: Path) -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_contacts_pubkey ON _contacts(nostr_pubkey)")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_pubkey_u ON _contacts(nostr_pubkey) WHERE nostr_pubkey <> ''")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_email_u ON _contacts(email) WHERE email <> ''")
+        # Distinguish real contacts from profiles merely seen on Nostr.
+        cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(_contacts)")}
+        if "is_contact" not in cols:
+            conn.execute("ALTER TABLE _contacts ADD COLUMN is_contact INTEGER NOT NULL DEFAULT 0")
+            conn.execute("UPDATE _contacts SET is_contact=1 WHERE TRIM(nickname) <> '' OR TRIM(email) <> ''")
 
 
 def _now() -> str:
@@ -149,15 +154,22 @@ def upsert_contact_nostr(base_dir: Path, pubkey: str, *, npub: str = "", display
     npub = (npub or "").strip()
     with _connect(base_dir) as conn:
         row = conn.execute(
-            "SELECT id, display_name, picture_url, nip05, notes, nostr_npub, nickname, email, emails_json, source, created_at, last_seen_at FROM _contacts WHERE nostr_pubkey=?",
+            "SELECT id, display_name, picture_url, nip05, notes, nostr_npub, nickname, email, emails_json, source, is_contact, created_at, last_seen_at FROM _contacts WHERE nostr_pubkey=?",
             (pk,),
         ).fetchone()
         if row:
-            # display_name is the visible name; prefer explicit display_name, else name, else existing
-            new_display = display_name or name or str(row["display_name"] or "")
+            is_real = int(row["is_contact"] or 0) == 1
+            # Keep user-edited names/notes for real contacts; only fill empty fields.
+            if is_real and str(row["display_name"] or "").strip():
+                new_display = str(row["display_name"] or "")
+            else:
+                new_display = display_name or name or str(row["display_name"] or "")
             new_picture = picture_url or str(row["picture_url"] or "")
             new_nip05 = nip05 or str(row["nip05"] or "")
-            new_notes = about or str(row["notes"] or "")
+            if is_real:
+                new_notes = str(row["notes"] or "")
+            else:
+                new_notes = about or str(row["notes"] or "")
             new_npub = npub or str(row["nostr_npub"] or "")
             new_source = str(row["source"] or source or "nostr")
             if source and source not in new_source:
@@ -170,9 +182,9 @@ def upsert_contact_nostr(base_dir: Path, pubkey: str, *, npub: str = "", display
             )
         else:
             conn.execute(
-                """INSERT INTO _contacts(display_name,nickname,email,emails_json,nostr_pubkey,nostr_npub,nip05,picture_url,notes,source,created_at,updated_at,last_seen_at)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (display_name or name, "", "", "[]", pk, npub, nip05, picture_url, about, source or "nostr", _now(), _now(), seen_at),
+                """INSERT INTO _contacts(display_name,nickname,email,emails_json,nostr_pubkey,nostr_npub,nip05,picture_url,notes,source,is_contact,created_at,updated_at,last_seen_at)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (display_name or name, "", "", "[]", pk, npub, nip05, picture_url, about, source or "nostr", 0, _now(), _now(), seen_at),
             )
 
 
@@ -201,9 +213,9 @@ def upsert_contact_email(base_dir: Path, email_addr: str, *, display_name: str =
             )
         else:
             conn.execute(
-                """INSERT INTO _contacts(display_name,nickname,email,emails_json,nostr_pubkey,nostr_npub,nip05,picture_url,notes,source,created_at,updated_at,last_seen_at)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (display_name, "", em, "[]", "", "", "", "", "", source or "mail", _now(), _now(), seen_at),
+                """INSERT INTO _contacts(display_name,nickname,email,emails_json,nostr_pubkey,nostr_npub,nip05,picture_url,notes,source,is_contact,created_at,updated_at,last_seen_at)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (display_name, "", em, "[]", "", "", "", "", "", source or "mail", 1, _now(), _now(), seen_at),
             )
 
 
@@ -230,16 +242,16 @@ def set_contact_details(base_dir: Path, pubkey: str, *, nickname=None, notes=Non
             new_npub = (npub or "").strip() or str(row["nostr_npub"] or "")
             conn.execute(
                 """UPDATE _contacts
-                   SET nickname=?, notes=?, display_name=?, nostr_npub=?, updated_at=?, last_seen_at=?
+                   SET nickname=?, notes=?, display_name=?, nostr_npub=?, is_contact=1, updated_at=?, last_seen_at=?
                    WHERE nostr_pubkey=?""",
                 (new_nick, new_notes, new_disp, new_npub, _now(), _now(), pk),
             )
         else:
             conn.execute(
-                """INSERT INTO _contacts(display_name,nickname,email,emails_json,nostr_pubkey,nostr_npub,nip05,picture_url,notes,source,created_at,updated_at,last_seen_at)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                """INSERT INTO _contacts(display_name,nickname,email,emails_json,nostr_pubkey,nostr_npub,nip05,picture_url,notes,source,is_contact,created_at,updated_at,last_seen_at)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 ((display_name or "").strip(), (nickname or "").strip(), "", "[]", pk,
-                 (npub or "").strip(), "", "", (notes or "").strip(), "nostr", _now(), _now(), _now()),
+                 (npub or "").strip(), "", "", (notes or "").strip(), "manual", 1, _now(), _now(), _now()),
             )
     return get_contact_by_pubkey(base_dir, pk)
 
@@ -280,11 +292,13 @@ def get_contacts_by_pubkeys(base_dir: Path, pubkeys: list[str]) -> dict[str, dic
     return out
 
 
-def list_contacts(base_dir: Path, limit: int = 500) -> list[dict]:
+def list_contacts(base_dir: Path, limit: int = 500, only_contacts: bool = False) -> list[dict]:
     init_db(base_dir)
+    where = "WHERE is_contact=1 " if only_contacts else ""
     with _connect(base_dir) as conn:
         rows = conn.execute(
-            "SELECT * FROM _contacts ORDER BY COALESCE(NULLIF(last_seen_at,''), updated_at, created_at) DESC LIMIT ?",
+            "SELECT * FROM _contacts " + where +
+            "ORDER BY COALESCE(NULLIF(last_seen_at,''), updated_at, created_at) DESC LIMIT ?",
             (int(limit),),
         ).fetchall()
     return [dict(r) for r in rows]

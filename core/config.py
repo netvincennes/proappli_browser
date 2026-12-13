@@ -50,6 +50,10 @@ class Settings:
     mail_last_account: str = ""  # id of the mail account shown last (client mail local-first)
     # Video search sources remembered between sessions (youtube, crowdbunker, odysee, peertube)
     video_sources: List[str] = field(default_factory=lambda: ["youtube", "crowdbunker", "odysee", "peertube"])
+    # Project donation target (public info, editable in the local donate page later)
+    donation_name: str = "Proappli"
+    donation_lud16: str = "proappli@blink.sv"
+    donation_npub: str = ""
     language: str = "auto"  # auto|fr|en (extensible)
     whitelist: List[str] = field(default_factory=list)
     blacklist: List[str] = field(default_factory=list)

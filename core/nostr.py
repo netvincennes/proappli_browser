@@ -35,6 +35,7 @@ class Identity:
     avatar_style: str = "open-peeps"
     avatar_path: str = ""
     created_at: str = ""
+    backup_done_at: str = ""
 
     @property
     def label(self) -> str:
@@ -180,6 +181,7 @@ def _identity_from_dict(d: dict) -> Optional[Identity]:
             avatar_style=str(d.get("avatar_style") or "open-peeps"),
             avatar_path=str(d.get("avatar_path") or ""),
             created_at=str(d.get("created_at") or ""),
+            backup_done_at=str(d.get("backup_done_at") or ""),
         )
     except Exception:
         return None

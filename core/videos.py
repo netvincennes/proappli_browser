@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 USER_AGENT = "PrivateBrowser/0.1 (+local-first; privacy)"
@@ -139,7 +141,7 @@ def _yt_search(query: str, limit: int = 8) -> List[Dict[str, Any]]:
             "isShort": False,
             "provider": "youtube",
             "url": url,
-            "embedUrl": f"https://www.youtube.com/embed/{vid}" if vid else "",
+            "embedUrl": f"https://proappli.com/appli/embed/youtube.php?id={vid}" if vid else "",
             "channel_url": churl,
             "channel_id": cid,
         })
@@ -332,7 +334,7 @@ def _resolve_crowdbunker(ref: Dict[str, Any]) -> Dict[str, Any]:
         "version": 1,
         "ref": {"provider": "crowdbunker", "id": uid, "url": f"https://crowdbunker.com/v/{uid}"},
         "variants": variants,
-        "embedUrl": "",
+        "embedUrl": f"https://crowdbunker.com/v/{uid}?embed=1",
         "thumbnail": thumb,
         "title": _norm_text(v.get("title")) or "CrowdBunker",
         "expiresAt": None,
@@ -425,6 +427,76 @@ def search_videos(query: str, page: int = 1, limit: int = 12, provider: str = "a
         "total": len(items),
         "note": " | ".join(notes),
     }
+
+
+def _app_root() -> Path:
+    return Path(__file__).resolve().parent.parent
+
+
+def ffmpeg_path() -> str:
+    """Locate ffmpeg: bundled bin/ first (Linux/Windows), then PATH."""
+    import os
+    env = _norm_text(os.environ.get("PRIVATE_BROWSER_FFMPEG"))
+    if env and Path(env).is_file():
+        return env
+    root = _app_root()
+    for name in ("ffmpeg", "ffmpeg.exe"):
+        cand = root / "bin" / name
+        if cand.is_file():
+            try:
+                os.chmod(cand, 0o755)
+            except Exception:
+                pass
+            return str(cand)
+    return _which("ffmpeg") or ""
+
+
+def ffmpeg_available() -> bool:
+    return bool(ffmpeg_path())
+
+
+def download_media(url: str, fmt: str = "mp4", out_dir: str = "", timeout: float = 1800.0) -> Dict[str, Any]:
+    """Download a video/audio with yt-dlp. Returns {ok, path, message}."""
+    url = _norm_text(url)
+    fmt = (_norm_text(fmt) or "mp4").lower()
+    if not url:
+        raise ValueError("URL vide.")
+    exe = _which("yt-dlp") or _which("yt_dlp")
+    if not exe:
+        raise RuntimeError("yt-dlp n'est pas installé.")
+    import os
+    from pathlib import Path as _P
+    out_dir = _norm_text(out_dir) or os.path.expanduser("~/Videos")
+    _P(out_dir).mkdir(parents=True, exist_ok=True)
+    args = [exe, "--no-playlist", "--no-warnings", "--print", "after_move:filepath",
+            "-o", str(_P(out_dir) / "%(title)s.%(ext)s")]
+    ff = ffmpeg_path()
+    if ff:
+        args += ["--ffmpeg-location", str(_P(ff).parent)]
+    if fmt == "mp3":
+        if not ffmpeg_available():
+            raise RuntimeError("ffmpeg est requis pour convertir en MP3. Installez-le (sudo apt install ffmpeg).")
+        args += ["-x", "--audio-format", "mp3", "--audio-quality", "0"]
+    else:
+        if ffmpeg_available():
+            args += ["-f", "bv*[vcodec^=avc1]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
+                     "--merge-output-format", "mp4", "--remux-video", "mp4"]
+        else:
+            # No ffmpeg: only a progressive MP4 can be saved without merging.
+            args += ["-f", "b[ext=mp4]/b"]
+    args.append(url)
+    p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+    out = (p.stdout or "").strip()
+    err = (p.stderr or "").strip()
+    if p.returncode != 0:
+        raise RuntimeError((err or out or "yt-dlp error")[-600:])
+    path = ""
+    for line in reversed(out.splitlines()):
+        line = line.strip().strip('"')
+        if line and ("/" in line or "\\" in line) and not line.startswith("["):
+            path = line
+            break
+    return {"ok": True, "path": path, "message": "Téléchargement terminé.", "format": fmt}
 
 
 def _fetch_peertube_video(ref: Dict[str, Any]) -> Dict[str, Any]:
@@ -525,7 +597,7 @@ def _resolve_youtube(ref: Dict[str, Any]) -> Dict[str, Any]:
         "version": 1,
         "ref": {"provider": "youtube", "id": vid, "url": url},
         "variants": variants,
-        "embedUrl": f"https://www.youtube.com/embed/{vid}" if vid else "",
+        "embedUrl": f"https://proappli.com/appli/embed/youtube.php?id={vid}" if vid else "",
         "thumbnail": thumb,
         "title": title or "YouTube",
         "expiresAt": None,

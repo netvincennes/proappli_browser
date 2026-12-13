@@ -50,7 +50,7 @@ from core.blossom import upload_file as blossom_upload_file  # noqa: E402
 from core.rss import feeds_path, load_feeds, save_feeds, add_feed, remove_feed, fetch_feed  # noqa: E402
 from core.themes import get_theme, list_themes, import_theme_file, export_theme, gtk_css, page_css  # noqa: E402
 from core.i18n import t as i18n_t, normalize_lang, detect_lang, SUPPORTED_LANGS, LANG_NAMES  # noqa: E402
-from core.radios import radios_path, load_radios, preset_radios, add_radio, remove_radio  # noqa: E402
+from core.radios import radios_path, load_radios, preset_radios, add_radio, remove_radio, fetch_radio_logo, set_radio_logo, set_radio_logo_checked  # noqa: E402
 from core.nav_icons import nav_icon  # noqa: E402
 from core.weather import (  # noqa: E402
     PRESET_CITIES,
@@ -248,6 +248,10 @@ class BrowserTab:
         settings.set_enable_javascript(True)
         settings.set_javascript_can_access_clipboard(False)
         settings.set_media_playback_requires_user_gesture(True)
+        try:
+            settings.set_enable_webrtc(True)
+        except Exception:
+            pass
         try:
             settings.set_enable_site_specific_quirks(True)
         except Exception:
@@ -616,8 +620,14 @@ class BrowserTab:
             return
         if ul == "pb://news":
             self._internal_uri = "pb://news"
-            # Fast local render (no network). User can refresh to fetch feeds.
-            self.webview.load_html(self.app.render_news_page(loading=False), None)
+            # Show the last persisted refresh if available; otherwise auto-load once.
+            try:
+                has_cache = bool(self.app.news_cache) or self.app.news_cache_available()
+            except Exception:
+                has_cache = False
+            self.webview.load_html(self.app.render_news_page(loading=not has_cache), None)
+            if not has_cache:
+                self.app.load_news_async(self)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul.startswith("pb://news?refresh") or ul.startswith("pb://news?load"):
@@ -662,12 +672,41 @@ class BrowserTab:
         if ul == "pb://music":
             self._internal_uri = "pb://music"
             self.webview.load_html(self.app.render_music_page(), None)
+            try:
+                if self.app._radios_need_logos() and not getattr(self.app, '_radio_fetching', False):
+                    GLib.idle_add(self.app._radio_fetch_logos_async)
+            except Exception:
+                pass
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul.startswith("pb://about"):
             lang = "en" if "lang=en" in ul else "fr"
             self._internal_uri = f"pb://about?lang={lang}"
             self.webview.load_html(self.app.render_about_page(lang=lang), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://backup" or ul.startswith("pb://backup?"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://backup"
+            self.webview.load_html(self.app.render_backup_page(lang=lang), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://backup/qr" or ul.startswith("pb://backup/qr?"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://backup/qr"
+            self.webview.load_html(self.app.render_backup_qr_page(lang=lang), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://backup/print" or ul.startswith("pb://backup/print?"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://backup/print"
+            self.webview.load_html(self.app.render_backup_print_page(lang=lang), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://donate" or ul.startswith("pb://donate?"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://donate"
+            self.webview.load_html(self.app.render_donate_page(lang=lang), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul == "pb://dm" or ul.startswith("pb://dm?"):
@@ -714,7 +753,7 @@ class BrowserTab:
             try:
                 from urllib.parse import urlsplit, parse_qs
                 raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
-                for k in ('ok', 'msg'):
+                for k in ('ok', 'msg', 'all', 'account'):
                     if raw.get(k):
                         q[k] = raw[k][0]
             except Exception:
@@ -1108,7 +1147,7 @@ class PrivateBrowser(Gtk.Window):
         return prefs
 
     # --- Nostr DM / Forums (MVP) ---
-    NOSTR_QUERY_KEYS = ("peer", "compose", "to", "msg", "text", "channel", "refresh", "sent", "error", "ok")
+    NOSTR_QUERY_KEYS = ("peer", "compose", "to", "msg", "text", "channel", "refresh", "sent", "error", "ok", "attach_url", "attach_wait")
 
     def _nostr_parse_query(self, url):
         try:
@@ -1210,6 +1249,246 @@ class PrivateBrowser(Gtk.Window):
                         tab.webview.load_html(self.render_dm_page(query=q), None)
                 except Exception:
                     pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _dm_zap_dialog(self, peer_value):
+        from core import nostr_client as nc
+        peer = str(peer_value or '').strip().lower()
+        if peer.startswith('npub'):
+            try:
+                from core.nostr_nip import pubhex_from_npub
+                peer = pubhex_from_npub(peer)
+            except Exception:
+                self._message("Zap", "Identifiant Nostr invalide.")
+                return
+        if len(peer) != 64:
+            self._message("Zap", "Contact invalide pour un zap.")
+            return
+        try:
+            prof = nc.get_profiles(self.base_dir, [peer]).get(peer, {}) or {}
+            name = (prof.get('display_name') or prof.get('name') or '').strip() or (peer[:12] + '…')
+            lud16 = nc.get_profile_lud16(self.base_dir, peer)
+        except Exception:
+            name = peer[:12] + '…'
+            lud16 = ''
+        if not lud16:
+            self._message("Zap", "Ce contact n'a pas d'adresse Lightning publique (lud16) dans son profil Nostr. Demandez-lui de publier son profil avec une adresse Lightning.")
+            return
+        try:
+            _nc, ident, keys = self._nostr_ctx()
+        except Exception:
+            keys = {}
+        if not (keys or {}).get('privhex'):
+            self._message("Zap", "Aucune clé privée Nostr active : impossible de signer le zap.")
+            return
+
+        dialog = Gtk.Dialog(title="Zapper " + name, transient_for=self, flags=0)
+        dialog.add_button("Annuler", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Demander la facture", Gtk.ResponseType.OK)
+        box = dialog.get_content_area()
+        box.set_border_width(10)
+        box.set_spacing(8)
+        info = Gtk.Label(label=(
+            f"Destinataire : {name}\n"
+            f"Adresse Lightning : {lud16}\n\n"
+            "Choisissez le montant. Le wallet du destinataire va générer une facture, "
+            "et vous la paierez avec votre wallet (Blink, Wallet of Satoshi, Phoenix…)."
+        ))
+        info.set_xalign(0)
+        info.set_line_wrap(True)
+        box.pack_start(info, False, False, 0)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row.pack_start(Gtk.Label(label="Montant (sats)"), False, False, 0)
+        spin = Gtk.SpinButton.new_with_range(1, 1_000_000, 1)
+        spin.set_value(21)
+        row.pack_start(spin, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        comment = Gtk.Entry()
+        comment.set_placeholder_text("Commentaire (optionnel)")
+        box.pack_start(comment, False, False, 0)
+        dialog.show_all()
+        resp = dialog.run()
+        amount = int(spin.get_value_as_int())
+        text = comment.get_text().strip()
+        dialog.destroy()
+        if resp != Gtk.ResponseType.OK:
+            return
+        self._dm_zap_prepare_async(peer, lud16, amount, text, name, keys)
+
+    def _dm_zap_prepare_async(self, peer, lud16, amount, comment, name, keys):
+        def work():
+            try:
+                from core import zaps
+                res = zaps.prepare_zap(
+                    lud16,
+                    (keys or {}).get('privhex', ''),
+                    (keys or {}).get('pubhex', ''),
+                    peer,
+                    amount,
+                    comment or '',
+                )
+                GLib.idle_add(lambda r=res: self._show_zap_invoice_dialog(r, name))
+            except Exception as e:
+                GLib.idle_add(lambda err=str(e): self._message("Zap", err))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_zap_invoice_dialog(self, res, name):
+        pr = str((res or {}).get('invoice') or '')
+        if not pr:
+            self._message("Zap", "Aucune facture reçue.")
+            return
+        amount = int((res or {}).get('amount_sats') or 0)
+        lud16 = str((res or {}).get('lud16') or '')
+        dialog = Gtk.Dialog(title="Facture de zap", transient_for=self, flags=0)
+        dialog.add_button("Fermer", Gtk.ResponseType.CLOSE)
+        dialog.add_button("Copier la facture", 100)
+        box = dialog.get_content_area()
+        box.set_border_width(10)
+        box.set_spacing(8)
+        info = Gtk.Label(label=(
+            f"Facture de {amount} sats générée par le wallet de {name}\n"
+            f"Adresse : {lud16}\n\n"
+            "Payez cette facture avec votre wallet (Blink, Wallet of Satoshi, Phoenix…), "
+            "en scannant le QR ou en copiant la facture. Le zap sera publié après paiement."
+        ))
+        info.set_xalign(0)
+        info.set_line_wrap(True)
+        box.pack_start(info, False, False, 0)
+        try:
+            import qrcode
+            from io import BytesIO
+            img = qrcode.make(pr)
+            buf = BytesIO()
+            img.save(buf, format='PNG')
+            data = buf.getvalue()
+            loader = GdkPixbuf.PixbufLoader.new()
+            loader.write(data)
+            loader.close()
+            pix = loader.get_pixbuf()
+            if pix:
+                max_side = 300
+                w, h = pix.get_width(), pix.get_height()
+                if w > max_side or h > max_side:
+                    ratio = min(max_side / float(w), max_side / float(h))
+                    pix = pix.scale_simple(
+                        max(1, int(w * ratio)),
+                        max(1, int(h * ratio)),
+                        GdkPixbuf.InterpType.BILINEAR,
+                    )
+                image = Gtk.Image.new_from_pixbuf(pix)
+                image.set_pixel_size(max_side)
+                box.pack_start(image, False, False, 0)
+        except Exception:
+            pass
+        entry = Gtk.Entry()
+        entry.set_text(pr)
+        entry.set_editable(False)
+        entry.set_width_chars(56)
+        box.pack_start(entry, False, False, 0)
+        dialog.show_all()
+        while True:
+            r = dialog.run()
+            if r == 100:
+                try:
+                    cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+                    cb.set_text(pr, -1)
+                    cb.store()
+                except Exception:
+                    pass
+                continue
+            break
+        dialog.destroy()
+
+    def _forum_attach_image(self, channel: str = 'nostrfr'):
+        chooser = Gtk.FileChooserDialog(title="Joindre une image (max 300px)", parent=self, action=Gtk.FileChooserAction.OPEN)
+        chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        f = Gtk.FileFilter()
+        f.set_name("Images")
+        for m in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+            f.add_mime_type(m)
+        chooser.add_filter(f)
+        r = chooser.run()
+        filename = chooser.get_filename()
+        chooser.destroy()
+        if r != Gtk.ResponseType.OK or not filename:
+            return
+        try:
+            from PIL import Image
+            img = Image.open(filename)
+            img.thumbnail((300, 300))
+            if img.mode not in ("RGB", "RGBA"):
+                img = img.convert("RGB")
+            import tempfile
+            import hashlib
+            out = Path(tempfile.gettempdir()) / ("pb_forum_" + hashlib.sha256((filename + str(time.time())).encode("utf-8")).hexdigest()[:12] + ".png")
+            img.save(out, format="PNG")
+        except Exception as e:
+            self._message("Image", f"Impossible de préparer l’image : {e}")
+            return
+        server = getattr(self.settings, 'blossom_server_url', '') or 'https://blossom.primal.net'
+        try:
+            _nc, _ident, keys = self._nostr_ctx()
+        except Exception:
+            keys = {}
+        sk = str((keys or {}).get('privhex') or '')
+        pk = str((keys or {}).get('pubhex') or '')
+        self.open_url('pb://forums?channel=' + quote(channel or 'nostrfr', safe='') + '&attach_wait=1')
+        def work():
+            res = blossom_upload_file(server, out, sk, pk)
+            def done():
+                if getattr(res, 'ok', False) and getattr(res, 'url', ''):
+                    self.open_url('pb://forums?channel=' + quote(channel or 'nostrfr', safe='') +
+                                  '&attach_url=' + quote(res.url, safe=''))
+                else:
+                    self._message("Blossom", getattr(res, 'message', 'Échec de l’envoi.'))
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _dm_attach_image(self, peer: str = ''):
+        peer = (peer or '').strip()
+        chooser = Gtk.FileChooserDialog(title="Joindre une image au message (max 300px)", parent=self, action=Gtk.FileChooserAction.OPEN)
+        chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        f = Gtk.FileFilter()
+        f.set_name("Images")
+        for m in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+            f.add_mime_type(m)
+        chooser.add_filter(f)
+        r = chooser.run()
+        filename = chooser.get_filename()
+        chooser.destroy()
+        if r != Gtk.ResponseType.OK or not filename:
+            return
+        try:
+            from PIL import Image
+            img = Image.open(filename)
+            img.thumbnail((300, 300))
+            if img.mode not in ("RGB", "RGBA"):
+                img = img.convert("RGB")
+            import tempfile
+            import hashlib
+            out = Path(tempfile.gettempdir()) / ("pb_dm_" + hashlib.sha256((filename + str(time.time())).encode("utf-8")).hexdigest()[:12] + ".png")
+            img.save(out, format="PNG")
+        except Exception as e:
+            self._message("Image", f"Impossible de préparer l’image : {e}")
+            return
+        server = getattr(self.settings, 'blossom_server_url', '') or 'https://blossom.primal.net'
+        try:
+            _nc, _ident, keys = self._nostr_ctx()
+        except Exception:
+            keys = {}
+        sk = str((keys or {}).get('privhex') or '')
+        pk = str((keys or {}).get('pubhex') or '')
+        self.open_url('pb://dm?peer=' + quote(peer, safe='') + '&attach_wait=1')
+        def work():
+            res = blossom_upload_file(server, out, sk, pk)
+            def done():
+                if getattr(res, 'ok', False) and getattr(res, 'url', ''):
+                    self.open_url('pb://dm?peer=' + quote(peer, safe='') + '&attach_url=' + quote(res.url, safe=''))
+                else:
+                    self._message("Blossom", getattr(res, 'message', 'Échec de l’envoi.'))
                 return False
             GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
@@ -1654,6 +1933,101 @@ class PrivateBrowser(Gtk.Window):
             GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
 
+    def _radios_need_logos(self) -> bool:
+        try:
+            return any(
+                (not str(r.get('logo') or '').strip()) and (not bool(r.get('logo_checked')))
+                for r in load_radios(self.base_dir)
+            )
+        except Exception:
+            return False
+
+    def _radio_fetch_logos_async(self, items=None, force: bool = False):
+        if getattr(self, '_radio_fetching', False):
+            return
+        self._radio_fetching = True
+        targets = []
+        if items is not None:
+            targets = [(str(n or ''), str(u or '')) for n, u in items if n and u]
+        else:
+            try:
+                for r in load_radios(self.base_dir):
+                    if not str(r.get('logo') or '').strip() and (force or not bool(r.get('logo_checked'))):
+                        targets.append((str(r.get('name') or ''), str(r.get('url') or '')))
+            except Exception:
+                targets = []
+        if not targets:
+            self._radio_fetching = False
+            self._message("Logos", "Aucun logo à rechercher. Ajoutez d’abord des radios aux favoris.")
+            return
+
+        def work():
+            found = 0
+            try:
+                for name, url in targets:
+                    logo = fetch_radio_logo(name, url)
+                    if logo:
+                        set_radio_logo(self.base_dir, url, logo)
+                        found += 1
+                    else:
+                        try:
+                            set_radio_logo_checked(self.base_dir, url)
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+            def done():
+                self._radio_fetching = False
+                try:
+                    tab = self.current_tab()
+                    if tab and getattr(tab, '_internal_uri', '').startswith('pb://music'):
+                        tab.webview.load_html(self.render_music_page(), None)
+                except Exception:
+                    pass
+                if found == 0:
+                    try:
+                        self._message("Logos", "Aucun logo trouvé pour ces radios.")
+                    except Exception:
+                        pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _videos_download_dialog(self, url: str, fmt: str = 'mp4'):
+        import os, tempfile, shutil
+        from pathlib import Path as _P
+        url = (url or '').strip()
+        if not url:
+            self._message("Téléchargement", "Aucune adresse vidéo.")
+            return
+        fmt = 'mp3' if fmt == 'mp3' else 'mp4'
+        default_dir = os.path.expanduser('~/Music' if fmt == 'mp3' else '~/Videos')
+        if not os.path.isdir(default_dir):
+            default_dir = os.path.expanduser('~')
+        chooser = Gtk.FileChooserDialog(
+            title=("Choisir le dossier pour le MP3" if fmt == 'mp3' else "Choisir le dossier pour le MP4"),
+            parent=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
+        chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        try:
+            chooser.set_current_folder(default_dir)
+        except Exception:
+            pass
+        r = chooser.run()
+        folder = chooser.get_filename()
+        chooser.destroy()
+        if r != Gtk.ResponseType.OK or not folder:
+            return
+
+        def work():
+            try:
+                from core.videos import download_media
+                res = download_media(url, fmt, folder)
+                msg = "Téléchargement terminé : " + str(res.get('path') or folder)
+                GLib.idle_add(self._message, "Téléchargement", msg)
+            except Exception as e:
+                GLib.idle_add(self._message, "Téléchargement", str(e))
+        threading.Thread(target=work, daemon=True).start()
+
     def _videos_refresh_subs_async(self):
         if getattr(self, '_videos_refreshing', False):
             return
@@ -1703,18 +2077,52 @@ class PrivateBrowser(Gtk.Window):
         except Exception:
             return ''
 
-    def _nostr_peer_avatar_data_uri(self, peer: str, size: int = 40) -> str:
+    def _nostr_avatar_info(self, peer: str, size: int = 40) -> dict:
+        """Return main avatar (published picture or npub drawing) + deterministic npub seal."""
         peer = (peer or '').strip()
         if not peer:
-            return ''
+            return {'main': '', 'seal': '', 'has_picture': False, 'npub': ''}
+        npub = peer
+        pk = peer.lower()
+        try:
+            if len(peer) == 64:
+                from core.nostr_nip import nip19_encode
+                npub = nip19_encode('npub', bytes.fromhex(peer))
+        except Exception:
+            npub = peer
+        pic = ''
+        try:
+            from core import nostr_client as nc
+            prof = (nc.get_profiles(self.base_dir, [pk]).get(pk, {}) or {}) if len(pk) == 64 else {}
+            pic = str(prof.get('picture') or '').strip()
+            if not pic.startswith(('http://', 'https://')):
+                pic = ''
+        except Exception:
+            pic = ''
+        seal = ''
         try:
             import base64
             from core.avatars import render_avatar_svg, DEFAULT_AVATAR_STYLE
-            svg = render_avatar_svg('nostr:' + peer, DEFAULT_AVATAR_STYLE)
-            b64 = base64.b64encode(svg.encode('utf-8')).decode('ascii')
-            return f"data:image/svg+xml;base64,{b64}"
+            svg = render_avatar_svg(npub or peer, DEFAULT_AVATAR_STYLE)
+            seal = 'data:image/svg+xml;base64,' + base64.b64encode(svg.encode('utf-8')).decode('ascii')
         except Exception:
-            return ''
+            seal = ''
+        return {'main': pic or seal, 'seal': seal, 'has_picture': bool(pic), 'npub': npub}
+
+    def _nostr_avatar_html(self, peer: str, size: int = 40, css: str = '') -> str:
+        info = self._nostr_avatar_info(peer, size)
+        main = info.get('main') or ''
+        seal = info.get('seal') or ''
+        if not main:
+            return "<div class='pb-avatar-ph' style='width:%dpx;height:%dpx;border-radius:12px;border:1px solid var(--border);background:var(--surface2);display:flex;align-items:center;justify-content:center'>👤</div>" % (size, size)
+        img = f"<img src='{html.escape(main, quote=True)}' alt='' style='width:{size}px;height:{size}px;border-radius:12px;border:1px solid var(--border);background:var(--surface);object-fit:cover;{css}'>"
+        if info.get('has_picture') and seal:
+            badge = f"<img class='pb-seal' src='{html.escape(seal, quote=True)}' alt='sceau npub' title='Sceau calculé depuis le npub' style='position:absolute;right:-5px;bottom:-5px;width:{max(16, size//3)}px;height:{max(16, size//3)}px;border-radius:50%;border:2px solid var(--surface);background:#fff'>"
+            return f"<span style='position:relative;display:inline-flex;flex:0 0 auto'>{img}{badge}</span>"
+        return img
+
+    def _nostr_peer_avatar_data_uri(self, peer: str, size: int = 40) -> str:
+        return (self._nostr_avatar_info(peer, size) or {}).get('main', '')
 
     def _nostr_decode_qr_image(self, path: str) -> str:
         # Best-effort decode. pyzbar/zbarimg may not be installed.
@@ -1796,7 +2204,10 @@ class PrivateBrowser(Gtk.Window):
         text = "Merci à l'Espace Informatique de Vincennes pour ce projet open source."
         if lang == "en":
             text = "Thanks to Espace Informatique de Vincennes for this open-source project."
-        return f"<footer class='pb-footer' style='margin-top:24px;padding-top:10px;border-top:1px solid var(--border);font-size:11px;color:var(--muted);text-align:center'>{html.escape(text)}</footer>"
+        donate = "Soutenir le projet" if lang != "en" else "Support the project"
+        return (f"<footer class='pb-footer' style='margin-top:24px;padding-top:10px;border-top:1px solid var(--border);font-size:11px;color:var(--muted);text-align:center'>"
+                f"<a href='pb://donate' style='color:var(--accent);text-decoration:none'>{html.escape(donate)}</a>"
+                f" · {html.escape(text)}</footer>")
 
     def _local_nav(self, lang=None, active=""):
         """Menu commun des pages pb:// : icônes seules, nom en infobulle et pour les lecteurs d'écran."""
@@ -1931,7 +2342,7 @@ class PrivateBrowser(Gtk.Window):
         }
         method = _aliases.get(method, method)
         if method == 'video.search':
-            q = str(params.get('query') or '').strip()
+            q = str(params.get('query') or params.get('q') or '').strip()
             page = int(params.get('page') or 1)
             provider = str(params.get('provider') or 'all')
             if not q:
@@ -2021,7 +2432,7 @@ class PrivateBrowser(Gtk.Window):
             for ident in self.identity_store.identities:
                 if not ident.avatar_path or not (self.base_dir / ident.avatar_path).exists():
                     try:
-                        p = generate_avatar(self.base_dir, ident.id, f"{ident.name}|{ident.role}|{ident.npub}", DEFAULT_AVATAR_STYLE)
+                        p = generate_avatar(self.base_dir, ident.id, f"{ident.npub or ident.id}", DEFAULT_AVATAR_STYLE)
                         ident.avatar_path = str(p.relative_to(self.base_dir))
                         changed = True
                     except Exception:
@@ -2037,7 +2448,7 @@ class PrivateBrowser(Gtk.Window):
         for name, role, style in defaults:
             ident = create_identity(name=name, role=role, avatar_style=style)
             try:
-                p = generate_avatar(self.base_dir, ident.id, f"{ident.name}|{ident.role}|{ident.npub}", style)
+                p = generate_avatar(self.base_dir, ident.id, f"{ident.npub or ident.id}", style)
                 ident.avatar_path = str(p.relative_to(self.base_dir))
             except Exception:
                 ident.avatar_path = ""
@@ -2836,6 +3247,7 @@ class PrivateBrowser(Gtk.Window):
         add_item(m_view, "Forums Nostr (publics)", lambda: self.open_url('pb://forums'))
         add_item(m_view, "Petites annonces Nostr (NIP-99)", lambda: self.open_url('pb://ads'))
         add_item(m_view, "Contacts (notes + score de confiance)", lambda: self.open_url('pb://contacts'))
+        add_item(m_view, "Soutenir le projet (don Lightning)", lambda: self.open_url('pb://donate'))
         add_item(m_view, "Vidéos (pb://videos, expérimental)", lambda: self.open_url('pb://videos'))
         add_item(m_view, "Plein écran (F11)", lambda: self.set_game_fullscreen(not self._fs_mode))
         add_item(m_view, "Zoom + (basique)", lambda: self._adjust_zoom(0.1))
@@ -2870,6 +3282,7 @@ class PrivateBrowser(Gtk.Window):
         add_item(m_tools, "Mettre à jour liste phishing (URL)...", self._update_phishing_list)
         add_item(m_tools, "Redirections frontends alternatifs (on/off)...", self._toggle_alt_frontends)
         add_item(m_tools, "Partager un petit fichier (Blossom)...", self._share_file_blossom)
+        add_item(m_tools, "Partager une petite image (Blossom, max 300px)...", self._share_image_blossom)
         add_item(m_tools, "Partager un gros fichier (Torrent, manuel)...", self._share_file_torrent)
         add_item(m_tools, "Configurer I2P (local, optionnel)...", self._configure_i2p)
         add_item(m_tools, "Ouvrir le fichier des flux RSS (JSON)", self._open_feeds_file)
@@ -3167,6 +3580,12 @@ class PrivateBrowser(Gtk.Window):
             contacts = get_contacts_by_pubkeys(self.base_dir, pubkeys)
         except Exception:
             contacts = {}
+        all_contacts = []
+        try:
+            from core.storage import list_contacts
+            all_contacts = [c for c in list_contacts(self.base_dir, limit=300, only_contacts=True) if str(c.get('nostr_pubkey') or '').strip()]
+        except Exception:
+            all_contacts = []
         def fmt_ts(ts):
             try:
                 return time.strftime('%d/%m %H:%M', time.localtime(int(ts))) if ts else ''
@@ -3175,6 +3594,16 @@ class PrivateBrowser(Gtk.Window):
         def short(v, n=18):
             v = str(v or '')
             return v if len(v) <= n else v[:n] + '…'
+        def npub_for(pk):
+            pk = str(pk or '').strip().lower()
+            if len(pk) == 64:
+                try:
+                    from core.nostr_nip import nip19_encode
+                    return nip19_encode('npub', bytes.fromhex(pk))
+                except Exception:
+                    pass
+            return pk
+
         def contact_label(pk):
             pk = str(pk or '').strip().lower()
             c = contacts.get(pk) or {}
@@ -3222,8 +3651,7 @@ class PrivateBrowser(Gtk.Window):
         for it in peers:
             ppeer = str(it.get('peer') or '')
             sel = ' style="border-color:var(--accent);"' if ppeer == peer else ''
-            av = self._nostr_peer_avatar_data_uri(ppeer, 40)
-            av_html = f"<img src='{av}' alt='' style='width:36px;height:36px;border-radius:10px;border:1px solid var(--border);background:var(--surface);flex:0 0 auto'/>" if av else "<div style='width:36px;height:36px;border-radius:10px;border:1px solid var(--border);background:var(--surface);display:flex;align-items:center;justify-content:center;flex:0 0 auto'>👤</div>"
+            av_html = self._nostr_avatar_html(ppeer, 36)
             peer_items.append(
                 f"<a class='dm-peer' href='pb://dm?peer={quote(ppeer, safe='')}'{sel}>"
                 f"{av_html}"
@@ -3236,9 +3664,17 @@ class PrivateBrowser(Gtk.Window):
 
         peer_avatar_html = ''
         if peer:
-            avp = self._nostr_peer_avatar_data_uri(peer, 48)
-            avp_html = f"<img src='{avp}' alt='' style='width:40px;height:40px;border-radius:12px;border:1px solid var(--border);background:var(--surface)'/>" if avp else "<div style='width:40px;height:40px;border-radius:12px;border:1px solid var(--border);background:var(--surface);display:flex;align-items:center;justify-content:center'>👤</div>"
-            peer_avatar_html = f"<div style='display:flex;gap:10px;align-items:center;margin:6px 0 10px 0'>{avp_html}<div style='min-width:0'><div style='font-weight:700;word-break:break-all'>{html.escape(contact_label(peer))}</div><div class='note' style='word-break:break-all'>{html.escape(peer)}</div></div></div>"
+            avp_html = self._nostr_avatar_html(peer, 40)
+            try:
+                _peer_lud16 = nc.get_profile_lud16(self.base_dir, peer)
+            except Exception:
+                _peer_lud16 = ''
+            _zap_btn = ''
+            if _peer_lud16:
+                _zap_btn = f"<a class='btn' style='margin-left:auto' href='pb://action/dm-zap?peer={quote(peer, safe='')}' title='{html.escape(_peer_lud16, quote=True)}'>⚡ {html.escape('Zapper' if lang!='en' else 'Zap')}</a>"
+            else:
+                _zap_btn = f"<span class='note' style='margin-left:auto'>{html.escape('Pas d’adresse Lightning' if lang!='en' else 'No Lightning address')}</span>"
+            peer_avatar_html = f"<div style='display:flex;gap:10px;align-items:center;margin:6px 0 10px 0'>{avp_html}<div style='min-width:0'><div style='font-weight:700;word-break:break-all'>{html.escape(contact_label(peer))}</div><div class='note' style='word-break:break-all'>{html.escape(npub_for(peer))}</div></div>{_zap_btn}</div>"
 
         msg_html = []
         for m in messages:
@@ -3249,21 +3685,95 @@ class PrivateBrowser(Gtk.Window):
             if not out:
                 avs = self._nostr_peer_avatar_data_uri(peer, 28)
                 avm = f"<img src='{avs}' alt='' style='width:24px;height:24px;border-radius:8px;border:1px solid var(--border);vertical-align:middle;margin-right:6px'/>" if avs else ""
+            _content = str(m.get('content') or '')
+            import re as _re
+            _links = [u for u in _re.findall(r'https?://[^\s<>"\']+', _content) if u]
+            _img_urls = _re.findall(r'https?://[^\s<>"\']+\.(?:png|jpe?g|gif|webp)(?:\?[^\s<>"\']*)?', _content, _re.I)
+            _img_html = "".join(
+                f"<div style='margin-top:8px'><img src='{html.escape(u, quote=True)}' style='max-width:300px;max-height:300px;border-radius:10px;border:1px solid var(--border);background:#fff' loading='lazy' alt=''></div>"
+                for u in _img_urls[:2]
+            )
+            _feed_btn = ''
+            if _links:
+                _feed_btn = (
+                    f"<div style='margin-top:6px'><a class='mini-btn' href='pb://action/subscribe-feed?url={quote(_links[0], safe='')}"
+                    f"&back=dm&peer={quote(peer, safe='')}' title='{html.escape('Chercher le flux RSS de ce lien' if lang!='en' else 'Find this link RSS feed', quote=True)}'>📡 RSS</a></div>"
+                )
             msg_html.append(
                 f"<div class='dm-bubble {cls}'>"
                 f"<div class='dm-meta'>{avm}{html.escape(who)} · {html.escape(fmt_ts(m.get('created_at')))}</div>"
-                f"<div class='dm-text'>{html.escape(str(m.get('content') or ''))}</div>"
+                f"<div class='dm-text'>{html.escape(_content)}</div>"
+                f"{_img_html}"
+                f"{_feed_btn}"
                 f"</div>"
             )
         thread_html = peer_avatar_html + ("\n".join(msg_html) if msg_html else f"<div class='dm-msg'><span class='note'>{html.escape('Sélectionnez une conversation ou envoyez un message.' if lang!='en' else 'Select a conversation or send a message.')}</span></div>")
         peer_val = html.escape(peer, quote=True)
+        attach_url = str(q.get('attach_url') or '').strip()
+        attach_value = html.escape(attach_url, quote=False)
+        attach_html = ''
+        if attach_url:
+            attach_html = (
+                "<div class='note' style='margin-top:6px'>Lien Blossom (public) : <a href='" + html.escape(attach_url, quote=True) +
+                "' target='_blank' rel='noopener noreferrer'>" + html.escape(attach_url) + "</a></div>"
+                "<div style='margin-top:6px'><img src='" + html.escape(attach_url, quote=True) +
+                "' style='max-width:300px;max-height:300px;border-radius:10px;border:1px solid var(--border);background:#fff' alt=''></div>"
+            )
+        attach_wait_html = ''
+        if str(q.get('attach_wait') or '') in ('1', 'true', 'yes'):
+            attach_wait_html = "<div class='notice'>⏳ " + html.escape(
+                'Envoi de l’image en cours… (quelques secondes)' if lang != 'en' else 'Uploading the image… (a few seconds)'
+            ) + "</div>"
+        _seen = set()
+        _opts = []
+        for _c in all_contacts:
+            _pk = str(_c.get('nostr_pubkey') or '').strip().lower()
+            if not _pk or _pk in _seen:
+                continue
+            _seen.add(_pk)
+            _label = str(_c.get('nickname') or _c.get('display_name') or _c.get('name') or '').strip() or (_pk[:12] + '…')
+            _sel = " selected" if _pk == (peer or '').strip().lower() else ""
+            _np = npub_for(_pk)
+            _opts.append(f"<option value='{html.escape(_pk, quote=True)}' data-npub='{html.escape(_np, quote=True)}'{_sel}>{html.escape(_label)}</option>")
+        contact_options = ''.join(_opts[:200])
+        contact_picker_js = """<script>
+function pbDmAttach(){
+  var inp = document.querySelector("input[name='to']");
+  var v = inp ? inp.value.trim() : '';
+  if (!v) { alert('Choisissez un contact ou collez un identifiant.'); return; }
+  location.href = 'pb://action/dm-attach-image?peer=' + encodeURIComponent(v);
+}
+(function(){
+  var sel = document.getElementById('dm_contact_pick');
+  if (!sel) return;
+  function update(){
+    var inp = document.querySelector("input[name='to']");
+    if (inp && sel.value) { inp.value = sel.value; }
+    var prev = document.getElementById('dm_pick_preview');
+    if (prev) {
+      var opt = sel.options[sel.selectedIndex];
+      prev.textContent = (sel.value && opt) ? (opt.text + ' — ' + (opt.dataset.npub || sel.value)) : '';
+    }
+  }
+  sel.addEventListener('change', update);
+  update();
+})();
+</script>"""
         # QR for my profile (local, no network)
         my_npub = (keys.get('npub') or getattr(ident, 'npub', '') or '')
         my_qr = self._nostr_qr_data_uri(my_npub)
         qr_img = f"<img src='{my_qr}' alt='QR npub' style='width:180px;height:180px;border-radius:12px;border:1px solid var(--border);background:#fff;padding:6px'/>" if my_qr else "<div class='note'>QR indisponible</div>"
         qr_title = 'Mon QR (profil)' if lang != 'en' else 'My profile QR'
-        qr_note = 'Scanne ce QR depuis Primal pour ouvrir ton profil. Tu peux aussi scanner un QR (image) pour remplir le destinataire.' if lang != 'en' else 'Scan this QR from Primal to open your profile. You can also scan a QR image to fill recipient.'
-        scan_label = 'Scanner QR (image)' if lang != 'en' else 'Scan QR (image)'
+        qr_note = 'Ce QR contient votre profil. Pour ajouter un contact à partir d’un QR code, utilisez « Lire un QR (image) » dans la page Contacts.' if lang != 'en' else 'This QR contains your profile. To add a contact from a QR code, use “Read a QR (image)” on the Contacts page.'
+
+        no_contacts_html = ''
+        if not all_contacts:
+            no_contacts_html = (
+                "<div class='notice'>" + html.escape(
+                    'Pour écrire à quelqu’un, ajoutez-le d’abord à vos contacts (npub, pseudo, prénom, nom). Ensuite il apparaîtra dans la liste.' if lang != 'en' else
+                    'To write to someone, first add them to your contacts (npub, nickname, first name, last name). Then they will appear in the list.'
+                ) + f" <a class='mini-btn' href='pb://contacts'>{html.escape('Ajouter un contact' if lang!='en' else 'Add a contact')}</a></div>"
+            )
 
         # Avatar
         avatar_img = ""
@@ -3338,20 +3848,381 @@ class PrivateBrowser(Gtk.Window):
   <div class='box'>
     <h2>{html.escape(compose_title)}</h2>
     <div class='dm-thread'>{thread_html}</div>
+    {no_contacts_html}
+    {attach_wait_html}
     <form method='GET' action='pb://action/dm-send' class='dm-compose' style='margin-top:12px'>
-      <label>{html.escape(to_label)}<input type='text' name='to' value='{peer_val}' placeholder='npub1... / nprofile1... / hex'></label>
+      <label>{html.escape('Choisir un contact' if lang!='en' else 'Choose a contact')}<select id='dm_contact_pick'><option value=''>—</option>{contact_options}</select></label>
+      <div class='note' id='dm_pick_preview' style='margin-top:4px'></div>
+      <p class='note'>{html.escape('Les noms et avatars viennent de vos contacts.' if lang!='en' else 'Names and avatars come from your contacts.')} <a href='pb://contacts'>{html.escape('Ajouter un contact' if lang!='en' else 'Add a contact')}</a>.</p>
+      <details style='margin-top:8px'>
+        <summary>{html.escape('Ou coller un identifiant (npub / nprofile / hex)' if lang!='en' else 'Or paste an identifier (npub / nprofile / hex)')}</summary>
+        <label>{html.escape(to_label)}<input type='text' name='to' value='{peer_val}' placeholder='npub1... / nprofile1... / hex'></label>
+      </details>
       <div style='height:10px'></div>
-      <label>{html.escape(msg_label)}<textarea name='msg' placeholder='...'></textarea></label>
+      <label>{html.escape(msg_label)}<textarea name='msg' placeholder='...'>{attach_value}</textarea></label>
+      {attach_html}
       <div class='dm-actions'>
         <button class='btn primary' type='submit'>{html.escape(btn)}</button>
-        <a class='btn' href='pb://action/dm-scan-qr'>{html.escape(scan_label)}</a>
+        <button class='btn' type='button' onclick='pbDmAttach()'>📷 {html.escape('Image (Blossom)')}</button>
       </div>
     </form>
   </div>
 </div>
 </div>
 {self._local_footer(lang)}
+{contact_picker_js}
 </body></html>"""
+
+    def render_backup_page(self, lang: str = "fr", query=None) -> str:
+        lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
+        ident = self._active_identity()
+
+        def tr(fr, en):
+            return fr if lang != "en" else en
+
+        title = tr("Sauvegarder mon profil", "Back up my profile")
+        if ident is None:
+            body = (
+                "<div class='card'><h2>" + html.escape(tr("Aucun profil actif", "No active profile")) + "</h2>"
+                "<p>" + html.escape(tr("Créez ou activez un profil dans la page Zaps, puis revenez ici.", "Create or activate a profile on the Zaps page, then come back here.")) + "</p>"
+                "<p><a class='btn primary' href='pb://zaps'>" + html.escape(tr("Aller à la page Zaps", "Go to Zaps")) + "</a></p></div>"
+            )
+        else:
+            name = (getattr(ident, 'name', '') or tr('Mon profil', 'My profile'))
+            npub = (getattr(ident, 'npub', '') or '')
+            nsec = (getattr(ident, 'nsec', '') or '')
+            done = (getattr(ident, 'backup_done_at', '') or '').strip()
+            done_txt = ''
+            if done:
+                try:
+                    done_txt = time.strftime('%d/%m/%Y %H:%M', time.strptime(done, '%Y-%m-%dT%H:%M:%S%z'))
+                except Exception:
+                    done_txt = done
+            warn = (
+                "<div class='notice warn'>⚠ " + html.escape(tr(
+                    "Sans sauvegarde, votre profil peut être perdu si l’ordinateur tombe en panne.",
+                    "Without a backup, your profile can be lost if the computer breaks."
+                )) + "</div>"
+            ) if not done else (
+                "<div class='notice ok'>✅ " + html.escape(tr("Dernière sauvegarde : ", "Last backup: ")) + html.escape(done_txt) + "</div>"
+            )
+            nsec_block = ""
+            if nsec:
+                nsec_block = f"""
+                <details class='card'>
+                  <summary><strong>{html.escape(tr('Afficher ma clé de secours', 'Show my recovery key'))}</strong></summary>
+                  <p class='small' style='color:#991b1b'>{html.escape(tr('Ne montrez cette clé à personne. Elle permet de récupérer votre profil.', 'Never show this key to anyone. It is used to recover your profile.'))}</p>
+                  <div class='addr'><code id='backup-secret'>{html.escape(nsec)}</code>
+                  <button class='btn' type='button' onclick="pbCopyText('backup-secret')">{html.escape(tr('Copier', 'Copy'))}</button></div>
+                </details>"""
+            else:
+                nsec_block = (
+                    "<div class='notice warn'>" + html.escape(tr(
+                        "Ce profil n’a pas de clé privée locale. Utilisez la sauvegarde de votre autre application.",
+                        "This profile has no local private key. Use your other app's backup."
+                    )) + "</div>"
+                )
+            body = f"""
+            {warn}
+            <div class='card'>
+              <h2>{html.escape(tr('1. Mon profil', '1. My profile'))}</h2>
+              <p><strong>{html.escape(name)}</strong></p>
+              <div class='addr'><code id='backup-npub'>{html.escape(npub or '—')}</code>
+                <button class='btn' type='button' onclick="pbCopyText('backup-npub')">{html.escape(tr('Copier mon adresse publique', 'Copy my public address'))}</button>
+              </div>
+              <p><a class='btn primary' href='pb://backup/print'>{html.escape(tr('🖨️ Imprimer ma fiche de récupération', '🖨️ Print my recovery sheet'))}</a>
+                 <a class='btn' href='pb://backup/qr'>{html.escape(tr('📱 Afficher le QR de récupération', '📱 Show recovery QR'))}</a></p>
+              <p class='small'>{html.escape(tr('Gardez cette feuille dans un endroit sûr, comme un passeport.', 'Keep this sheet somewhere safe, like a passport.'))}</p>
+            </div>
+
+            {nsec_block}
+
+            <div class='card'>
+              <h2>{html.escape(tr('2. J’ai sauvegardé', '2. I have backed up'))}</h2>
+              <p><a class='btn' href='pb://action/backup-mark-done'>{html.escape(tr('J’ai imprimé ou noté ma fiche', 'I printed or wrote down my sheet'))}</a></p>
+            </div>
+
+            <div class='card'>
+              <h2>{html.escape(tr('3. Mes autres comptes', '3. My other accounts'))}</h2>
+              <ul>
+                <li>{html.escape(tr('Blink / Wallet of Satoshi : sauvegardez vos 12 mots dans l’application.', 'Blink / Wallet of Satoshi: back up your 12 words in the app.'))}</li>
+                <li>{html.escape(tr('Email : notez votre mot de passe d’application.', 'Email: write down your app password.'))}</li>
+                <li>{html.escape(tr('Mots de passe des sites : bientôt avec KeePassXC.', 'Website passwords: coming with KeePassXC.'))}</li>
+              </ul>
+            </div>
+
+            <div class='card'>
+              <h2>{html.escape(tr('4. Enregistrer dans KeePassXC', '4. Save in KeePassXC'))}</h2>
+              <p>{html.escape(tr('Exportez une entrée CSV que vous pouvez importer dans KeePassXC.', 'Export a CSV entry you can import into KeePassXC.'))}</p>
+              <p><a class='btn primary' href='pb://action/backup-export-csv'>{html.escape(tr('Exporter pour KeePassXC (CSV)', 'Export for KeePassXC (CSV)'))}</a></p>
+              <p class='small'>{html.escape(tr('Dans KeePassXC : Base de données → Importer → CSV. Puis supprimez le fichier CSV.', 'In KeePassXC: Database → Import → CSV. Then delete the CSV file.'))}</p>
+              <p class='small'>{html.escape(tr('Envoyer sur mon téléphone :', 'Send to my phone:'))}
+                <a href='https://web.localsend.org/' target='_blank' rel='noopener noreferrer'>LocalSend</a> ·
+                <a href='https://pairdrop.net/' target='_blank' rel='noopener noreferrer'>PairDrop</a>
+              </p>
+              <p class='small'>{html.escape(tr('Ouvrez le même site sur l’ordinateur et le téléphone, envoyez le fichier, importez-le dans KeePassXC, puis supprimez-le. Préférez LocalSend sur un Wi-Fi de confiance ; le CSV est en clair.', 'Open the same site on the computer and phone, send the file, import it into KeePassXC, then delete it. Prefer LocalSend on a trusted Wi-Fi; the CSV is plaintext.'))}</p>
+            </div>
+            """
+        copy_js = """<script>
+function pbCopyText(id){
+  var el=document.getElementById(id); if(!el) return;
+  var t=(el.textContent||'').trim();
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t); }
+    else{ var ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select(); try{document.execCommand('copy');}catch(e){} document.body.removeChild(ta); }
+  }catch(e){}
+}
+</script>"""
+        return f"""<!doctype html>
+<html lang="{html.escape(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(title)}</title>{self._page_style()}
+<style>
+body{{margin:0;font-family:sans-serif;background:#f6f7fb;color:#1f2937}}
+.wrap{{max-width:900px;margin:0 auto;padding:24px}}
+.card{{background:#fff;border:1px solid #d9deea;border-radius:16px;padding:20px;box-shadow:0 6px 20px rgba(0,0,0,.04);margin-bottom:14px}}
+h1{{margin:0 0 10px;font-size:28px}} h2{{margin:0 0 10px;font-size:19px}}
+p,li{{line-height:1.6}} .small{{font-size:13px;color:#5b6472}}
+.notice{{padding:10px 12px;border-radius:10px;margin:10px 0;border:1px solid #d9deea;background:#f8fafc}}
+.notice.warn{{background:#fff8e6;border-color:#f2dfae}}
+.notice.ok{{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}}
+.addr{{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}}
+.addr code{{background:#f3f4f6;padding:10px 12px;border-radius:10px;word-break:break-all;font-size:15px}}
+.btn{{display:inline-block;padding:12px 16px;border-radius:12px;border:1px solid #cfd6e4;background:#f8fafc;color:#1f2937;text-decoration:none;font-weight:700;font-size:15px;cursor:pointer}}
+.btn.primary{{background:#2563eb;border-color:#2563eb;color:#fff}}
+details.card summary{{cursor:pointer;font-size:18px}}
+</style></head><body><div class="wrap">
+{self._local_nav(lang)}
+<h1>💾 {html.escape(title)}</h1>
+{body}
+{self._local_footer(lang)}
+</div>
+{copy_js}
+</body></html>"""
+
+    def render_backup_print_page(self, lang: str = "fr") -> str:
+        lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
+        ident = self._active_identity()
+
+        def tr(fr, en):
+            return fr if lang != "en" else en
+
+        if ident is None:
+            return "<html><body><p>No active profile.</p></body></html>"
+        name = (getattr(ident, 'name', '') or '')
+        npub = (getattr(ident, 'npub', '') or '')
+        nsec = (getattr(ident, 'nsec', '') or '')
+        qr = self._nostr_qr_data_uri(nsec or npub)
+        qr_html = f"<div class='qr'><img src='{qr}' alt='QR' style='width:190px;height:190px'><div class='small'>{html.escape(tr('QR de secours (secret)', 'Recovery QR (secret)'))}</div></div>" if qr else ""
+        return f"""<!doctype html>
+<html lang="{html.escape(lang)}"><head><meta charset="utf-8"><title>{html.escape(tr('Fiche de récupération — Private Browser', 'Recovery sheet — Private Browser'))}</title>
+<style>
+body{{font-family:Georgia,serif;color:#000;background:#fff;margin:28px;line-height:1.5}}
+h1{{font-size:24px;margin:0 0 6px}} h2{{font-size:16px;margin:18px 0 6px}}
+.box{{border:2px solid #000;border-radius:10px;padding:12px;margin:10px 0}}
+code{{font-family:monospace;font-size:14px;word-break:break-all}}
+.small{{font-size:12px;color:#333}}
+.qr{{margin-top:10px;text-align:center}}
+.warn{{border:1px dashed #000;padding:10px;border-radius:8px;margin-top:14px}}
+.noprint{{margin:18px 0}}
+@media print{{.noprint{{display:none}} body{{margin:0}}}}
+</style></head><body>
+<h1>{html.escape(tr('Fiche de récupération — Private Browser', 'Recovery sheet — Private Browser'))}</h1>
+<div class="small">{html.escape(time.strftime('%d/%m/%Y %H:%M'))}</div>
+
+<h2>{html.escape(tr('Profil', 'Profile'))}</h2>
+<div class="box"><strong>{html.escape(name)}</strong></div>
+
+<h2>{html.escape(tr('Adresse publique (npub)', 'Public address (npub)'))}</h2>
+<div class="box"><code>{html.escape(npub or '—')}</code></div>
+
+<h2>{html.escape(tr('Clé de secours (nsec) — SECRET', 'Recovery key (nsec) — SECRET'))}</h2>
+<div class="box"><code>{html.escape(nsec or '—')}</code></div>
+{qr_html}
+
+<div class="warn small">
+{html.escape(tr('Gardez cette feuille dans un endroit sûr (coffre, tiroir fermé). Ne la montrez à personne. Elle permet de retrouver votre profil Nostr.', 'Keep this sheet somewhere safe (safe, locked drawer). Do not show it to anyone. It is used to recover your Nostr profile.'))}
+</div>
+
+<div class="noprint"><button onclick="window.print()" style="padding:12px 18px;font-size:16px">{html.escape(tr('Imprimer', 'Print'))}</button></div>
+</body></html>"""
+
+    def render_backup_qr_page(self, lang: str = "fr") -> str:
+        lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
+        ident = self._active_identity()
+
+        def tr(fr, en):
+            return fr if lang != "en" else en
+
+        if ident is None or not (getattr(ident, 'nsec', '') or '').strip():
+            return "<html><body><p>No local private key.</p></body></html>"
+        nsec = ident.nsec
+        npub = (getattr(ident, 'npub', '') or '')
+        qr = self._nostr_qr_data_uri(nsec)
+        return f"""<!doctype html>
+<html lang="{html.escape(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(tr('QR de récupération', 'Recovery QR'))}</title>{self._page_style()}
+<style>
+body{{margin:0;font-family:sans-serif;background:#f6f7fb;color:#1f2937}}
+.wrap{{max-width:720px;margin:0 auto;padding:24px}}
+.card{{background:#fff;border:1px solid #d9deea;border-radius:16px;padding:20px;box-shadow:0 6px 20px rgba(0,0,0,.04);margin-bottom:14px;text-align:center}}
+.qr{{display:inline-block;padding:10px;background:#fff;border:1px solid #d9deea;border-radius:14px}}
+.warn{{background:#fff8e6;border:1px solid #f2dfae;border-radius:10px;padding:10px 12px;text-align:left;margin:10px 0}}
+.small{{font-size:13px;color:#5b6472;text-align:left}}
+code{{background:#f3f4f6;padding:8px 10px;border-radius:8px;word-break:break-all;display:block;text-align:left;margin-top:8px}}
+.btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid #cfd6e4;background:#f8fafc;color:#1f2937;text-decoration:none;font-weight:600}}
+</style></head><body><div class="wrap">
+{self._local_nav(lang)}
+<div class="card">
+  <h1>{html.escape(tr('QR de récupération', 'Recovery QR'))}</h1>
+  <div class="warn">{html.escape(tr('Ce QR contient votre clé de secours. Ne le montrez à personne et ne prenez pas de capture d’écran.', 'This QR contains your recovery key. Do not show it to anyone and do not take a screenshot.'))}</div>
+  <div class="qr"><img src="{qr}" alt="QR" style="width:320px;height:320px"></div>
+  <p class="small" style="margin-top:14px">{html.escape(tr('1. Scannez ce QR avec l’appareil photo du téléphone.', '1. Scan this QR with the phone camera.'))}<br>
+  {html.escape(tr('2. Copiez le texte obtenu.', '2. Copy the resulting text.'))}<br>
+  {html.escape(tr('3. Ouvrez KeePass sur le téléphone, créez une entrée « Private Browser », collez la clé dans le mot de passe.', '3. Open KeePass on the phone, create a “Private Browser” entry, paste the key into the password field.'))}<br>
+  {html.escape(tr('4. Supprimez le texte du presse-papiers et ne gardez pas de photo du QR.', '4. Clear the clipboard and do not keep a photo of the QR.'))}</p>
+  <p class="small">{html.escape(tr('Adresse publique (npub), pour vérification :', 'Public address (npub), for verification:'))}<code>{html.escape(npub)}</code></p>
+  <p><a class="btn" href="pb://backup">{html.escape(tr('Retour', 'Back'))}</a></p>
+</div>
+{self._local_footer(lang)}
+</div></body></html>"""
+
+    def render_donate_page(self, lang: str = "fr", query=None) -> str:
+        lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
+        name = (getattr(self.settings, "donation_name", "") or "Proappli").strip()
+        lud16 = (getattr(self.settings, "donation_lud16", "") or "").strip()
+        npub = (getattr(self.settings, "donation_npub", "") or "").strip()
+
+        def tr(fr, en):
+            return fr if lang != "en" else en
+
+        title = tr("Soutenir " + name, "Support " + name)
+        intro = tr(
+            "Private Browser est un projet open source, local-first et sans publicité. "
+            "Votre soutien aide à financer l’hébergement, le nom de domaine, le développement et les outils du projet.",
+            "Private Browser is an open-source, local-first project with no ads. "
+            "Your support helps fund hosting, the domain name, development and project tools.",
+        )
+        qr = self._nostr_qr_data_uri(lud16) if lud16 else ""
+        qr_html = (
+            f"<img src='{qr}' alt='QR {html.escape(lud16, quote=True)}' style='width:190px;height:190px;border-radius:14px;border:1px solid var(--border);background:#fff;padding:8px'/>"
+            if qr else "<div class='note'>QR indisponible</div>"
+        )
+        zap_html = ""
+        if npub:
+            zap_html = (
+                f"<div style='margin-top:12px'>"
+                f"<a class='btn primary' href='pb://action/zap?peer={quote(npub, safe='')}'>{html.escape(tr('⚡ Faire un zap public au projet', '⚡ Send a public zap'))}</a>"
+                f"</div>"
+            )
+        else:
+            zap_html = (
+                f"<div class='note' style='margin-top:12px'>"
+                + html.escape(tr(
+                    "Le zap Nostr sera disponible dès que le profil Nostr du projet sera publié.",
+                    "Nostr zaps will be available once the project Nostr profile is published.",
+                ))
+                + "</div>"
+            )
+
+        copy_js = """<script>
+function pbDonateCopy(){
+  var el=document.getElementById('donate-addr');
+  if(!el) return;
+  var t=el.textContent.trim();
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t); }
+    else{
+      var ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select();
+      try{ document.execCommand('copy'); }catch(e){}
+      document.body.removeChild(ta);
+    }
+    var s=document.getElementById('donate-copy-status');
+    if(s){ s.textContent='OK'; setTimeout(function(){ s.textContent=''; }, 2000); }
+  }catch(e){}
+}
+</script>"""
+
+        return f"""<!doctype html>
+<html lang="{html.escape(lang)}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{html.escape(title)}</title>
+  {self._page_style()}
+  <style>
+    body{{margin:0;font-family:sans-serif;background:#f6f7fb;color:#1f2937}}
+    .wrap{{max-width:900px;margin:0 auto;padding:24px}}
+    .card{{background:#fff;border:1px solid #d9deea;border-radius:16px;padding:20px;box-shadow:0 6px 20px rgba(0,0,0,.04);margin-bottom:14px}}
+    h1{{margin:0 0 8px;font-size:28px}} h2{{margin:0 0 10px;font-size:18px}}
+    p,li{{line-height:1.55}} .muted{{color:#5b6472}}
+    .addr{{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}}
+    .addr code{{background:#f3f4f6;padding:10px 12px;border-radius:10px;font-size:16px;word-break:break-all}}
+    .btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid #cfd6e4;background:#f8fafc;color:#1f2937;text-decoration:none;font-weight:600;cursor:pointer}}
+    .btn.primary{{background:#2563eb;border-color:#2563eb;color:#fff}}
+    .qr{{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:12px}}
+    .note{{font-size:13px;color:#5b6472}}
+    ul{{margin:8px 0 0 20px;padding:0}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  {self._local_nav(lang)}
+  <div class="card">
+    <h1>💙 {html.escape(title)}</h1>
+    <p class="muted">{html.escape(intro)}</p>
+  </div>
+
+  <div class="card">
+    <h2>{html.escape(tr('Deux façons de donner', 'Two ways to donate'))}</h2>
+    <p class="note">{html.escape(tr('Les deux arrivent sur la même adresse Lightning. Choisissez selon que vous voulez un don discret ou un soutien public.', 'Both go to the same Lightning address. Choose a discreet donation or a public show of support.'))}</p>
+  </div>
+
+  <div class="card">
+    <h2>1. {html.escape(tr('Don discret (Lightning)', 'Discreet donation (Lightning)'))}</h2>
+    <p>{html.escape(tr('Envoyez le montant de votre choix à cette adresse Lightning. Rien n’est publié sur Nostr : le montant et votre identité ne sont pas rendus publics.', 'Send any amount to this Lightning address. Nothing is published on Nostr: the amount and your identity are not made public.'))}</p>
+    <ul>
+      <li>{html.escape(tr('Aucun montant publié sur Nostr.', 'No amount published on Nostr.'))}</li>
+      <li>{html.escape(tr('Aucun lien avec votre profil Nostr.', 'No link to your Nostr profile.'))}</li>
+    </ul>
+    <div class="addr">
+      <code id="donate-addr">{html.escape(lud16 or '—')}</code>
+      <button class="btn" type="button" onclick="pbDonateCopy()">{html.escape(tr('Copier l’adresse', 'Copy address'))}</button>
+      <span id="donate-copy-status" class="note"></span>
+    </div>
+    <div class="qr">
+      {qr_html}
+      <div class="note">
+        {html.escape(tr('Scannez ce QR code avec votre wallet Lightning (Blink, Wallet of Satoshi, Phoenix…).', 'Scan this QR code with your Lightning wallet (Blink, Wallet of Satoshi, Phoenix…).'))}
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. {html.escape(tr('Don public (Zap Nostr)', 'Public donation (Nostr zap)'))}</h2>
+    <p>{html.escape(tr('Un zap est un paiement Lightning signé par votre compte Nostr. Le montant et votre npub sont publiés : c’est un soutien visible et remercié publiquement.', 'A zap is a Lightning payment signed by your Nostr account. The amount and your npub are published: it is a visible, publicly acknowledged show of support.'))}</p>
+    <ul>
+      <li>{html.escape(tr('Signé par votre compte Nostr actif.', 'Signed by your active Nostr account.'))}</li>
+      <li>{html.escape(tr('Montant et expéditeur publics sur Nostr.', 'Amount and sender public on Nostr.'))}</li>
+      <li>{html.escape(tr('Vous payez ensuite la facture avec votre wallet Lightning.', 'You then pay the invoice with your Lightning wallet.'))}</li>
+    </ul>
+    {zap_html}
+  </div>
+
+  <div class="card">
+    <h2>{html.escape(tr('Ce que votre soutien finance', 'What your support funds'))}</h2>
+    <ul>
+      <li>{html.escape(tr('L’hébergement du site et des services du projet.', 'Hosting for the project website and services.'))}</li>
+      <li>{html.escape(tr('Le nom de domaine et les outils de développement.', 'The domain name and development tools.'))}</li>
+      <li>{html.escape(tr('Le temps de développement et les tests sur de vraies machines.', 'Development time and testing on real machines.'))}</li>
+      <li>{html.escape(tr('Les actions de l’Espace Informatique de Vincennes autour du logiciel libre.', 'Espace Informatique de Vincennes activities around free software.'))}</li>
+    </ul>
+    <p class="note" style="margin-top:10px">{html.escape(tr('Merci ! Chaque petit don aide concrètement le projet.', 'Thank you! Every small donation concretely helps the project.'))}</p>
+  </div>
+  {self._local_footer(lang)}
+</div>
+{copy_js}
+</body>
+</html>"""
 
     def render_zaps_page(self, lang: str = "fr", query=None) -> str:
         from core.avatars import render_avatar_svg, DEFAULT_AVATAR_STYLE
@@ -3371,15 +4242,9 @@ class PrivateBrowser(Gtk.Window):
 
         def avatar_data_uri(ident_obj):
             try:
-                ap = getattr(ident_obj, 'avatar_path', '') or ''
-                if ap:
-                    cand = self.base_dir / ap
-                    if cand.exists() and cand.is_file():
-                        svg = cand.read_text(encoding='utf-8', errors='ignore')
-                        if svg.strip().startswith('<'):
-                            return "data:image/svg+xml;utf8," + _u.quote(svg)
-                seed = f"{getattr(ident_obj,'name','')}|{getattr(ident_obj,'role','')}|{getattr(ident_obj,'npub','')}|{getattr(ident_obj,'i2p_destination','')}"
-                svg = render_avatar_svg(seed, getattr(ident_obj, 'avatar_style', None) or DEFAULT_AVATAR_STYLE)
+                # Single rule: avatar = deterministic drawing from the npub.
+                seed = f"{getattr(ident_obj, 'npub', '') or getattr(ident_obj, 'id', '')}"
+                svg = render_avatar_svg(seed, DEFAULT_AVATAR_STYLE)
                 return "data:image/svg+xml;utf8," + _u.quote(svg)
             except Exception:
                 return ""
@@ -3415,13 +4280,18 @@ class PrivateBrowser(Gtk.Window):
             for it in identities:
                 is_active = bool(ident and it.id == ident.id)
                 av = avatar_data_uri(it)
-                avatar_html = f"<img class='avatar' src=\"{av}\" alt='' width='56' height='56'>" if av else "<div class='avatar ph'></div>"
+                try:
+                    from core.nostr_nip import pubhex_from_npub
+                    _pk = pubhex_from_npub(getattr(it, 'npub', '') or '')
+                    avatar_html = self._nostr_avatar_html(_pk, 56) if _pk else (f"<img class='avatar' src=\"{av}\" alt='' width='56' height='56'>" if av else "<div class='avatar ph'></div>")
+                except Exception:
+                    avatar_html = f"<img class='avatar' src=\"{av}\" alt='' width='56' height='56'>" if av else "<div class='avatar ph'></div>"
                 npub = getattr(it, 'npub', '') or '—'
                 lud16v = (getattr(it, 'lud16', '') or '').strip()
                 has_lud16 = bool(lud16v)
                 badge = f"<span class='badge {'ok' if has_lud16 else 'warn'}'>{html.escape(tr('Adresse Lightning prête', 'Lightning address ready') if has_lud16 else tr('Pas encore d’adresse Lightning', 'No Lightning address yet'))}</span>"
                 active_badge = f"<span class='badge active'>{html.escape(tr('Profil actif', 'Active profile'))}</span>" if is_active else ""
-                switch_btn = "" if is_active else f"<a class='btn smallbtn' href='pb://action/zaps-switch-identity?id={html.escape(_u.quote(it.id, safe=''), quote=True)}'>{html.escape(tr('Utiliser ce profil', 'Use this profile'))}</a>"
+                switch_btn = "" if is_active else f"<a class='btn smallbtn' href='pb://action/zaps-switch-identity?id={html.escape(_u.quote(it.id, safe=''), quote=True)}'>{html.escape(tr('Activer ce profil', 'Activate this profile'))}</a>"
                 ident_cards.append(f"""
                 <div class='idcard {'is-active' if is_active else ''}'>
                   {avatar_html}
@@ -3479,6 +4349,16 @@ class PrivateBrowser(Gtk.Window):
                 <div class='row' style='margin:8px 0'>
                   <a class='btn primary' href='https://www.blink.sv/' target='_blank' rel='noopener noreferrer'>{html.escape(blink_btn)}</a>
                 </div>
+                <div class='small muted' style='margin:8px 0'>
+                  <div><strong>{html.escape(tr('Comment faire dans Blink :', 'How to do it in Blink:'))}</strong></div>
+                  <ol style='margin:6px 0 0 18px;padding:0'>
+                    <li>{html.escape(tr('Installez Blink et créez un compte (mode « sans garde »).', 'Install Blink and create an account (self-custodial mode).'))}</li>
+                    <li>{html.escape(tr('Ouvrez les réglages, puis « Adresse Lightning » (Lightning address).', 'Open settings, then “Lightning address”.'))}</li>
+                    <li>{html.escape(tr('Touchez « Modifier », choisissez un nom (ex. prenom), validez.', 'Tap “Edit”, choose a name (e.g. firstname), confirm.'))}</li>
+                    <li>{html.escape(tr('Votre adresse devient nom@blink.sv : collez-la à l’étape 3.', 'Your address becomes name@blink.sv: paste it in step 3.'))}</li>
+                  </ol>
+                  <div style='margin-top:6px'>{html.escape(tr('Aucun email n’est nécessaire : l’adresse Lightning est votre nom d’utilisateur suivi de @blink.sv.', 'No email is needed: the Lightning address is your username followed by @blink.sv.'))}</div>
+                </div>
                 <details class='small' style='margin-top:8px'>
                   <summary>{html.escape(already_lbl)}</summary>
                   <p style='margin:8px 0'>{html.escape(already_text)}</p>
@@ -3510,26 +4390,22 @@ class PrivateBrowser(Gtk.Window):
             </div>
             """
 
-        # Advanced details (hidden by default)
-        advanced_title = tr("Détails (avancé)", "Details (advanced)")
-        advanced_note = tr(
-            "Pour la plupart des gens, rien à faire ici. Ces infos sont utiles si vous utilisez déjà Nostr/Lightning.",
-            "For most people, nothing to do here. This is useful if you already use Nostr/Lightning."
-        )
-        npub = (getattr(ident, "npub", "") or "—") if ident else "—"
-        lud16v = ((getattr(ident, "lud16", "") or "").strip() or "—") if ident else "—"
-        nsec_present = bool(getattr(ident, "nsec", "") or "") if ident else False
-        advanced_html = f"""
-          <details class='card details'>
-            <summary><strong>{html.escape(advanced_title)}</strong></summary>
-            <p class='small muted' style='margin-top:8px'>{html.escape(advanced_note)}</p>
-            <div class='kv'><span class='k'>Profil Nostr (npub, public)</span><code class='v'>{html.escape(npub)}</code></div>
-            <div class='kv'><span class='k'>{html.escape(tr('Adresse Lightning (publique)', 'Lightning address (public)'))}</span><code class='v'>{html.escape(lud16v)}</code></div>
-            <div class='kv'><span class='k'>{html.escape(tr('Clé privée (nsec, secrète, locale)', 'Private key (nsec, secret, local)'))}</span><span class='v'>{html.escape(tr('présente sur cet appareil' if nsec_present else 'absente', 'present on this device' if nsec_present else 'missing'))}</span></div>
-            <p class='small muted' style='margin-top:10px'>{html.escape(tr("La clé privée reste sur votre appareil. Ne la partagez jamais. L’adresse Lightning est publique pour recevoir des zaps.", "The private key stays on your device. Never share it. The Lightning address is public so you can receive zaps."))}</p>
-            <p style='margin-top:10px'><a class='btn smallbtn' href='pb://action/zaps-publish-profile'>{html.escape(tr('Publier à nouveau sur Nostr', 'Publish again to Nostr'))}</a></p>
-          </details>
-        """
+        backup_warn_html = ""
+        if ident is not None and not (getattr(ident, 'backup_done_at', '') or '').strip():
+            backup_warn_html = (
+                "<div class='notice warn'>⚠ " + html.escape(tr(
+                    'Sauvegardez votre clé de secours pour ne pas perdre votre profil si l’ordinateur tombe en panne.',
+                    'Back up your recovery key so you do not lose your profile if the computer breaks.'
+                )) + " <a href='pb://backup'>" + html.escape(tr('Sauvegarder maintenant', 'Back up now')) + "</a></div>"
+            )
+        publish_profile_btn_html = ""
+        if ident is not None:
+            publish_profile_btn_html = f"""
+              <div class='row' style='margin-top:10px'>
+                <a class='btn' href='pb://action/zaps-publish-profile'>{html.escape(tr('Publier le profil sur Nostr (nom + adresse)', 'Publish profile on Nostr (name + address)'))}</a>
+              </div>
+              <p class='small muted' style='margin-top:6px'>{html.escape(tr('Publie votre pseudo et votre adresse Lightning sur votre profil public.', 'Publishes your nickname and Lightning address on your public profile.'))}</p>
+            """
 
         safety = [
             tr("Commencez avec de petits montants.", "Start with small amounts."),
@@ -3595,11 +4471,16 @@ class PrivateBrowser(Gtk.Window):
     <h1>⚡ {html.escape(title)}</h1>
     <p class="muted">{html.escape(intro)}</p>
     {msg_html}
+    {backup_warn_html}
   </div>
 
   <div class="card">
     <h2>{html.escape(tr('Votre profil', 'Your profile'))}</h2>
     {''.join(ident_cards)}
+    {publish_profile_btn_html}
+    <div class='row' style='margin-top:10px'>
+      <a class='btn' href='pb://backup'>💾 {html.escape(tr('Sauvegarder mon profil', 'Back up my profile'))}</a>
+    </div>
   </div>
 
   <div class="card">
@@ -3607,7 +4488,6 @@ class PrivateBrowser(Gtk.Window):
     {receive_html}
   </div>
 
-  {advanced_html}
 
   <div class="card">
     <h2>{html.escape(tr('Conseils de sécurité', 'Safety tips'))}</h2>
@@ -3636,16 +4516,14 @@ class PrivateBrowser(Gtk.Window):
             subs = []
 
         title = "Vidéos" if lang != "en" else "Videos"
-        intro = ("Page locale expérimentale. Recherche et abonnements via le cœur local (pas de requête réseau directe depuis la page). "
-                 "Cliquez sur une vignette pour lancer la lecture.") if lang != "en" else (
-                 "Experimental local page. Search and subscriptions go through the local core (no direct network requests from the page). "
-                 "Click a thumbnail to play.")
+        intro = ("Recherchez des vidéos et suivez vos chaînes." if lang != "en"
+                 else "Search videos and follow your channels.")
         lbl_search = "Rechercher une vidéo..." if lang != "en" else "Search videos..."
         lbl_search_btn = "Rechercher" if lang != "en" else "Search"
         lbl_test = "Test support média" if lang != "en" else "Media support test"
-        lbl_ready = "Prêt. Recherche PeerTube via SepiaSearch (cœur local, sans tracking page)." if lang != "en" else "Ready. PeerTube search via SepiaSearch (local core, no page-side tracking)."
-        lbl_sources = ("Recherche : majorité YouTube (via yt-dlp si installé) + CrowdBunker + complément PeerTube. Abonnements : YouTube, PeerTube, Odysee, CrowdBunker (récupération locale à la demande, API/flux publics)." if lang != "en"
-                       else "Search: YouTube majority (via yt-dlp if installed) + CrowdBunker + PeerTube. Subscriptions: YouTube, PeerTube, Odysee, CrowdBunker (fetched locally on demand, public APIs/feeds).")
+        lbl_ready = "Prêt." if lang != "en" else "Ready."
+        lbl_sources = ("Sources : YouTube, CrowdBunker, Odysee, PeerTube. Abonnements récupérés localement à la demande." if lang != "en"
+                       else "Sources: YouTube, CrowdBunker, Odysee, PeerTube. Subscriptions fetched locally on demand.")
         lbl_log = "Journal IPC" if lang != "en" else "IPC log"
         lbl_player = "Lecteur" if lang != "en" else "Player"
         lbl_fullscreen = "Plein écran" if lang != "en" else "Fullscreen"
@@ -3684,14 +4562,43 @@ class PrivateBrowser(Gtk.Window):
                 ) + "</div>"
             sub_notice += "<div class='v-notice err'><div><strong>" + html.escape("Erreurs lors de la dernière actualisation :" if lang!='en' else "Errors during last refresh:") + "</strong></div><ul style='margin:8px 0 0 18px;padding:0'>" + ''.join(err_lines) + "</ul>" + hint + "</div>"
 
+        import re as _re
+        import datetime as _dt
+
+        def _clean_name(v):
+            v = str(v or '').strip()
+            v = _re.sub(r'^[=\-\s]+', '', v)
+            v = _re.sub(r'[=\-\s]+$', '', v)
+            return v.strip() or str(v or '')
+
+        def _fmt_date(v):
+            v = str(v or '').strip()
+            if not v:
+                return ''
+            try:
+                dt = _dt.datetime.fromisoformat(v.replace('Z', '+00:00'))
+                return dt.strftime('%d/%m/%Y')
+            except Exception:
+                pass
+            try:
+                dt = _dt.datetime.strptime(v[:10], '%Y-%m-%d')
+                return dt.strftime('%d/%m/%Y')
+            except Exception:
+                return v[:10]
+
         subs_rows = []
         for ssub in subs:
-            sname = html.escape(str(ssub.get('name') or ssub.get('url') or ''))
+            sname = html.escape(_clean_name(ssub.get('name') or ssub.get('url') or ''))
             splat = html.escape(str(ssub.get('platform') or ''))
             surl = str(ssub.get('url') or '')
             sid = html.escape(str(ssub.get('id') or ''), quote=True)
             link = f"<a href='{html.escape(surl, quote=True)}' target='_blank' rel='noopener noreferrer'>{sname}</a>" if surl else sname
-            subs_rows.append(f"<div class='sub-row'><span class='sub-pill'>{splat}</span><span class='sub-name'>{link}</span><a class='v-btn small danger' href='pb://action/videos-unsubscribe?id={sid}'>{"Se désabonner" if lang!='en' else "Unsubscribe"}</a></div>")
+            subs_rows.append(
+                f"<span class='sub-pill' title='{html.escape(surl, quote=True)}'>"
+                f"<span class='sub-plat'>{splat}</span>{link}"
+                f"<a class='sub-x' href='pb://action/videos-unsubscribe?id={sid}' title='{html.escape('Se désabonner' if lang!='en' else 'Unsubscribe', quote=True)}'>×</a>"
+                f"</span>"
+            )
         subs_list_html = ''.join(subs_rows) if subs_rows else f"<p class='v-muted'>{html.escape('Aucun abonnement pour le moment.' if lang!='en' else 'No subscriptions yet.')}</p>"
 
         latest_items = list((latest or {}).get('items') or [])[:40]
@@ -3699,9 +4606,9 @@ class PrivateBrowser(Gtk.Window):
         for it in latest_items:
             t = html.escape(str(it.get('title') or it.get('url') or ''))
             u = html.escape(str(it.get('url') or ''), quote=True)
-            ch = html.escape(str(it.get('channel') or it.get('subscription_name') or ''))
+            ch = html.escape(_clean_name(it.get('channel') or it.get('subscription_name') or ''))
             plat = html.escape(str(it.get('platform') or ''))
-            pub = html.escape(str(it.get('published') or ''))
+            pub = html.escape(_fmt_date(it.get('published') or ''))
             thumb = str(it.get('thumbnail') or '')
             thumb_html = f"<img class='v-thumb' src='{html.escape(thumb, quote=True)}' loading='lazy' alt=''>" if thumb.startswith(('https://','http://')) else "<div class='v-thumb-placeholder'>vidéo</div>"
             # play action: for youtube/odysee open source in new tab (no direct local stream resolver yet), for peertube try resolve if we have enough info
@@ -3710,11 +4617,22 @@ class PrivateBrowser(Gtk.Window):
                 # open source page for now; peertube search results support play in results area
                 pass
             meta = " · ".join([x for x in [plat, ch, pub] if x])
+            raw_u = str(it.get('url') or '')
+            dl_links = ''
+            if raw_u:
+                q_u = quote(raw_u, safe='')
+                dl_links = (
+                    f"<div class='v-row' style='margin-top:6px'>"
+                    f"<a class='v-btn small' href='pb://action/videos-download?fmt=mp4&url={q_u}'>⬇ MP4</a>"
+                    f"<a class='v-btn small' href='pb://action/videos-download?fmt=mp3&url={q_u}'>🎵 MP3</a>"
+                    f"</div>"
+                )
             latest_html_items.append(f"""
             <div class='v-card sub-card'>
               <button class='v-thumb-btn' type='button' data-sub-url='{u}' data-sub-platform='{plat}' data-sub-title='{t}'>{thumb_html}</button>
               <div class='v-title'><a href='{u}' target='_blank' rel='noopener noreferrer'>{t}</a></div>
               <div class='v-meta'>{meta}</div>
+              {dl_links}
             </div>""")
         latest_html = ''.join(latest_html_items) if latest_html_items else f"<p class='v-muted' id='subs-empty'>{html.escape('Aucune vidéo chargée. Cliquez sur “Rafraîchir les abonnements”.' if lang!='en' else 'No videos loaded. Click “Refresh subscriptions”.')}</p>"
         fetched_at = html.escape(str((latest or {}).get('fetched_at') or ''))
@@ -3725,8 +4643,8 @@ class PrivateBrowser(Gtk.Window):
         refresh_lbl = "Rafraîchir les abonnements" if lang!='en' else "Refresh subscriptions"
         subs_title = "Abonnements" if lang!='en' else "Subscriptions"
         latest_title = "Dernières vidéos des abonnements" if lang!='en' else "Latest from subscriptions"
-        subs_help = ("Collez une URL de chaîne YouTube, PeerTube, Odysee ou CrowdBunker. Les vidéos sont récupérées localement à la demande (RSS public ou yt-dlp selon la source)." if lang!='en'
-                     else "Paste a YouTube, PeerTube, Odysee or CrowdBunker channel URL. Videos are fetched locally on demand (public RSS or yt-dlp depending on source).")
+        subs_help = ("Collez l’URL d’une chaîne YouTube, PeerTube, Odysee ou CrowdBunker." if lang!='en'
+                     else "Paste a YouTube, PeerTube, Odysee or CrowdBunker channel URL.")
         platform_lbl = "Plateforme" if lang!='en' else "Platform"
 
         _allowed_src = ('youtube', 'crowdbunker', 'odysee', 'peertube')
@@ -3737,137 +4655,139 @@ class PrivateBrowser(Gtk.Window):
             return ' checked' if name in saved_sources else ''
 
         return f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
-<title>{html.escape(title)}</title>{self._page_style()}
+<title>{html.escape(title)}</title>
+<base href="https://proappli.com/">
+{self._page_style()}
 <style>
-.v-grid{{display:grid;grid-template-columns:320px 1fr;gap:16px}}
-.v-box{{padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}}
+.v-box{{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.03)}}
+.v-box h2{{font-size:16px;margin:0}}
 .v-muted{{color:var(--muted);font-size:13px}}
 .v-input{{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)}}
-.v-btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:700;cursor:pointer;font-size:13px}}
+.v-btn{{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 13px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:700;cursor:pointer;font-size:13px}}
+.v-btn:hover{{border-color:var(--accent);text-decoration:none}}
 .v-btn.primary{{background:var(--accent);color:#fff;border-color:var(--accent)}}
 .v-btn.small{{padding:6px 10px;font-size:12px}}
-.v-btn.danger{{background:#fff5f5;color:#a33}}
-.srcopt{{display:inline-flex;align-items:center;gap:5px;font-size:13px;padding:6px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface2);cursor:pointer;user-select:none}}
-.srcopt input{{margin:0}}
 .v-row{{display:flex;gap:8px;flex-wrap:wrap;align-items:center}}
-.v-results{{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}}
-.v-card{{border:1px solid var(--border);border-radius:12px;background:var(--surface2);padding:10px}}
-.v-card:hover{{border-color:var(--accent)}}
+.v-results{{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}}
+.v-card{{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:14px;background:var(--surface2);padding:10px;transition:transform .12s ease,box-shadow .12s ease,border-color .12s ease}}
+.v-card:hover{{border-color:var(--accent);transform:translateY(-2px);box-shadow:0 8px 22px rgba(0,0,0,.08)}}
 .v-thumb-btn{{display:block;padding:0;margin:0;border:0;background:none;width:100%;cursor:pointer;text-align:left}}
-.v-thumb{{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:#0002;border:1px solid var(--border);display:block}}
-.v-thumb-placeholder{{display:flex;align-items:center;justify-content:center;color:#888;font-size:12px;aspect-ratio:16/9;border-radius:8px;background:#0002;border:1px solid var(--border)}}
-.v-title{{font-weight:700;margin:8px 0 4px 0;font-size:14px;line-height:1.3}}
+.v-thumb{{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#0002;border:1px solid var(--border);display:block}}
+.v-thumb-placeholder{{display:flex;align-items:center;justify-content:center;color:#888;font-size:12px;aspect-ratio:16/9;border-radius:10px;background:#0002;border:1px solid var(--border)}}
+.v-title{{font-weight:700;margin:8px 0 4px 0;font-size:14px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.7em}}
 .v-title a{{color:inherit;text-decoration:none}}
 .v-title a:hover{{text-decoration:underline}}
-.v-meta{{font-size:12px;color:var(--muted)}}
-.v-player-wrap{{margin-bottom:14px;display:none}}
+.v-meta{{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.v-search-row{{gap:10px}}
+.v-search-row .v-input{{flex:1;min-width:220px}}
+.srcopt{{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:5px 9px;border:1px solid var(--border);border-radius:999px;background:var(--surface2);cursor:pointer;user-select:none}}
+.srcopt input{{margin:0}}
+.v-select{{max-width:140px}}
+.sub-pills{{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}}
+.sub-pill{{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:5px 10px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);font-size:12px}}
+.sub-pill a{{color:inherit;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}}
+.sub-plat{{font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);flex:0 0 auto}}
+.sub-x{{margin-left:2px;color:var(--muted);text-decoration:none;font-weight:700;line-height:1}}
+.sub-x:hover{{color:#b42318;text-decoration:none}}
+.sub-form{{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}}
+.sub-form .v-input{{flex:1;min-width:240px}}
+.v-player-wrap{{display:none;margin-bottom:16px}}
 .v-player-wrap.active{{display:block}}
 .v-player{{position:relative}}
 .v-fs-close{{position:absolute;top:10px;right:10px;z-index:99999;display:none;align-items:center;justify-content:center;width:42px;height:42px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(0,0,0,.7);color:#fff;font-size:20px;line-height:1;cursor:pointer}}
 .v-player:fullscreen .v-fs-close,.v-player:-webkit-full-screen .v-fs-close{{display:flex}}
-#embed-wrap{{position:absolute;inset:0;background:#000;display:none}}
-#embed-frame{{width:100%;height:100%;border:0}}
-.v-player video{{width:100%;max-height:56vh;background:#000;border-radius:10px}}
+#embed-wrap{{position:relative;width:100%;aspect-ratio:16/9;background:#000;display:none}}
+#embed-frame{{position:absolute;inset:0;width:100%;height:100%;border:0}}
+.v-player video{{width:100%;max-height:56vh;background:#000;border-radius:12px}}
 .v-player:fullscreen,.v-player:-webkit-full-screen{{background:#000;padding:0;border-radius:0}}
 .v-player:fullscreen video,.v-player:-webkit-full-screen video{{max-height:100vh;height:100vh;width:100vw;border-radius:0}}
-pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--surface2);border:1px solid var(--border);padding:10px;border-radius:10px;max-height:220px;overflow:auto}}
-.v-notice{{padding:10px 12px;border-radius:10px;margin:10px 0;border:1px solid #d9deea;background:#f8fafc}}
+.v-notice{{padding:10px 12px;border-radius:10px;margin:10px 0;border:1px solid var(--border);background:var(--surface2)}}
 .v-notice.ok{{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}}
 .v-notice.err{{background:#fef2f2;border-color:#fecaca;color:#991b1b}}
-.sub-row{{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}}
-.sub-row:last-child{{border-bottom:0}}
-.sub-pill{{font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);color:var(--muted);text-transform:uppercase}}
-.sub-name{{flex:1;min-width:120px}}
-.sub-name a{{color:inherit}}
-.sub-form{{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px}}
-.sub-form .field{{flex:1;min-width:220px}}
-.sub-form label{{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}}
-@media (max-width:900px){{.v-grid{{grid-template-columns:1fr}}}}
+.v-debug summary{{cursor:pointer;font-weight:700}}
+pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--surface2);border:1px solid var(--border);padding:10px;border-radius:10px;max-height:220px;overflow:auto}}
+@media (max-width:700px){{.v-results{{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}}}}
 </style></head><body><div class='wrap'>
 {self._local_nav(lang, 'videos')}
 <h1>{html.escape(title)}</h1>
-<p class='note'>{html.escape(intro)}</p>
+<p class='v-muted' style='margin-top:-4px'>{html.escape(intro)}</p>
 {sub_notice}
 
-<div class='v-box' style='margin-bottom:16px'>
+<div class='v-box'>
   <div class='v-row' style='justify-content:space-between'>
-    <h2 style='margin:0'>{html.escape(subs_title)}</h2>
-    <a class='v-btn' href='pb://action/videos-refresh-subs'>{html.escape(refresh_lbl)}</a>
+    <h2>{html.escape(subs_title)}</h2>
+    <a class='v-btn small' href='pb://action/videos-refresh-subs'>↻ {html.escape(refresh_lbl)}</a>
   </div>
-  <p class='v-muted' style='margin:8px 0'>{html.escape(subs_help)}</p>
-  {subs_list_html}
+  <p class='v-muted' style='margin:8px 0 0 0'>{html.escape(subs_help)}</p>
+  <div class='sub-pills'>{subs_list_html}</div>
   <form method='GET' action='pb://action/videos-subscribe' class='sub-form'>
-    <div class='field'>
-      <label for='suburl'>{html.escape(add_lbl)}</label>
-      <input id='suburl' class='v-input' type='text' name='channel_url' placeholder='{html.escape(add_ph, quote=True)}' spellcheck='false'>
-    </div>
-    <div>
-      <label for='platform'>{html.escape(platform_lbl)}</label>
-      <select id='platform' class='v-input' name='platform' style='max-width:180px'>
-        <option value=''>Auto</option>
-        <option value='youtube'>YouTube</option>
-        <option value='peertube'>PeerTube</option>
-        <option value='odysee'>Odysee</option>
-        <option value='crowdbunker'>CrowdBunker</option>
-      </select>
-    </div>
-    <div>
-      <button class='v-btn primary' type='submit'>{html.escape(add_btn)}</button>
-    </div>
+    <input id='suburl' class='v-input' type='text' name='channel_url' placeholder='{html.escape(add_ph, quote=True)}' spellcheck='false'>
+    <select id='platform' class='v-input v-select' name='platform'>
+      <option value=''>Auto</option>
+      <option value='youtube'>YouTube</option>
+      <option value='peertube'>PeerTube</option>
+      <option value='odysee'>Odysee</option>
+      <option value='crowdbunker'>CrowdBunker</option>
+    </select>
+    <button class='v-btn primary' type='submit'>{html.escape(add_btn)}</button>
   </form>
 </div>
 
-<div class='v-box' style='margin-bottom:16px'>
+<div class='v-box'>
   <div class='v-row' style='justify-content:space-between'>
-    <h2 style='margin:0'>{html.escape(latest_title)}</h2>
+    <h2>{html.escape(latest_title)}</h2>
     <span class='v-muted'>{fetched_at}</span>
   </div>
   <div class='v-results' style='margin-top:12px'>{latest_html}</div>
 </div>
 
-<div class='v-grid'>
-  <div class='v-box'>
-    <h2 style='margin-top:0'>{('Recherche' if lang!='en' else 'Search')}</h2>
-    <div class='v-row'>
-      <input id='q' class='v-input' value='{initial_q}' placeholder='{html.escape(lbl_search, quote=True)}'>
-    </div>
-    <div class='v-row' id='src-box' style='margin-top:10px'>
-      <span class='v-muted'>{html.escape('Sources :' if lang!='en' else 'Sources:')}</span>
-      <label class='srcopt'><input type='checkbox' class='src' value='youtube'{_chk('youtube')}> YouTube</label>
-      <label class='srcopt'><input type='checkbox' class='src' value='crowdbunker'{_chk('crowdbunker')}> CrowdBunker</label>
-      <label class='srcopt'><input type='checkbox' class='src' value='odysee'{_chk('odysee')}> Odysee</label>
-      <label class='srcopt'><input type='checkbox' class='src' value='peertube'{_chk('peertube')}> PeerTube</label>
-      <button class='v-btn small' id='btn-src-all' type='button'>{html.escape('Tout' if lang!='en' else 'All')}</button>
-    </div>
-    <div class='v-row' style='margin-top:10px'>
-      <button class='v-btn primary' id='btn-search'>{html.escape(lbl_search_btn)}</button>
-      <button class='v-btn' id='btn-test'>{html.escape(lbl_test)}</button>
-    </div>
-    <p class='v-muted' id='status'>{html.escape(lbl_ready)}</p>
-    <p class='v-muted' style='margin-top:8px'>{html.escape(lbl_sources)}</p>
-    <h3>{html.escape(lbl_log)}</h3>
-    <pre class='v-log' id='log'></pre>
+<div class='v-box'>
+  <div class='v-row v-search-row'>
+    <input id='q' class='v-input' value='{initial_q}' placeholder='{html.escape(lbl_search, quote=True)}'>
+    <button class='v-btn primary' id='btn-search'>{html.escape(lbl_search_btn)}</button>
   </div>
-  <div class='v-box'>
-    <div id='player-wrap' class='v-player-wrap'>
-      <div class='v-row' style='justify-content:space-between;margin-bottom:8px'>
-        <h2 style='margin:0' id='player-title-wrap'><span id='player-title'>{html.escape(lbl_player)}</span></h2>
-        <div class='v-row'>
-          <button class='v-btn' id='btn-fullscreen' type='button'>{html.escape(lbl_fullscreen)}</button>
-          <button class='v-btn' id='btn-close-player' type='button'>{html.escape(lbl_close)}</button>
-        </div>
-      </div>
-      <div class='v-player' id='player-box'>
-        <video id='player' controls playsinline></video>
-        <div id='embed-wrap'><iframe id='embed-frame' allow='autoplay; fullscreen; encrypted-media; picture-in-picture' allowfullscreen></iframe></div>
-        <button id='btn-exit-fs' class='v-fs-close' type='button' title='{html.escape('Fermer le plein écran' if lang!='en' else 'Close fullscreen', quote=True)}' aria-label='{html.escape('Fermer le plein écran' if lang!='en' else 'Close fullscreen', quote=True)}'>✕</button>
-      </div>
-      <p class='v-muted' id='player-meta'></p>
-    </div>
-    <h2 id='results-title' style='margin-top:0'>{html.escape(lbl_results)}</h2>
-    <div id='results' class='v-results'></div>
+  <div class='v-row' id='src-box' style='margin-top:10px'>
+    <span class='v-muted'>{html.escape('Sources :' if lang!='en' else 'Sources:')}</span>
+    <label class='srcopt'><input type='checkbox' class='src' value='youtube'{_chk('youtube')}> YouTube</label>
+    <label class='srcopt'><input type='checkbox' class='src' value='crowdbunker'{_chk('crowdbunker')}> CrowdBunker</label>
+    <label class='srcopt'><input type='checkbox' class='src' value='odysee'{_chk('odysee')}> Odysee</label>
+    <label class='srcopt'><input type='checkbox' class='src' value='peertube'{_chk('peertube')}> PeerTube</label>
+    <button class='v-btn small' id='btn-src-all' type='button'>{html.escape('Tout' if lang!='en' else 'All')}</button>
   </div>
+  <p class='v-muted' id='status' style='margin:10px 0 0 0'>{html.escape(lbl_ready)}</p>
 </div>
+
+<div class='v-box'>
+  <div id='player-wrap' class='v-player-wrap'>
+    <div class='v-row' style='justify-content:space-between;margin-bottom:8px'>
+      <h2 style='margin:0' id='player-title-wrap'><span id='player-title'>{html.escape(lbl_player)}</span></h2>
+      <div class='v-row'>
+        <button class='v-btn small' id='btn-fullscreen' type='button'>{html.escape(lbl_fullscreen)}</button>
+        <button class='v-btn small' type='button' onclick="pbDownload('mp4')">⬇ MP4</button>
+        <button class='v-btn small' type='button' onclick="pbDownload('mp3')">🎵 MP3</button>
+        <button class='v-btn small' id='btn-close-player' type='button'>{html.escape(lbl_close)}</button>
+      </div>
+    </div>
+    <div class='v-player' id='player-box'>
+      <video id='player' controls playsinline></video>
+      <div id='embed-wrap'><iframe id='embed-frame' allow='autoplay; fullscreen; encrypted-media; picture-in-picture' allowfullscreen></iframe></div>
+      <button id='btn-exit-fs' class='v-fs-close' type='button' title='{html.escape('Fermer le plein écran' if lang!='en' else 'Close fullscreen', quote=True)}' aria-label='{html.escape('Fermer le plein écran' if lang!='en' else 'Close fullscreen', quote=True)}'>✕</button>
+    </div>
+    <p class='v-muted' id='player-meta'></p>
+  </div>
+  <h2 id='results-title'>{html.escape(lbl_results)}</h2>
+  <div id='results' class='v-results'></div>
+</div>
+
+<details class='v-box v-debug'>
+  <summary>{html.escape('Debug / Avancé' if lang!='en' else 'Debug / Advanced')}</summary>
+  <p class='v-muted'>{html.escape(lbl_sources)}</p>
+  <p class='v-muted'>{html.escape('Le MP3 et la fusion MP4 nécessitent ffmpeg (sudo apt install ffmpeg).' if lang!='en' else 'MP3 and MP4 merging require ffmpeg (sudo apt install ffmpeg).')}</p>
+  <div class='v-row' style='margin:8px 0'>
+    <button class='v-btn small' id='btn-test'>{html.escape(lbl_test)}</button>
+  </div>
+  <pre class='v-log' id='log'></pre>
+</details>
 </div>
 <script>
 const PBV = (() => {{
@@ -3921,6 +4841,11 @@ const player = document.getElementById('player');
 const playerTitle = document.getElementById('player-title');
 const playerTitleWrap = document.getElementById('player-title-wrap');
 const playerMeta = document.getElementById('player-meta');
+let currentSourceUrl = '';
+function pbDownload(fmt) {{
+  if (!currentSourceUrl) return;
+  location.href = 'pb://action/videos-download?fmt=' + encodeURIComponent(fmt) + '&url=' + encodeURIComponent(currentSourceUrl);
+}}
 const fullscreenBtn = document.getElementById('btn-fullscreen');
 const closePlayerBtn = document.getElementById('btn-close-player');
 const LBL_FULLSCREEN = {json.dumps(lbl_fullscreen)};
@@ -3932,6 +4857,17 @@ function fmtDur(sec) {{
   sec = Number(sec||0); if (!sec) return '';
   const h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60), s = Math.floor(sec%60);
   return h ? (h+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')) : (m+':'+String(s).padStart(2,'0'));
+}}
+function fmtDate(v) {{
+  if (!v) return '';
+  try {{
+    const d = new Date(v);
+    if (!isNaN(d.getTime())) return d.toLocaleDateString('fr-FR', {{day:'2-digit', month:'2-digit', year:'numeric'}});
+  }} catch(e) {{}}
+  return String(v).slice(0,10);
+}}
+function cleanName(v) {{
+  return String(v||'').replace(/^[=\\s-]+|[=\\s-]+$/g, '');
 }}
 
 function hideEmbed() {{
@@ -4038,18 +4974,19 @@ function renderResults(items) {{
   for (const it of items) {{
     const card = document.createElement('div');
     card.className = 'v-card';
-    const meta = [it.channel, fmtDur(it.durationSec), it.publishedAt ? String(it.publishedAt).slice(0,10) : ''].filter(Boolean).join(' · ');
+    const meta = [cleanName(it.channel), fmtDur(it.durationSec), it.publishedAt ? fmtDate(it.publishedAt) : ''].filter(Boolean).join(' · ');
     const refJson = esc(JSON.stringify(it.ref || {{}}));
     const subUrl = subscribeUrlForItem(it);
     const subBtn = subUrl ? `<a class="v-btn small" href="${{esc(subUrl)}}">{'S’abonner' if lang!='en' else 'Subscribe'}</a>` : '';
     const sourceLink = it.url ? `<a class="v-btn small" href="${{esc(it.url)}}" target="_blank" rel="noopener noreferrer">{html.escape(lbl_open_source)}</a>` : '';
+    const dlLinks = it.url ? `<a class="v-btn small" href="pb://action/videos-download?fmt=mp4&url=${{encodeURIComponent(it.url)}}">⬇ MP4</a><a class="v-btn small" href="pb://action/videos-download?fmt=mp3&url=${{encodeURIComponent(it.url)}}">🎵 MP3</a>` : '';
     card.innerHTML = `
       <button class="v-thumb-btn" type="button" data-play-ref="${{refJson}}" data-title="${{esc(it.title||'')}}" data-source-url="${{esc(it.url||'')}}">
         ${{it.thumbnail ? `<img class="v-thumb" src="${{esc(it.thumbnail)}}" loading="lazy" alt="">` : `<div class="v-thumb-placeholder">PeerTube</div>`}}
       </button>
       <div class="v-title"><a href="${{esc(it.url||'#')}}" target="_blank" rel="noopener noreferrer">${{esc(it.title||'(sans titre)')}}</a></div>
       <div class="v-meta">${{esc(meta)}}</div>
-      <div class="v-row" style="margin-top:8px">${{subBtn}}${{sourceLink}}</div>
+      <div class="v-row" style="margin-top:8px">${{subBtn}}${{sourceLink}}${{dlLinks}}</div>
     `;
     const playBtn = card.querySelector('[data-play-ref]');
     if (playBtn) {{
@@ -4067,6 +5004,7 @@ async function playRef(ref, title, sourceUrl) {{
     setStatus({json.dumps(lbl_resolving)});
     playerWrap.classList.add('active');
     playerTitle.textContent = title || {json.dumps(lbl_player)};
+    currentSourceUrl = sourceUrl || '';
     playerMeta.textContent = '';
     hideEmbed();
     player.removeAttribute('src');
@@ -4081,13 +5019,21 @@ async function playRef(ref, title, sourceUrl) {{
       playerTitleWrap.title = '';
     }}
     const res = await PBV.send('resolve_stream', {{ ref, quality: 'best' }});
+    if (res && res.sourceUrl) currentSourceUrl = res.sourceUrl;
     const variants = (res.variants || []).filter(v => v && v.url);
-    if (!variants.length) {{
+    const playable = variants.filter(v => /mp4|webm|ogg/i.test(String(v.mime||'').toLowerCase()));
+    if (!playable.length) {{
+      // Prefer an embedded player (YouTube, Odysee, CrowdBunker) over a failed HLS attempt.
+      if (res.embedUrl) {{
+        showEmbed(res.embedUrl);
+        playerMeta.textContent = {json.dumps('Lecture via le lecteur intégré.' if lang!='en' else 'Playing via the embedded player.')};
+        setStatus({json.dumps('Lecture via le lecteur intégré.' if lang!='en' else 'Playing via the embedded player.')});
+        playerWrap.scrollIntoView({{behavior:'smooth', block:'start'}});
+        return;
+      }}
       const src = res.sourceUrl || sourceUrl || '';
       const provider = String((ref && ref.provider) || '');
-      const isYouTube = provider === 'youtube' || /youtube\\.com|youtu\\.be/.test(src);
-      if (isYouTube) {{
-        // User preference: YouTube links open in a new tab instead of the preview.
+      if (provider === 'youtube' || /youtube[.]com|youtu[.]be/.test(src)) {{
         if (src) window.open(src, '_blank', 'noopener');
         playerWrap.classList.remove('active');
         hideEmbed();
@@ -4095,21 +5041,13 @@ async function playRef(ref, title, sourceUrl) {{
         setStatus({json.dumps('Ouvert dans un nouvel onglet.' if lang!='en' else 'Opened in a new tab.')});
         return;
       }}
-      if (res.embedUrl) {{
-        showEmbed(res.embedUrl);
-        playerMeta.textContent = {json.dumps('Lecture via embed (source ouverte dans l’aperçu).' if lang!='en' else 'Playing via embed (inside the preview).')};
-        setStatus({json.dumps('Lecture via embed.' if lang!='en' else 'Playing via embed.')});
-        playerWrap.scrollIntoView({{behavior:'smooth', block:'start'}});
-        return;
-      }}
-      playerMeta.textContent = {json.dumps(lbl_no_stream)};
+      playerMeta.innerHTML = {json.dumps(lbl_no_stream)}
+        + (src ? ' <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + {json.dumps('Ouvrir la source' if lang!='en' else 'Open source')} + '</a>' : '');
       setStatus({json.dumps(lbl_no_stream)});
       return;
     }}
     hideEmbed();
-    const chosen = variants.find(v => /mp4|webm|ogg/.test(String(v.mime||'').toLowerCase()))
-      || variants.find(v => player.canPlayType(String(v.mime||'')))
-      || variants[0];
+    const chosen = playable.find(v => /mp4/i.test(String(v.mime||''))) || playable[0];
     player.onerror = () => {{
       const src = res.sourceUrl || sourceUrl || '';
       playerMeta.innerHTML = {json.dumps('Lecture impossible dans l’aperçu.' if lang!='en' else 'Cannot play in the preview.')}
@@ -4202,11 +5140,17 @@ async function doSearch() {{
   try {{
     setStatus('Recherche…');
     resultsEl.innerHTML = '';
-    const res = await PBV.send('search_videos', {{ q, limit: 12, page: 0, provider }});
+    let res = await PBV.send('search_videos', {{ query: q, q, limit: 12, page: 0, provider }});
+    let usedProvider = provider;
+    if (((res.items || []).length === 0) && provider !== 'all') {{
+      setStatus({json.dumps('Aucun résultat avec les sources choisies — recherche élargie…' if lang!='en' else 'No result with the selected sources — searching all sources…')});
+      res = await PBV.send('search_videos', {{ query: q, q, limit: 12, page: 0, provider: 'all' }});
+      usedProvider = 'all';
+    }}
     renderResults(res.items || []);
     const n = (res.items || []).length;
     const note = res.note ? (' — ' + res.note) : '';
-    setStatus(n + ' résultat(s)' + note);
+    setStatus(n + ' résultat(s)' + note + (usedProvider === 'all' && provider !== 'all' ? ' (toutes sources)' : ''));
   }} catch (e) {{
     setStatus('Erreur: ' + ((e && e.message) || JSON.stringify(e)));
   }}
@@ -4232,6 +5176,21 @@ if (qEl.value.trim()) {{ doSearch(); }}
         npub = html.escape((getattr(ident, "npub", "") or keys.get("npub") or "—"))
         name = html.escape((getattr(ident, "label", "") or "—"))
         channel = (q.get('channel') or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
+        attach_url = str(q.get('attach_url') or '').strip()
+        attach_value = html.escape(attach_url, quote=False)
+        attach_html = ''
+        if attach_url:
+            attach_html = (
+                "<div class='note' style='margin-top:6px'>Lien Blossom (public) : <a href='" + html.escape(attach_url, quote=True) +
+                "' target='_blank' rel='noopener noreferrer'>" + html.escape(attach_url) + "</a></div>"
+                "<div style='margin-top:6px'><img src='" + html.escape(attach_url, quote=True) +
+                "' style='max-width:300px;max-height:300px;border-radius:10px;border:1px solid var(--border);background:#fff' alt=''></div>"
+            )
+        attach_wait_html = ''
+        if str(q.get('attach_wait') or '') in ('1', 'true', 'yes'):
+            attach_wait_html = "<div class='notice'>⏳ " + html.escape(
+                'Envoi de l’image en cours… (quelques secondes)' if lang != 'en' else 'Uploading the image… (a few seconds)'
+            ) + "</div>"
         reply_to = str(q.get('reply_to') or '').strip()
         reply_pubkey = str(q.get('reply_pubkey') or '').strip().lower()
         root_id = str(q.get('root_id') or reply_to).strip()
@@ -4268,6 +5227,13 @@ if (qEl.value.trim()) {{ doSearch(); }}
             reactions = nc.list_reactions_for_posts(self.base_dir, [str(m.get('id') or '') for m in posts])
         except Exception:
             reactions = {}
+        forum_lud16 = {}
+        try:
+            _fpks = list({str(m.get('pubkey') or '').strip().lower() for m in posts if str(m.get('pubkey') or '').strip()})
+            forum_lud16 = {k: nc.get_profile_lud16(self.base_dir, k) for k in _fpks}
+        except Exception:
+            forum_lud16 = {}
+        my_pubhex = str(keys.get('pubhex') or '').strip().lower()
 
         def fmt_ts(ts):
             try:
@@ -4408,6 +5374,19 @@ if (qEl.value.trim()) {{ doSearch(); }}
                 except Exception:
                     pass
             body = self._linkify_text(content_text)
+            import re as _re
+            _ext_links = [u for u in _re.findall(r'https?://[^\s<>"\']+', content_text) if u]
+            _img_urls = _re.findall(r'https?://[^\s<>"\']+\.(?:png|jpe?g|gif|webp)(?:\?[^\s<>"\']*)?', content_text, _re.I)
+            _img_html = "".join(
+                f"<div style='margin-top:8px'><img src='{html.escape(u, quote=True)}' style='max-width:300px;max-height:300px;border-radius:10px;border:1px solid var(--border);background:#fff' loading='lazy' alt=''></div>"
+                for u in _img_urls[:2]
+            )
+            _feed_btn = ""
+            if _ext_links:
+                _feed_btn = (
+                    f"<a class='mini-btn' href='pb://action/subscribe-feed?url={quote(_ext_links[0], safe='')}"
+                    f"&back=forums&channel={quote(channel, safe='')}' title='{html.escape('Chercher le flux RSS de ce lien' if lang!='en' else 'Find this link RSS feed', quote=True)}'>📡 RSS</a>"
+                )
             react = reactions.get(eid) or {'counts': {}, 'total': 0, 'pubkeys': []}
             counts = react.get('counts') or {}
             react_summary = ' '.join(f"{html.escape(k)} {int(v)}" for k, v in list(counts.items())[:6])
@@ -4420,6 +5399,9 @@ if (qEl.value.trim()) {{ doSearch(); }}
                 react_links.append(
                     f"<a class='mini-btn' href='pb://action/forum-react?event_id={quote(eid, safe='')}&pubkey={quote(pk, safe='')}&content={quote(emo, safe='')}&channel={quote(channel, safe='')}' title='{html.escape(emo)}'>{html.escape(emo)}</a>"
                 )
+            _forum_zap = ""
+            if pk and pk != my_pubhex and forum_lud16.get(pk):
+                _forum_zap = f"<a class='mini-btn' href='pb://action/zap?peer={quote(pk, safe='')}' title='{html.escape(forum_lud16.get(pk) or '', quote=True)}'>⚡</a>"
             action_html = (
                 f"<div class='forum-actions'>"
                 f"<a class='mini-btn' href='pb://action/forum-react?event_id={quote(eid, safe='')}&pubkey={quote(pk, safe='')}&content={quote('+', safe='')}&channel={quote(channel, safe='')}'>{html.escape(like_label)}</a>"
@@ -4427,12 +5409,15 @@ if (qEl.value.trim()) {{ doSearch(); }}
                 f"<a class='mini-btn' href='pb://forums?channel={quote(channel, safe='')}&reply_to={quote(eid, safe='')}&reply_pubkey={quote(pk, safe='')}&root_id={quote(str(m.get('root_id') or eid), safe='')}'>{html.escape(reply_label)}</a>"
                 f"<a class='mini-btn' href='pb://action/forum-repost?event_id={quote(eid, safe='')}&channel={quote(channel, safe='')}'>{html.escape(repost_label)}</a>"
                 f"<a class='mini-btn' href='pb://action/forum-follow-add?account={quote(pk, safe='')}&channel={quote(channel, safe='')}' title='{html.escape(follow_btn)}'>＋👤</a>"
+                f"{_forum_zap}"
+                f"{_feed_btn}"
                 f"</div>"
             )
             post_html.append(
                 f"<div class='forum-item'>"
                 f"<div class='forum-meta'><strong>{html.escape(who)}</strong> · {html.escape(fmt_ts(m.get('created_at')))}{reply_meta}{kind_label}</div>"
                 f"<div class='forum-text'>{body}</div>"
+                f"{_img_html}"
                 f"{react_summary}"
                 f"{action_html}"
                 f"</div>"
@@ -4510,13 +5495,19 @@ if (qEl.value.trim()) {{ doSearch(); }}
     <h2>{html.escape(compose_title)}</h2>
     {reply_banner}
     <div class='forum-thread'>{posts_html}</div>
+    {attach_wait_html}
     <form method='GET' action='pb://action/forum-post' class='forum-compose' style='margin-top:12px'>
       <input type='hidden' name='channel' value='{channel_val}'>
       <input type='hidden' name='reply_to' value='{html.escape(reply_to, quote=True)}'>
       <input type='hidden' name='reply_pubkey' value='{html.escape(reply_pubkey, quote=True)}'>
       <input type='hidden' name='root_id' value='{html.escape(root_id, quote=True)}'>
-      <label>{html.escape(msg_label)}<textarea name='msg' placeholder='...'></textarea></label>
-      <div style='margin-top:10px'><button class='btn primary' type='submit'>{html.escape(btn)}</button></div>
+      <label>{html.escape(msg_label)}<textarea name='msg' placeholder='...'>{attach_value}</textarea></label>
+      {attach_html}
+      <div style='margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center'>
+        <button class='btn primary' type='submit'>{html.escape(btn)}</button>
+        <a class='btn' href='pb://action/forum-attach-image?channel={quote(channel, safe='')}'>📷 {html.escape('Image (Blossom)' if lang!='en' else 'Image (Blossom)')}</a>
+        <span class='note'>{html.escape('redimensionnée à 300px max' if lang!='en' else 'resized to max 300px')}</span>
+      </div>
     </form>
   </div>
 </div>
@@ -4619,6 +5610,12 @@ if (qEl.value.trim()) {{ doSearch(); }}
             profiles = nc.get_profiles(self.base_dir, [str(x.get('pubkey') or '') for x in items])
         except Exception:
             profiles = {}
+        ads_lud16 = {}
+        try:
+            _apks = list({str(x.get('pubkey') or '').strip().lower() for x in items if str(x.get('pubkey') or '').strip()})
+            ads_lud16 = {k: nc.get_profile_lud16(self.base_dir, k) for k in _apks}
+        except Exception:
+            ads_lud16 = {}
         contacts = {}
         try:
             from core.storage import get_contacts_by_pubkeys
@@ -4655,11 +5652,19 @@ if (qEl.value.trim()) {{ doSearch(); }}
         author_notice = ''
         if author_filter:
             aname = author_name(author_filter)
+            _author_zap = ''
+            try:
+                _alud = nc.get_profile_lud16(self.base_dir, author_filter)
+                if _alud:
+                    _author_zap = f" · <a href='pb://action/zap?peer={quote(author_filter, safe='')}' title='{html.escape(_alud, quote=True)}'>⚡ {html.escape(tr('Zapper', 'Zap'))}</a>"
+            except Exception:
+                _author_zap = ''
             author_notice = (
                 f"<div class='notice'>👤 {html.escape(tr('Annonces de ', 'Listings by '))}<strong>{html.escape(aname)}</strong>"
                 f" · <a href='pb://action/contact-edit?pubkey={quote(author_filter, safe='')}&name={quote(aname, safe='')}'>"
                 + html.escape(tr('Ajouter / modifier le contact', 'Add / edit contact'))
-                + f"</a> · <a href='pb://ads'>" + html.escape(tr('Voir toutes les annonces', 'See all listings')) + "</a></div>"
+                + f"</a> · <a href='pb://ads'>" + html.escape(tr('Voir toutes les annonces', 'See all listings')) + "</a>"
+                + _author_zap + "</div>"
             )
         try:
             from core import trust as _trust
@@ -4825,7 +5830,8 @@ if (qEl.value.trim()) {{ doSearch(); }}
                 + (f"<p class='ad-summary'>{html.escape(summary)}</p>" if summary else "")
                 + detail +
                 f"<div class='ad-actions'><a class='mini-btn' href='{dm_href}'>{html.escape(tr('Contacter', 'Contact'))}</a>"
-                f"<a class='mini-btn' href='pb://action/contact-edit?pubkey={quote(pk, safe='')}' title='{html.escape(tr('Ajouter aux contacts', 'Add to contacts'), quote=True)}'>＋👤</a>"
+                + (f"<a class='mini-btn' href='pb://action/zap?peer={quote(pk, safe='')}' title='{html.escape(ads_lud16.get(pk) or '', quote=True)}'>⚡ {html.escape(tr('Zapper', 'Zap'))}</a>" if (not own and ads_lud16.get(pk)) else "")
+                + f"<a class='mini-btn' href='pb://action/contact-edit?pubkey={quote(pk, safe='')}' title='{html.escape(tr('Ajouter aux contacts', 'Add to contacts'), quote=True)}'>＋👤</a>"
                 f"{own_actions}</div>"
                 "</div></article>"
             )
@@ -5014,9 +6020,11 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
             v = str(v or '')
             return v if len(v) <= n else v[:n] + '…'
 
+        show_all = str(q.get('all') or '').strip().lower() in ('1', 'true', 'yes')
+        account_val = html.escape(str(q.get('account') or '').strip(), quote=True)
         contacts = []
         try:
-            contacts = list_contacts(self.base_dir, limit=500)
+            contacts = list_contacts(self.base_dir, limit=500, only_contacts=not show_all)
         except Exception:
             contacts = []
         nostr_contacts = [c for c in contacts if str(c.get('nostr_pubkey') or '').strip()]
@@ -5036,9 +6044,11 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
                     scores[pk] = {'score': 0, 'components': {}, 'stats': {}, 'source': 'local'}
 
         profiles = {}
+        lud16_map = {}
         try:
             from core import nostr_client as nc
             profiles = nc.get_profiles(self.base_dir, pubkeys)
+            lud16_map = {pk: nc.get_profile_lud16(self.base_dir, pk) for pk in pubkeys}
         except Exception:
             profiles = {}
 
@@ -5099,8 +6109,10 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
             note_html = f"<div class='ct-note'>{html.escape(note)}</div>" if note else (
                 f"<div class='ct-note muted'>{html.escape(tr('Aucune note : cliquez sur Modifier pour vous souvenir qui c’est.', 'No note yet: click Edit to remember who this is.'))}</div>"
             )
+            _av_html = self._nostr_avatar_html(pk, 44)
             rows.append(
                 "<div class='ct-card'>"
+                + _av_html +
                 "<div class='ct-main'>"
                 f"<div class='ct-head'><strong>{html.escape(name)}</strong>"
                 f"<span class='ct-score {badge_cls}' title='{html.escape(tr('Score de confiance local', 'Local trust score'))}'>{score}/100 · {html.escape(trust.label_for(score, lang))}</span></div>"
@@ -5110,7 +6122,8 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
                 "<div class='ct-actions'>"
                 f"<a class='mini-btn' href='pb://action/contact-edit?pubkey={quote(pk, safe='')}'>{html.escape(tr('Modifier', 'Edit'))}</a>"
                 f"<a class='mini-btn' href='pb://dm?peer={quote(pk, safe='')}'>{html.escape(tr('Message', 'Message'))}</a>"
-                f"<a class='mini-btn' href='pb://ads?author={quote(pk, safe='')}'>{html.escape(tr('Annonces', 'Listings'))}</a>"
+                + (f"<a class='mini-btn' href='pb://action/dm-zap?peer={quote(pk, safe='')}' title='{html.escape(lud16_map.get(pk) or '', quote=True)}'>{html.escape(tr('⚡ Zapper', '⚡ Zap'))}</a>" if lud16_map.get(pk) else "")
+                + f"<a class='mini-btn' href='pb://ads?author={quote(pk, safe='')}'>{html.escape(tr('Annonces', 'Listings'))}</a>"
                 f"<a class='mini-btn' href='pb://action/trust-refresh?pubkey={quote(pk, safe='')}'>{html.escape(tr('↻ Score', '↻ Score'))}</a>"
                 f"<a class='mini-btn danger' href='pb://action/contact-delete?pubkey={quote(pk, safe='')}'>{html.escape(tr('Supprimer', 'Delete'))}</a>"
                 "</div>"
@@ -5134,6 +6147,8 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
         css = """
 .ct-list{display:flex;flex-direction:column;gap:10px}
 .ct-card{display:flex;gap:12px;padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
+.ct-avatar{width:44px;height:44px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);flex:0 0 auto;object-fit:cover}
+.ct-avatar-ph{display:flex;align-items:center;justify-content:center;font-size:20px}
 .ct-main{flex:1;min-width:0}
 .ct-head{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
 .ct-note{font-size:13px;margin-top:4px;white-space:pre-wrap;word-break:break-word}
@@ -5168,12 +6183,25 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
     "Your contact list stays local. The free-form note reminds you who the person is. The trust score is a local heuristic computed from public data (profile, posts, reactions, listings, follows).",
 ))}</p>
 {status_html}
+<p class='note'>{html.escape(tr(
+    'Vos contacts sont ceux que vous avez ajoutés ou modifiés. Les profils simplement rencontrés sur Nostr (forums, messages privés, annonces) sont mis en cache mais ne figurent pas ici.',
+    'Your contacts are the ones you added or edited. Profiles merely seen on Nostr (forums, DMs, listings) are cached but are not listed here.',
+))} {('<a href="pb://contacts">' + html.escape(tr('Voir seulement mes contacts', 'Show only my contacts')) + '</a>') if show_all else ('<a href="pb://contacts?all=1">' + html.escape(tr('Voir aussi les profils rencontrés', 'Also show seen profiles')) + '</a>')}</p>
 <div class='box ct-form'>
 <h2>{html.escape(tr('Ajouter un contact', 'Add a contact'))}</h2>
 <form method='GET' action='pb://action/contact-add'>
   <div class='row'>
-    <div><label>{html.escape(tr('Compte (npub, nprofile ou hex)', 'Account (npub, nprofile or hex)'))}</label><input type='text' name='account' placeholder='npub1…'></div>
-    <div><label>{html.escape(tr('Nom / surnom (optionnel)', 'Name / nickname (optional)'))}</label><input type='text' name='name' placeholder='Marcel'></div>
+    <div><label>{html.escape(tr('Compte (npub, nprofile ou hex)', 'Account (npub, nprofile or hex)'))}</label>
+      <input type='text' name='account' value='{account_val}' placeholder='npub1…'>
+      <a class='mini-btn' style='margin-top:6px;display:inline-block' href='pb://action/contact-scan-qr'>📷 {html.escape(tr('Lire un QR (image)', 'Read a QR (image)'))}</a>
+      <div class='note'>{html.escape(tr('Choisissez une capture d’écran ou une photo contenant le QR code du contact (npub).', 'Pick a screenshot or photo containing the contact QR code (npub).'))}</div>
+    </div>
+    <div><label>{html.escape(tr('Pseudo local (optionnel)', 'Local nickname (optional)'))}</label><input type='text' name='pseudo' placeholder='Marcel'></div>
+  </div>
+  <p class='note'>{html.escape(tr('Le pseudo public est celui que le contact a publié sur Nostr. Ce champ est votre étiquette locale, visible seulement par vous. Laissez-le vide pour afficher le pseudo public.', 'The public nickname is the one the contact published on Nostr. This field is your local label, visible only to you. Leave it empty to show the public nickname.'))}</p>
+  <div class='row'>
+    <div><label>{html.escape(tr('Prénom (optionnel)', 'First name (optional)'))}</label><input type='text' name='first_name' placeholder='Marcel'></div>
+    <div><label>{html.escape(tr('Nom (optionnel)', 'Last name (optional)'))}</label><input type='text' name='last_name' placeholder='Dupont'></div>
   </div>
   <label>{html.escape(tr('Note libre (pour vous souvenir)', 'Free note (to remember)'))}</label>
   <textarea name='note' placeholder='{html.escape(tr('Rencontré à la brocante, vend des vélos, à rappeler en septembre…', 'Met at the flea market, sells bikes, follow up in September…'), quote=True)}'></textarea>
@@ -5286,9 +6314,18 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
     def _news_feed_id(self, url: str) -> str:
         return hashlib.sha1((url or "").strip().lower().encode("utf-8", "ignore")).hexdigest()[:12]
 
-    def _news_section_html(self, feed: dict, items_html: str = "", loading: bool = False, error: str = "", lang: str = None) -> str:
+    def _news_items_html(self, items) -> str:
+        lis = []
+        for it in (items or []):
+            t = html.escape(html.unescape(str((it or {}).get('title') or '')))
+            u = html.escape(str((it or {}).get('url') or ''))
+            if t and u:
+                lis.append(f"<li><a href='{u}'>{t}</a></li>")
+        return "<ul>" + "".join(lis) + "</ul>" if lis else ""
+
+    def _news_section_html(self, feed: dict, items_html: str = "", loading: bool = False, error: str = "", lang: str = None, ts: float = 0) -> str:
         lang = normalize_lang(lang or self._effective_lang())
-        name = html.escape(feed.get('name', '') or feed.get('url', ''))
+        name = html.escape(html.unescape(str(feed.get('name', '') or feed.get('url', ''))))
         url = feed.get('url', '')
         esc_url = html.escape(url)
         feed_id = self._news_feed_id(url)
@@ -5298,15 +6335,26 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
         delete_label = html.escape(i18n_t(lang, 'news.delete_feed'), quote=True)
         if loading:
             inner = "<p class='note'>" + html.escape(i18n_t(lang, 'news.loading_feed')) + "</p>"
+        elif error and items_html:
+            inner = (items_html + "<p class='note'>⚠ " + html.escape(i18n_t(lang, 'common.error')) +
+                     " : " + html.escape(error) + "</p>")
         elif error:
             inner = f"<p class='note'>{html.escape(i18n_t(lang, 'common.error'))} : {html.escape(error)}</p>"
         elif items_html:
             inner = items_html
         else:
             inner = "<p class='note'>" + html.escape(i18n_t(lang, 'news.not_loaded')) + "</p>"
+        try:
+            last_txt = time.strftime('%d/%m/%Y %H:%M', time.localtime(float(ts))) if ts else ''
+        except Exception:
+            last_txt = ''
+        if last_txt:
+            last_txt = ('Dernière actualisation : ' if lang != 'en' else 'Last refreshed: ') + last_txt
+        else:
+            last_txt = ('Jamais actualisé' if lang != 'en' else 'Not refreshed yet')
         return (
             f"<div class='box' id='feed-{feed_id}'>"
-            f"<div class='row'><div><h2>{name}</h2><p class='note'>{esc_url}</p></div>"
+            f"<div class='row'><div><h2>{name}</h2><p class='note'>{esc_url} · {html.escape(last_txt)}</p></div>"
             f"<div style='display:flex;gap:8px;align-items:center;flex-shrink:0'>"
             f"<a class='pb-reload-feed' href='{refresh}' title='{reload_label}' aria-label='{reload_label}' "
             f"style='display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid var(--border);"
@@ -5319,13 +6367,105 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
             "</div>"
         )
 
+    def news_cache_available(self) -> bool:
+        try:
+            from core.rss import load_news_cache
+            for entry in (load_news_cache(self.base_dir) or {}).values():
+                if (entry or {}).get('items'):
+                    return True
+        except Exception:
+            pass
+        return False
+
     def render_news_page(self, loading: bool = False, sections_html: str = "", loading_feed: str = "") -> str:
         lang = self._effective_lang()
         feeds = load_feeds(self.base_dir)
         path = html.escape(str(feeds_path(self.base_dir)))
         title = i18n_t(lang, 'news.title')
         refresh_label = html.escape(i18n_t(lang, 'news.refresh_all'), quote=True)
+        # Restore the last successful fetch from disk so the page is not empty after a restart.
+        try:
+            from core.rss import load_news_cache
+            for _k, _entry in (load_news_cache(self.base_dir) or {}).items():
+                if _k in self.news_cache:
+                    continue
+                _items = (_entry or {}).get('items') or []
+                _html = self._news_items_html(_items)
+                if _html:
+                    self.news_cache[_k] = {
+                        "html": _html,
+                        "error": "",
+                        "ts": float((_entry or {}).get('ts') or 0),
+                    }
+        except Exception:
+            pass
 
+        try:
+            from core.feed_catalog import catalog_by_category
+            _cat_map = catalog_by_category()
+        except Exception:
+            _cat_map = {}
+        _last_ts = 0.0
+        for _f in feeds:
+            _c = self.news_cache.get((_f.get('url') or '').strip().lower()) or {}
+            try:
+                _last_ts = max(_last_ts, float(_c.get('ts') or 0))
+            except Exception:
+                pass
+        if _last_ts:
+            _last_refresh_txt = ('Dernière actualisation : ' if lang != 'en' else 'Last refreshed: ') + time.strftime('%d/%m/%Y %H:%M', time.localtime(_last_ts))
+        else:
+            _last_refresh_txt = ('Aucune actualisation enregistrée' if lang != 'en' else 'No refresh recorded yet')
+        _subscribed = {str(f.get('url') or '').lower() for f in feeds}
+        _cat_blocks = []
+        for _cat, _items in _cat_map.items():
+            _rows = []
+            for _f in _items:
+                _u = str(_f.get('url') or '')
+                _n = str(_f.get('name') or _u)
+                if _u.lower() in _subscribed:
+                    _act = "<span class='note'>" + html.escape('Abonné' if lang != 'en' else 'Subscribed') + "</span>"
+                else:
+                    _act = ("<a class='mini-btn' href='pb://action/add-feed?name=" + quote(_n, safe='') +
+                            "&url=" + quote(_u, safe='') + "'>" + html.escape("S'abonner" if lang != 'en' else 'Subscribe') + "</a>")
+                _rows.append(
+                    "<div class='cat-row'><div class='cat-meta'><strong>" + html.escape(_n) + "</strong>" +
+                    "<div class='note' style='word-break:break-all'>" + html.escape(_u) + "</div></div>" + _act + "</div>"
+                )
+            _bulk = ("<div style='margin:8px 0'><a class='mini-btn' href='pb://action/news-catalog-add?category=" +
+                     quote(_cat, safe='') + "'>" + html.escape('Tout ajouter' if lang != 'en' else 'Add all') + "</a></div>")
+            _cat_blocks.append(
+                "<details class='cat'><summary>" + html.escape(_cat) + " (" + str(len(_items)) + ")</summary>" +
+                _bulk + "".join(_rows) + "</details>"
+            )
+        catalog_html = ("<div class='box'><h2>" + html.escape('Catalogue de sources' if lang != 'en' else 'Source catalog') + "</h2>" +
+                        "<p class='note'>" + html.escape(
+                            'Flux connus, classés par thème. Abonnez-vous à ceux qui vous intéressent ; vous pouvez toujours ajouter un flux personnalisé plus bas. Certains flux peuvent avoir changé ou fermé : un message d’erreur s’affichera à la place des articles.' if lang != 'en' else
+                            'Known feeds by topic. Subscribe to the ones you like; you can still add a custom feed below. Some feeds may have changed or closed: an error message will appear instead of articles.'
+                        ) + "</p>" +
+                        "<input type='text' id='cat-filter' placeholder='" + html.escape('Filtrer les sources…' if lang != 'en' else 'Filter sources…', quote=True) + "' style='max-width:420px'>" +
+                        "<div id='cat-list'>" + "".join(_cat_blocks) + "</div></div>")
+        catalog_css = """<style>
+.cat{margin:8px 0;border:1px solid var(--border);border-radius:10px;padding:8px 10px;background:var(--surface2)}
+.cat summary{cursor:pointer;font-weight:700}
+.cat-row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)}
+.cat-row:last-child{border-bottom:0}
+.cat-meta{min-width:0}
+.mini-btn{display:inline-block;padding:4px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;font-size:12px;line-height:1.4}
+.mini-btn:hover{border-color:var(--accent);text-decoration:none}
+</style>
+<script>
+(function(){
+  var inp=document.getElementById('cat-filter');
+  if(!inp) return;
+  inp.addEventListener('input', function(){
+    var q=(this.value||'').toLowerCase();
+    document.querySelectorAll('#cat-list .cat-row').forEach(function(row){
+      row.style.display = (!q || row.textContent.toLowerCase().indexOf(q)>=0) ? '' : 'none';
+    });
+  });
+})();
+</script>"""
         if sections_html:
             body = sections_html
         else:
@@ -5340,34 +6480,125 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
                 # Keep cached titles visible during refresh; show loading only when nothing cached yet.
                 show_loading = is_loading and not items_html
                 show_err = '' if is_loading else err
-                rows.append(self._news_section_html(feed, items_html=items_html, loading=show_loading, error=show_err, lang=lang))
+                rows.append(self._news_section_html(feed, items_html=items_html, loading=show_loading, error=show_err, lang=lang, ts=float((cached or {}).get('ts') or 0)))
                 if is_loading and items_html:
                     rows[-1] = rows[-1].replace("<div class='feed-body'>", "<div class='feed-body'><p class='note'>" + html.escape(i18n_t(lang,'news.refreshing')) + "</p>", 1)
             body = "\n".join(rows) if rows else "<div class='box'><p>" + html.escape(i18n_t(lang,'news.no_source')) + "</p></div>"
 
         return """<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>""" + html.escape(title) + """</title>
-""" + self._page_style() + """
+""" + self._page_style() + catalog_css + """
 </head>
 <body><div class='wrap'>
 """ + self._local_nav(lang, 'news') + """
 <h1 style='display:flex;align-items:center;gap:10px;margin-bottom:10px'>""" + html.escape(title) + """ <a href='pb://news?refresh=1' title='""" + refresh_label + """' aria-label='""" + refresh_label + """' style='display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid var(--border);border-radius:10px;background:var(--surface2);color:var(--accent);text-decoration:none;font-size:18px;line-height:1'>&#8635;</a></h1>
+<p class='note' style='margin:-4px 0 12px 0'>""" + html.escape(_last_refresh_txt) + """</p>
+
+<div class='box'>
+  <h2>""" + html.escape('Rechercher dans l’actualité' if lang != 'en' else 'Search the news') + """</h2>
+  <form method='GET' action='pb://action/news-search' style='display:flex;gap:8px;flex-wrap:wrap;align-items:end'>
+    <div style='flex:1;min-width:220px'>
+      <label>""" + html.escape('Mots-clés' if lang != 'en' else 'Keywords') + """</label>
+      <input type='text' name='q' placeholder='""" + html.escape('sujet, lieu, personne…' if lang != 'en' else 'topic, place, person…', quote=True) + """'>
+    </div>
+    <div>
+      <label>""" + html.escape('Source' if lang != 'en' else 'Source') + """</label>
+      <select name='src'>
+        <option value='news'>""" + html.escape('Actualités (ProAppli)' if lang != 'en' else 'News (ProAppli)') + """</option>
+        <option value='web'>""" + html.escape('Web (ProAppli)' if lang != 'en' else 'Web (ProAppli)') + """</option>
+        <option value='wordpress'>WordPress.com</option>
+        <option value='mastodon'>Mastodon (hashtag)</option>
+      </select>
+    </div>
+    <div><button type='submit'>""" + html.escape('Rechercher' if lang != 'en' else 'Search') + """</button></div>
+  </form>
+  <p class='note' style='margin-top:8px'>""" + html.escape(
+      'Les résultats s’ouvrent dans un nouvel onglet. Mastodon fonctionne par hashtag sans compte ; WordPress.com cherche des articles de blogs. Les liens « Flux RSS » peuvent être ajoutés comme source ci-dessous.' if lang != 'en' else
+      'Results open in a new tab. Mastodon works by hashtag without an account; WordPress.com searches blog articles. “RSS feed” links can be added as sources below.'
+  ) + """</p>
+</div>
 
 """ + body + """
 
 <div class='box'>
+  <h2>""" + html.escape('S’abonner à un flux' if lang != 'en' else 'Subscribe to a feed') + """</h2>
+  <form method='GET' action='pb://action/subscribe-feed'>
+    <input type='hidden' name='back' value='news'>
+    <label>""" + html.escape('Adresse d’un site, d’un article ou d’une chaîne Telegram' if lang != 'en' else 'Site, article or Telegram channel URL') + """</label>
+    <input type='text' name='url' placeholder='https://site.fr/article ou https://t.me/s/chaine'>
+    <button type='submit'>""" + html.escape('S’abonner' if lang != 'en' else 'Subscribe') + """</button>
+  </form>
+  <p class='note' style='margin-top:8px'>""" + html.escape(
+      'Private Browser cherche automatiquement le flux RSS/Atom de la page. Pratique aussi pour une source citée dans un post Nostr.' if lang != 'en' else
+      'Private Browser automatically finds the page RSS/Atom feed. Also useful for a source linked in a Nostr post.'
+  ) + """</p>
+</div>
+
+<div class='box'>
   <h2>""" + html.escape(i18n_t(lang,'news.add_source')) + """</h2>
+  <p class='note' style='margin-top:0'>""" + html.escape(
+      'Flux RSS ou chaîne Telegram publique (ex. @chaine ou https://t.me/s/chaine).' if lang != 'en' else
+      'RSS feed or public Telegram channel (e.g. @channel or https://t.me/s/channel).'
+  ) + """</p>
   <form method='GET' action='pb://action/add-feed'>
     <label>""" + html.escape(i18n_t(lang,'common.name_optional')) + """</label>
     <input type='text' name='name' placeholder='""" + html.escape(i18n_t(lang,'news.feed_name_placeholder'), quote=True) + """'>
     <label>""" + html.escape(i18n_t(lang,'news.feed_url')) + """</label>
-    <input type='text' name='url' placeholder='https://example.com/rss.xml'>
+    <input type='text' name='url' placeholder='https://example.com/rss.xml ou https://t.me/s/chaine'>
     <button type='submit'>""" + html.escape(i18n_t(lang,'common.add')) + """</button>
   </form>
 </div>
 
+""" + catalog_html + """
+
 <p class='note' style='margin-top:18px'>""" + html.escape(i18n_t(lang,'news.intro', path=path)) + """</p>
 </div>{self._local_footer(lang)}
 </body></html>"""
+
+    def _subscribe_feed_async(self, url: str, back: str = 'news', channel: str = '', peer: str = ''):
+        tab = self.current_tab()
+        def work():
+            ok = False
+            msg = ''
+            try:
+                from core.rss import discover_feed, add_feed
+                if not url:
+                    raise RuntimeError('Adresse vide.')
+                feed = discover_feed(url)
+                if not feed:
+                    raise RuntimeError('Aucun flux RSS/Atom détecté pour cette adresse. Vous pouvez ajouter le flux manuellement ci-dessous.')
+                add_feed(self.base_dir, feed, feed)
+                ok = True
+                msg = 'Abonnement ajouté : ' + feed
+            except Exception as e:
+                msg = str(e)
+            def done():
+                if back == 'forums':
+                    self._nostr_set_status('forums', ok, msg)
+                    try:
+                        if tab and getattr(tab, '_internal_uri', '').startswith('pb://forums'):
+                            tab.webview.load_html(self.render_forums_page(query={'channel': channel or 'nostrfr'}), None)
+                    except Exception:
+                        pass
+                elif back == 'dm':
+                    self._nostr_set_status('dm', ok, msg)
+                    try:
+                        if tab and getattr(tab, '_internal_uri', '').startswith('pb://dm'):
+                            tab.webview.load_html(self.render_dm_page(query={'peer': peer}), None)
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        self._message('Flux RSS', msg)
+                    except Exception:
+                        pass
+                    try:
+                        if tab:
+                            tab.load('pb://news')
+                    except Exception:
+                        pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
 
     def load_news_async(self, tab, only_url: str = ""):
         feeds = load_feeds(self.base_dir)
@@ -5379,26 +6610,42 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
                 key = (url or '').strip().lower()
                 if only_key and key != only_key:
                     continue
+                ts = time.time()
                 try:
                     items = fetch_feed(url, limit=7, timeout=6.0)
                     if items:
                         lis = []
                         for it in items:
-                            t = html.escape(it.get('title', ''))
+                            t = html.escape(html.unescape(it.get('title', '')))
                             u = html.escape(it.get('url', ''))
                             lis.append(f"<li><a href='{u}'>{t}</a></li>")
                         items_html = "<ul>" + "".join(lis) + "</ul>"
                         err = ""
+                        try:
+                            from core.rss import save_news_cache_entry
+                            save_news_cache_entry(self.base_dir, url, items, ts)
+                        except Exception:
+                            pass
                     else:
                         items_html = "<p class='note'>" + html.escape(i18n_t(self._effective_lang(), 'news.no_article')) + "</p>"
                         err = ""
                 except Exception as e:
+                    # Keep the last successful list visible and show the refresh error as a note.
                     items_html = ""
+                    ts = 0.0
+                    try:
+                        from core.rss import load_news_cache
+                        _disk = (load_news_cache(self.base_dir) or {}).get(key) or {}
+                        _items = _disk.get('items') or []
+                        items_html = self._news_items_html(_items)
+                        ts = float(_disk.get('ts') or 0)
+                    except Exception:
+                        pass
                     err = str(e)
                 self.news_cache[key] = {
                     "html": items_html,
                     "error": err,
-                    "ts": GLib.get_real_time(),
+                    "ts": ts,
                 }
                 # Progressive update: replace only this feed section in the DOM.
                 GLib.idle_add(self._apply_news_feed_html, tab, url)
@@ -5446,7 +6693,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
             if not feed:
                 return False
             cached = self.news_cache.get((feed_url or '').strip().lower(), {})
-            section = self._news_section_html(feed, items_html=cached.get('html', ''), error=cached.get('error', ''), lang=self._effective_lang())
+            section = self._news_section_html(feed, items_html=cached.get('html', ''), error=cached.get('error', ''), lang=self._effective_lang(), ts=float((cached or {}).get('ts') or 0))
             fid = self._news_feed_id(feed_url)
             js = "(function(){var el=document.getElementById('feed-%s'); if(el){el.outerHTML=%s;}})();" % (fid, json.dumps(section))
             try:
@@ -5998,7 +7245,7 @@ window.addEventListener("keydown",e=>{ if(["Space","ArrowUp"].includes(e.code)){
 reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
 })();
 </script>
-{self._local_footer(self._effective_lang())}
+""" + self._local_footer(self._effective_lang()) + """
 </body></html>"""
 
     def render_play_page(self) -> str:
@@ -6046,12 +7293,11 @@ reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
             },
             {
                 "name": "Mini Tanks",
-                "url": "pb://play/minitanks",
-                "desc": "Jeu intégré",
+                "url": "https://proappli.com/_play/minitanks/",
+                "desc": "Multijoueur, identité Nostr, classement",
                 "icon": "💥",
                 "bg": "linear-gradient(135deg,#4a4a2a,#8a8a52)",
                 "art": "■ 💥 ■",
-                "local": True,
             },
             {
                 "name": "Pingouins",
@@ -6321,15 +7567,44 @@ button.game-card{width:170px;padding:0;text-align:left;font:inherit}
         path = html.escape(str(radios_path(self.base_dir)))
 
         cards = []
+        def _flag_emoji(cc):
+            cc = str(cc or '').strip().upper()
+            if cc == 'UK':
+                cc = 'GB'
+            if len(cc) != 2 or not cc.isalpha():
+                return ''
+            try:
+                return ''.join(chr(0x1F1E6 + ord(ch) - 65) for ch in cc)
+            except Exception:
+                return ''
+
         for r in radios:
-            name = html.escape(r.get('name', ''))
+            name_raw = r.get('name', '') or ''
+            name = html.escape(name_raw)
+            country = str(r.get('country') or '').strip().upper()
+            flag = _flag_emoji(country)
+            flag_html = f"<span class='radio-flag' title='{html.escape(country, quote=True)}'>{flag}</span>" if flag else ""
             url = r.get('url', '')
             esc_url = html.escape(url, quote=True)
             remove = "pb://action/remove-radio?url=" + quote(url, safe='')
+            logo = str(r.get('logo') or '').strip()
+            initial = html.escape((name_raw.strip() or '?')[:1].upper())
+            if logo:
+                logo_html = (
+                    "<span class='radio-logo-wrap'>"
+                    "<span class='radio-logo radio-logo-ph'>" + initial + "</span>"
+                    "<img class='radio-logo radio-logo-img' src='" + html.escape(logo, quote=True) + "' alt='' loading='lazy' onerror=\"this.remove()\">"
+                    "</span>"
+                )
+            else:
+                logo_html = "<div class='radio-logo radio-logo-ph'>" + initial + "</div>"
             cards.append(
                 "<div class='radio-card'>"
-                "<div class='radio-top'><div class='radio-name'>" + name + "</div>"
-                "<a class='radio-del' href='" + remove + "' title='Supprimer'>×</a></div>"
+                "<div class='radio-top'>"
+                "<div class='radio-head'>" + logo_html + "<div class='radio-name'>" + name + "</div></div>"
+                "<div class='radio-actions'>" + flag_html +
+                "<a class='radio-del' href='" + remove + "' title='Supprimer'>×</a>"
+                "</div></div>"
                 "<audio controls preload='none' src='" + esc_url + "'></audio>"
                 "</div>"
             )
@@ -6362,7 +7637,26 @@ button.game-card{width:170px;padding:0;text-align:left;font:inherit}
 .radio-name{font-weight:700;font-size:14px;line-height:1.3;word-break:break-word}
 .radio-del{color:var(--muted);text-decoration:none;font-size:18px;line-height:1;padding:0 2px}
 .radio-del:hover{color:#c33;text-decoration:none}
+.radio-fav{color:var(--muted);text-decoration:none;font-size:18px;line-height:1;padding:0 2px}
+.radio-fav.is-fav{color:#e0a800}
+.radio-fav:hover{text-decoration:none;color:#e0a800}
+.radio-head{display:flex;gap:10px;align-items:center;min-width:0}
+.radio-logo{width:48px;height:48px;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#fff;flex:0 0 auto}
+.radio-logo-ph{display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--muted);background:var(--surface);font-size:20px}
+.radio-logo-wrap{position:relative;width:48px;height:48px;flex:0 0 auto}
+.radio-logo-img{position:absolute;inset:0;width:48px;height:48px;background:#fff}
+.radio-actions{display:flex;gap:6px;align-items:center;flex:0 0 auto}
+.radio-flag{font-size:20px;line-height:1}
 .radio-card audio{width:100%;height:36px}
+.music-alt{width:100%;border-collapse:collapse;font-size:14px}
+.music-alt th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--border)}
+.music-alt td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.music-alt tr:last-child td{border-bottom:0}
+.music-alt td:first-child{font-weight:700;white-space:nowrap}
+.music-alt td:last-child{white-space:nowrap}
+.music-alt a{color:var(--accent);text-decoration:none}
+.music-alt a:hover{text-decoration:underline}
+@media (max-width:700px){.music-alt td:first-child,.music-alt td:last-child{white-space:normal}}
 """
         return """<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Webradios</title>
 """ + self._page_style(extra_css) + """
@@ -6370,7 +7664,14 @@ button.game-card{width:170px;padding:0;text-align:left;font:inherit}
 <body><div class='wrap'>
 """ + self._local_nav(lang, 'music') + """
 <h1>Webradios</h1>
-""" + current_html + """
+<div class='box'>
+  <div style='display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap'>
+    <h2 style='margin:0'>Mes webradios</h2>
+    <a class='radio-fav' style='font-size:13px;color:var(--accent);text-decoration:none' href='pb://action/radio-fetch-logos'>🔎 Chercher les logos</a>
+  </div>
+  <p class='note'>Les logos sont récupérés à la demande via l’annuaire Radio Browser, puis mis en cache localement.</p>
+  """ + current_html + """
+</div>
 
 <div class='box'>
   <h2>Ajouter une webradio (liste prête)</h2>
@@ -6395,10 +7696,31 @@ button.game-card{width:170px;padding:0;text-align:left;font:inherit}
   </form>
 </div>
 
-<div class='box'><h2>Alternatives</h2><p class='note'>Enable "Alternative frontends" in Tools to redirect supported links (YouTube/Reddit/X/Instagram) to privacy frontends.</p>
-<ul><li><a href='https://music.youtube.com'>YouTube Music</a> (redirects to Hyperpipe when enabled)</li><li><a href='https://www.youtube.com'>YouTube</a> (redirects to Piped when enabled)</li></ul></div>
+<div class='box'>
+  <h2>Music web</h2>
+  <div style='overflow-x:auto'>
+    <table class='music-alt'>
+      <thead><tr><th>Site</th><th>Description</th><th>URL</th></tr></thead>
+      <tbody>
+        <tr><td>Jamendo</td><td>Artistes indépendants, écoute et téléchargement légaux</td><td><a href='https://www.jamendo.com' target='_blank' rel='noopener noreferrer'>jamendo.com</a></td></tr>
+        <tr><td>Dogmazic</td><td>Musique libre francophone, 35 licences</td><td><a href='https://dogmazic.net' target='_blank' rel='noopener noreferrer'>dogmazic.net</a></td></tr>
+        <tr><td>ccMixter</td><td>Compositions Creative Commons réutilisables</td><td><a href='https://ccmixter.org' target='_blank' rel='noopener noreferrer'>ccmixter.org</a></td></tr>
+        <tr><td>Free Music Archive</td><td>Archive de musique libre</td><td><a href='https://freemusicarchive.org' target='_blank' rel='noopener noreferrer'>freemusicarchive.org</a></td></tr>
+        <tr><td>Internet Archive (audio)</td><td>Musique libre et domaine public</td><td><a href='https://archive.org/details/audio' target='_blank' rel='noopener noreferrer'>archive.org/details/audio</a></td></tr>
+        <tr><td>Musopen</td><td>Classique et domaine public</td><td><a href='https://musopen.org' target='_blank' rel='noopener noreferrer'>musopen.org</a></td></tr>
+        <tr><td>Au Bout du Fil</td><td>Musiques libres de droits, sous conditions</td><td><a href='https://www.auboutdufil.com' target='_blank' rel='noopener noreferrer'>auboutdufil.com</a></td></tr>
+        <tr><td>Pixabay Music</td><td>Musiques libres de droits, sans inscription</td><td><a href='https://pixabay.com/music/' target='_blank' rel='noopener noreferrer'>pixabay.com/music</a></td></tr>
+        <tr><td>Ziklibrenbib</td><td>Sélections de musique libre pour médiathèques</td><td><a href='https://ziklibrenbib.fr' target='_blank' rel='noopener noreferrer'>ziklibrenbib.fr</a></td></tr>
+        <tr><td>Bandcamp</td><td>Écoute avant achat, artiste payé directement</td><td><a href='https://bandcamp.com' target='_blank' rel='noopener noreferrer'>bandcamp.com</a></td></tr>
+        <tr><td>SoundCloud</td><td>Créateurs émergents, téléchargement selon l’artiste</td><td><a href='https://soundcloud.com' target='_blank' rel='noopener noreferrer'>soundcloud.com</a></td></tr>
+        <tr><td>Audiomack</td><td>Streaming à la demande, peu de pub</td><td><a href='https://audiomack.com' target='_blank' rel='noopener noreferrer'>audiomack.com</a></td></tr>
+        <tr><td>YouTube Music</td><td>Streaming musical (redirige vers Hyperpipe si activé)</td><td><a href='https://music.youtube.com' target='_blank' rel='noopener noreferrer'>music.youtube.com</a></td></tr>
+        <tr><td>YouTube</td><td>Vidéos et musique (redirige vers Piped si activé)</td><td><a href='https://www.youtube.com' target='_blank' rel='noopener noreferrer'>youtube.com</a></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
 
-<p class='note'>Page locale. Une seule radio peut jouer à la fois. Fichier local : """ + path + """</p>
 </div>
 <script>
 document.addEventListener('play', function(e){
@@ -6411,7 +7733,7 @@ document.addEventListener('play', function(e){
   });
 }, true);
 </script>
-{self._local_footer(self._effective_lang())}
+""" + self._local_footer(self._effective_lang()) + """
 </body></html>"""
 
     def handle_home_action(self, url: str):
@@ -6488,11 +7810,110 @@ document.addEventListener('play', function(e){
                 self._refresh_bookmarks_sidebar()
             self.open_url('pb://home')
             return
+        if action == 'subscribe-feed':
+            url = (qs.get('url', [''])[0] or '').strip()
+            back = (qs.get('back', [''])[0] or 'news').strip().lower()
+            channel = (qs.get('channel', [''])[0] or '').strip()
+            peer = (qs.get('peer', [''])[0] or '').strip()
+            self._subscribe_feed_async(url, back=back, channel=channel, peer=peer)
+            return
+        if action == 'news-search':
+            q = (qs.get('q', [''])[0] or '').strip()
+            src = (qs.get('src', [''])[0] or 'news').strip().lower()
+            if not q:
+                self.open_url('pb://news')
+                return
+            if src == 'wordpress':
+                url = 'https://wordpress.com/read/search?q=' + quote(q, safe='')
+                self.open_url_in_new_tab(url)
+                return
+            if src == 'mastodon':
+                tag = q.lstrip('#').strip().replace(' ', '')
+                if not tag:
+                    self.open_url('pb://news')
+                    return
+                url = 'https://mastodon.social/tags/' + quote(tag, safe='')
+                self.open_url_in_new_tab(url)
+                return
+            typ = 'web' if src == 'web' else 'news'
+            lang = (getattr(self.settings, 'language', None) or self._effective_lang() or 'fr')
+            if lang not in ('fr', 'en'):
+                lang = 'fr'
+            url = ('https://proappli.com/websearch.php?q=' + quote(q, safe='') +
+                   '&type=' + typ + '&lang=' + lang + '&format=html')
+            self.open_url_in_new_tab(url)
+            return
+        if action == 'backup-export-csv':
+            import os
+            ident = self._active_identity()
+            if ident is None or not (getattr(ident, 'nsec', '') or '').strip():
+                self._message("Sauvegarde", "Aucune clé privée locale à exporter.")
+                return
+            chooser = Gtk.FileChooserDialog(title="Exporter pour KeePassXC (CSV)", parent=self, action=Gtk.FileChooserAction.SAVE)
+            chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
+            chooser.set_current_name("private-browser-recovery.csv")
+            try:
+                chooser.set_current_folder(os.path.expanduser("~"))
+            except Exception:
+                pass
+            r = chooser.run()
+            filename = chooser.get_filename()
+            chooser.destroy()
+            if r != Gtk.ResponseType.OK or not filename:
+                return
+            if not filename.lower().endswith('.csv'):
+                filename += '.csv'
+            try:
+                import csv
+                npub = (getattr(ident, 'npub', '') or '')
+                name = (getattr(ident, 'name', '') or '')
+                with open(filename, 'w', encoding='utf-8', newline='') as fh:
+                    w = csv.writer(fh)
+                    w.writerow(["Group", "Title", "Username", "Password", "URL", "Notes"])
+                    w.writerow([
+                        "Private Browser",
+                        "Private Browser — Clé de récupération",
+                        name or npub,
+                        ident.nsec,
+                        "",
+                        "npub: " + npub + "\nProfil: " + name + "\nConservez cette clé hors ligne. Importez ce fichier dans KeePassXC puis supprimez-le.",
+                    ])
+                try:
+                    os.chmod(filename, 0o600)
+                except Exception:
+                    pass
+                self._message("Sauvegarde", "Fichier créé : " + filename + "\n\nDans KeePassXC : Base de données → Importer → CSV, puis supprimez le fichier CSV.")
+            except Exception as e:
+                self._message("Sauvegarde", str(e))
+            return
+        if action == 'backup-mark-done':
+            try:
+                ident = self._active_identity()
+                if ident is not None:
+                    ident.backup_done_at = time.strftime('%Y-%m-%dT%H:%M:%S%z')
+                    upsert_identity(self.identity_store, ident)
+                    save_identity_store(self.base_dir, self.identity_store)
+            except Exception:
+                pass
+            self.open_url('pb://backup')
+            return
+        if action == 'news-catalog-add':
+            cat = (qs.get('category', [''])[0] or '').strip()
+            try:
+                from core.feed_catalog import catalog_by_category
+                for item in catalog_by_category().get(cat, []):
+                    add_feed(self.base_dir, item.get('name') or item.get('url'), item.get('url') or '')
+            except Exception:
+                pass
+            self.open_url('pb://news')
+            return
         if action == 'add-feed':
             feed_url = (qs.get('url', [''])[0] or '').strip()
             name = (qs.get('name', [''])[0] or '').strip() or feed_url
             if feed_url:
-                if not feed_url.startswith(('http://', 'https://')):
+                if feed_url.startswith('@'):
+                    feed_url = 'https://t.me/s/' + feed_url[1:]
+                elif not feed_url.startswith(('http://', 'https://')):
                     feed_url = 'https://' + feed_url
                 add_feed(self.base_dir, name, feed_url)
             # keep existing loaded sections in memory; show page and let user refresh new feed only
@@ -6521,16 +7942,17 @@ document.addEventListener('play', function(e){
         if action == 'add-radio':
             radio_url = (qs.get('url', [''])[0] or '').strip()
             name = (qs.get('name', [''])[0] or '').strip()
+            country = ''
             if radio_url:
                 if not radio_url.startswith(('http://', 'https://')):
                     radio_url = 'https://' + radio_url
-                if not name:
-                    # try to resolve from presets
-                    for r in preset_radios():
-                        if r.get('url','') == radio_url:
-                            name = f"{r.get('country','')} - {r.get('name','')}".strip(' -')
-                            break
-                add_radio(self.base_dir, name or radio_url, radio_url)
+                for r in preset_radios():
+                    if r.get('url', '') == radio_url:
+                        country = str(r.get('country') or '').upper()
+                        if not name:
+                            name = str(r.get('name') or '')
+                        break
+                add_radio(self.base_dir, name or radio_url, radio_url, country=country)
             self.open_url('pb://music')
             return
         if action == 'remove-radio':
@@ -6538,6 +7960,9 @@ document.addEventListener('play', function(e){
             if radio_url:
                 remove_radio(self.base_dir, radio_url)
             self.open_url('pb://music')
+            return
+        if action == 'radio-fetch-logos':
+            self._radio_fetch_logos_async(force=True)
             return
         if action == 'open':
             bm_url = (qs.get('url', [''])[0] or '').strip()
@@ -6643,6 +8068,11 @@ document.addEventListener('play', function(e){
         if action == 'videos-refresh-subs':
             self._videos_refresh_subs_async()
             return
+        if action == 'videos-download':
+            url = (qs.get('url', [''])[0] or '').strip()
+            fmt = (qs.get('fmt', [''])[0] or 'mp4').strip().lower()
+            self._videos_download_dialog(url, fmt)
+            return
         if action == 'search':
             q = (qs.get('q', [''])[0] or '').strip()
             engine = (qs.get('engine', [''])[0] or '').strip()
@@ -6702,6 +8132,10 @@ document.addEventListener('play', function(e){
                 tab.webview.load_html(self.render_dm_page(query={'peer': peer}, loading=True), None)
             self._nostr_refresh_dm_async(peer=peer)
             return
+        if action == 'dm-attach-image':
+            peer = (qs.get('peer', [''])[0] or '').strip()
+            self._dm_attach_image(peer)
+            return
         if action == 'dm-send':
             to = (qs.get('to', [''])[0] or '').strip()
             msg = (qs.get('msg', [''])[0] or '').strip()
@@ -6714,6 +8148,17 @@ document.addEventListener('play', function(e){
                 tab._internal_uri = 'pb://dm'
                 tab.webview.load_html(self.render_dm_page(query={'peer': to, 'to': to}, loading=True), None)
             self._nostr_send_dm_async(to, msg, peer=to)
+            return
+        if action in ('dm-zap', 'zap'):
+            peer = (qs.get('peer', [''])[0] or qs.get('pubkey', [''])[0] or '').strip()
+            try:
+                self._dm_zap_dialog(peer)
+            except Exception as e:
+                self._message('Zap', str(e))
+            return
+        if action == 'forum-attach-image':
+            channel = (qs.get('channel', [''])[0] or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
+            self._forum_attach_image(channel)
             return
         if action == 'forum-sync':
             channel = (qs.get('channel', [''])[0] or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
@@ -6803,9 +8248,23 @@ document.addEventListener('play', function(e){
                 tab.webview.load_html(self.render_forums_page(query={'channel': channel}, loading=True), None)
             self._nostr_post_forum_async(msg, channel=channel, reply_to=reply_to, root_id=root_id, reply_pubkey=reply_pubkey)
             return
+        if action == 'contact-scan-qr':
+            decoded = ''
+            try:
+                decoded = self._nostr_scan_qr_dialog()
+            except Exception:
+                decoded = ''
+            if decoded:
+                self.open_url('pb://contacts?account=' + quote(decoded.strip(), safe=''))
+            else:
+                self.open_url('pb://contacts')
+            return
         if action == 'contact-add':
             account = (qs.get('account', [''])[0] or '').strip()
-            name = (qs.get('name', [''])[0] or '').strip()
+            pseudo = (qs.get('pseudo', [''])[0] or '').strip()
+            first_name = (qs.get('first_name', [''])[0] or '').strip()
+            last_name = (qs.get('last_name', [''])[0] or '').strip()
+            name = pseudo or (qs.get('name', [''])[0] or '').strip()
             note = (qs.get('note', [''])[0] or '').strip()
             if not account:
                 self.open_url('pb://contacts?ok=0&msg=' + quote('Compte requis (npub, nprofile ou hex).', safe=''))
@@ -6829,9 +8288,12 @@ document.addEventListener('play', function(e){
                 display = str(prof.get('display_name') or prof.get('name') or '').strip()
             except Exception:
                 display = ''
+            full_name = (first_name + ' ' + last_name).strip()
+            nickname = name or full_name
+            display_name = full_name or display or nickname
             from core.storage import set_contact_details
-            set_contact_details(self.base_dir, pk, nickname=name, notes=note, npub=npub,
-                                display_name=(display or None))
+            set_contact_details(self.base_dir, pk, nickname=nickname or None, notes=note, npub=npub,
+                                display_name=(display_name or None))
             self.open_url('pb://contacts?ok=1&msg=' + quote('Contact ajouté.', safe=''))
             return
         if action == 'contact-edit':
@@ -7406,6 +8868,18 @@ document.addEventListener('play', function(e){
     def _avatar_pixbuf(self, ident, size: int = 48):
         """Load (or generate) the avatar of an identity as a GdkPixbuf.Pixbuf."""
         try:
+            # Single rule: avatar = deterministic drawing from the npub.
+            try:
+                from core.avatars import render_avatar_svg
+                svg = render_avatar_svg(f"{ident.npub or ident.id}", DEFAULT_AVATAR_STYLE)
+                loader = GdkPixbuf.PixbufLoader.new()
+                loader.write(svg.encode("utf-8"))
+                loader.close()
+                pix = loader.get_pixbuf()
+                if pix is not None:
+                    return pix
+            except Exception:
+                pass
             path = None
             if ident.avatar_path:
                 cand = self.base_dir / ident.avatar_path
@@ -7415,7 +8889,7 @@ document.addEventListener('play', function(e){
                 path = generate_avatar(
                     self.base_dir,
                     ident.id,
-                    f"{ident.name}|{ident.role}|{ident.npub}|{ident.i2p_destination}",
+                    f"{ident.npub or ident.id}",
                     DEFAULT_AVATAR_STYLE,
                 )
                 ident.avatar_path = str(path.relative_to(self.base_dir))
@@ -7451,14 +8925,32 @@ document.addEventListener('play', function(e){
         role_entry.set_placeholder_text("Rôle / libellé (ex: perso, famille, anonyme)")
         preview = Gtk.Image()
         preview.set_pixel_size(64)
+
+        # Pre-generate the Nostr keys so the avatar preview is already based on the final npub.
+        pre_npub = ""
+        pre_nsec = ""
         try:
-            sample_svg = render_avatar_svg("aperçu|open-peeps", DEFAULT_AVATAR_STYLE)
-            loader = GdkPixbuf.PixbufLoader.new()
-            loader.write(sample_svg.encode("utf-8"))
-            loader.close()
-            preview.set_from_pixbuf(loader.get_pixbuf())
+            from core.nostr_nip import keypair_nip19
+            pre_nsec, pre_npub, _sk, _pk = keypair_nip19()
         except Exception:
-            pass
+            pre_npub = ""
+            pre_nsec = ""
+
+        def _update_preview(*_args):
+            # Avatar derived from the npub (unique identity), not the nickname.
+            try:
+                seed = pre_npub or "preview"
+                svg = render_avatar_svg(seed, DEFAULT_AVATAR_STYLE)
+                loader = GdkPixbuf.PixbufLoader.new()
+                loader.write(svg.encode("utf-8"))
+                loader.close()
+                pix = loader.get_pixbuf()
+                if pix:
+                    preview.set_from_pixbuf(pix)
+            except Exception:
+                pass
+
+        _update_preview()
 
         grid = Gtk.Grid(column_spacing=8, row_spacing=8)
         grid.attach(Gtk.Label(label="Nom"), 0, 0, 1, 1)
@@ -7481,8 +8973,11 @@ document.addEventListener('play', function(e){
             self._message("Compte", "Nom requis.")
             return
         ident = create_identity(name=name, role=role, avatar_style=style)
+        if pre_npub and pre_nsec:
+            ident.npub = pre_npub
+            ident.nsec = pre_nsec
         try:
-            p = generate_avatar(self.base_dir, ident.id, f"{ident.name}|{ident.role}|{ident.npub}|{ident.i2p_destination}", style)
+            p = generate_avatar(self.base_dir, ident.id, f"{ident.npub or ident.id}", style)
             ident.avatar_path = str(p.relative_to(self.base_dir))
         except Exception:
             ident.avatar_path = ""
@@ -7496,9 +8991,9 @@ document.addEventListener('play', function(e){
         dialog = Gtk.Dialog(title="Identités / comptes (Nostr + I2P)", transient_for=self, flags=0)
         dialog.add_button("Fermer", Gtk.ResponseType.CLOSE)
         dialog.add_button("Activer", Gtk.ResponseType.OK)
-        dialog.add_button("Nouvel avatar", Gtk.ResponseType.APPLY)
         dialog.add_button("Copier npub", 100)
         dialog.add_button("Importer nsec", 101)
+        dialog.add_button("Modifier", 102)
         dialog.add_button("Supprimer", Gtk.ResponseType.REJECT)
         box = dialog.get_content_area()
         box.set_border_width(8)
@@ -7589,7 +9084,7 @@ document.addEventListener('play', function(e){
             resp = dialog.run()
             sel = tree.get_selection()
             model, it = sel.get_selected()
-            if it is None and resp in (Gtk.ResponseType.OK, Gtk.ResponseType.APPLY, Gtk.ResponseType.REJECT):
+            if it is None and resp in (Gtk.ResponseType.OK, Gtk.ResponseType.APPLY, Gtk.ResponseType.REJECT, 102):
                 continue
             if resp == Gtk.ResponseType.OK and it is not None:
                 ident_id = model[it][0]
@@ -7599,6 +9094,62 @@ document.addEventListener('play', function(e){
                 self._message("Compte actif", f"Compte actif: {self.identity.label if self.identity else '-'}")
                 refill()
                 continue
+            if resp == 103 and it is not None:
+                ident_id = model[it][0]
+                ident = next((x for x in self.identity_store.identities if x.id == ident_id), None)
+                if ident:
+                    try:
+                        p = generate_avatar(self.base_dir, ident.id, f"{ident.npub or ident.id}", DEFAULT_AVATAR_STYLE)
+                        ident.avatar_path = str(p.relative_to(self.base_dir))
+                        upsert_identity(self.identity_store, ident)
+                        save_identity_store(self.base_dir, self.identity_store)
+                        refill()
+                        for row in store:
+                            if row[0] == ident_id:
+                                tree.get_selection().select_iter(row.iter)
+                                break
+                    except Exception:
+                        pass
+                continue
+            if resp == 102 and it is not None:
+                ident_id = model[it][0]
+                ident = next((x for x in self.identity_store.identities if x.id == ident_id), None)
+                if ident:
+                    dlg = Gtk.Dialog(title="Modifier le profil", transient_for=dialog, flags=0)
+                    dlg.add_button("Annuler", Gtk.ResponseType.CANCEL)
+                    dlg.add_button("Enregistrer", Gtk.ResponseType.OK)
+                    area = dlg.get_content_area()
+                    area.set_border_width(10)
+                    area.set_spacing(8)
+                    name_entry = Gtk.Entry()
+                    name_entry.set_text(ident.name or "")
+                    role_entry = Gtk.Entry()
+                    role_entry.set_text(ident.role or "")
+                    area.pack_start(Gtk.Label(label="Nom / pseudo (publié sur Nostr)"), False, False, 0)
+                    area.pack_start(name_entry, False, False, 0)
+                    area.pack_start(Gtk.Label(label="Rôle (local, non publié)"), False, False, 0)
+                    area.pack_start(role_entry, False, False, 0)
+                    dlg.show_all()
+                    r = dlg.run()
+                    new_name = name_entry.get_text().strip()
+                    new_role = role_entry.get_text().strip()
+                    dlg.destroy()
+                    if r == Gtk.ResponseType.OK and new_name:
+                        changed = (new_name != ident.name) or (new_role != (ident.role or ""))
+                        if changed:
+                            ident.name = new_name
+                            ident.role = new_role
+                            upsert_identity(self.identity_store, ident)
+                            save_identity_store(self.base_dir, self.identity_store)
+                            refill()
+                            try:
+                                for row in store:
+                                    if row[0] == ident_id:
+                                        tree.get_selection().select_iter(row.iter)
+                                        break
+                            except Exception:
+                                pass
+                continue
             if resp == Gtk.ResponseType.APPLY and it is not None:
                 ident_id = model[it][0]
                 ident = next((x for x in self.identity_store.identities if x.id == ident_id), None)
@@ -7607,7 +9158,7 @@ document.addEventListener('play', function(e){
                     ident.avatar_style = DEFAULT_AVATAR_STYLE
                     nonce = hashlib.sha256((ident.id + datetime.datetime.now().isoformat()).encode("utf-8")).hexdigest()[:8]
                     try:
-                        p = generate_avatar(self.base_dir, ident.id, f"{ident.name}|{ident.role}|{ident.npub}|{ident.i2p_destination}|{nonce}", DEFAULT_AVATAR_STYLE)
+                        p = generate_avatar(self.base_dir, ident.id, f"{ident.npub or ident.id}|{nonce}", DEFAULT_AVATAR_STYLE)
                         ident.avatar_path = str(p.relative_to(self.base_dir))
                     except Exception:
                         pass
@@ -7980,12 +9531,98 @@ document.addEventListener('play', function(e){
         if r2 != Gtk.ResponseType.OK or not filename:
             return
 
+        try:
+            _nc, _ident, _keys = self._nostr_ctx()
+        except Exception:
+            _keys = {}
+        _sk = str((_keys or {}).get('privhex') or '')
+        _pk = str((_keys or {}).get('pubhex') or '')
+
         def work():
-            res = blossom_upload_file(server, Path(filename))
+            res = blossom_upload_file(server, Path(filename), _sk, _pk)
             GLib.idle_add(self._message, "Blossom", (f"OK\nURL: {res.url}\n\n{res.message}" if res.ok else f"Échec\n{res.message}"))
 
         threading.Thread(target=work, daemon=True).start()
         self._message("Blossom", "Upload lancé en arrière-plan.")
+
+    def _share_image_blossom(self):
+        chooser = Gtk.FileChooserDialog(title="Choisir une petite image (max 300px)", parent=self, action=Gtk.FileChooserAction.OPEN)
+        chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        f = Gtk.FileFilter()
+        f.set_name("Images")
+        for m in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+            f.add_mime_type(m)
+        chooser.add_filter(f)
+        r = chooser.run()
+        filename = chooser.get_filename()
+        chooser.destroy()
+        if r != Gtk.ResponseType.OK or not filename:
+            return
+        try:
+            from PIL import Image
+            img = Image.open(filename)
+            img.thumbnail((300, 300))
+            if img.mode not in ("RGB", "RGBA"):
+                img = img.convert("RGB")
+            import tempfile
+            import hashlib
+            out = Path(tempfile.gettempdir()) / ("pb_share_" + hashlib.sha256((filename + str(time.time())).encode("utf-8")).hexdigest()[:12] + ".png")
+            img.save(out, format="PNG")
+        except Exception as e:
+            self._message("Image", f"Impossible de préparer l’image : {e}")
+            return
+        server = getattr(self.settings, 'blossom_server_url', '') or 'https://blossom.primal.net'
+        try:
+            _nc, _ident, keys = self._nostr_ctx()
+        except Exception:
+            keys = {}
+        sk = str((keys or {}).get('privhex') or '')
+        pk = str((keys or {}).get('pubhex') or '')
+        def work():
+            res = blossom_upload_file(server, out, sk, pk)
+            GLib.idle_add(self._show_blossom_result, res)
+        threading.Thread(target=work, daemon=True).start()
+        self._message("Blossom", "Envoi de l’image en arrière-plan…")
+
+    def _show_blossom_result(self, res):
+        dialog = Gtk.Dialog(title="Image partagée (Blossom)", transient_for=self, flags=0)
+        dialog.add_button("Fermer", Gtk.ResponseType.CLOSE)
+        if getattr(res, 'ok', False) and getattr(res, 'url', ''):
+            dialog.add_button("Copier le lien", 100)
+        box = dialog.get_content_area()
+        box.set_border_width(10)
+        box.set_spacing(8)
+        if getattr(res, 'ok', False) and getattr(res, 'url', ''):
+            info = Gtk.Label(label=(
+                "Image envoyée.\n\nCollez ce lien dans un message (forum ou message privé) :\n"
+                f"{res.url}\n\nTaille : {getattr(res, 'size', 0)} octets"
+            ))
+            info.set_xalign(0)
+            info.set_line_wrap(True)
+            box.pack_start(info, False, False, 0)
+            entry = Gtk.Entry()
+            entry.set_text(res.url)
+            entry.set_editable(False)
+            entry.set_width_chars(60)
+            box.pack_start(entry, False, False, 0)
+        else:
+            info = Gtk.Label(label=getattr(res, 'message', 'Échec de l’envoi.'))
+            info.set_xalign(0)
+            info.set_line_wrap(True)
+            box.pack_start(info, False, False, 0)
+        dialog.show_all()
+        while True:
+            r = dialog.run()
+            if r == 100:
+                try:
+                    cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+                    cb.set_text(getattr(res, 'url', ''), -1)
+                    cb.store()
+                except Exception:
+                    pass
+                continue
+            break
+        dialog.destroy()
 
     def _share_file_torrent(self):
         # Large files: manual torrent workflow (no auto-start). We open/create handoff.
