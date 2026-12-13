@@ -7300,6 +7300,14 @@ reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
                 "art": "■ 💥 ■",
             },
             {
+                "name": "Mini Tanks Campagne",
+                "url": "https://proappli.com/_play/minitanks/campaign.html",
+                "desc": "Solo, 12 niveaux, explosions",
+                "icon": "🎮",
+                "bg": "linear-gradient(135deg,#2a4a3a,#528a6a)",
+                "art": "▣ 🎮 ▣",
+            },
+            {
                 "name": "Pingouins",
                 "url": "pb://play/pingouins",
                 "desc": "Jeu intégré",

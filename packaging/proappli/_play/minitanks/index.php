@@ -22,6 +22,8 @@ p{line-height:1.5}
 input{flex:1;min-width:150px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:#0b1220;color:var(--text);font-size:15px}
 button{padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:#0b1220;color:var(--text);font-weight:700;cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:#062033}
+a.btn{display:inline-block;text-decoration:none;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:#0b1220;color:var(--text);font-weight:700}
+a.btn.primary{background:var(--accent);border-color:var(--accent);color:#062033}
 button.small{padding:5px 10px;font-size:12px}
 button:disabled{opacity:.45;cursor:not-allowed}
 .code{font-family:ui-monospace,monospace;font-size:26px;letter-spacing:4px;font-weight:800;color:var(--accent)}
@@ -61,6 +63,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
     <span class="muted">relais PHP · 6 joueurs max</span>
   </div>
   <div class="row" style="margin-top:12px">
+    <a class="btn primary" href="campaign.html">🎮 Campagne solo</a>
     <button class="primary" id="btnCreate">Créer une room</button>
     <input id="joinCode" maxlength="6" placeholder="Code de la room" style="text-transform:uppercase">
     <button id="btnJoin">Rejoindre</button>
