@@ -1546,12 +1546,21 @@ class PrivateBrowser(Gtk.Window):
                     lon = float(prefs.get('my_lon'))
                     radius = float(q.get('radius') or prefs.get('radius_km') or 10)
                     res = nl.sync_near(self.base_dir, lat, lon, radius_km=radius)
+                    nearby = len(nl.list_listings(
+                        self.base_dir, near=(lat, lon), radius_km=radius, sort='distance', limit=1000
+                    ))
                     ok = True
-                    msg = f"Annonces à proximité synchronisées ({res.get('count', 0)} événements)."
+                    msg = (
+                        f"Annonces à proximité synchronisées ({res.get('count', 0)} événements, "
+                        f"{nearby} à moins de {int(radius)} km)."
+                    )
                 else:
                     res = nl.sync_listings(self.base_dir, limit=150)
                     ok = True
-                    msg = f"Annonces synchronisées ({res.get('count', 0)} événements)."
+                    msg = (
+                        f"Annonces synchronisées ({res.get('count', 0)} événements, "
+                        f"{nl.count_listings(self.base_dir)} en cache)."
+                    )
             except Exception as e:
                 msg = str(e)
 
@@ -5691,6 +5700,10 @@ if (qEl.value.trim()) {{ doSearch(); }}
             cats = nl.categories(self.base_dir)
         except Exception:
             cats = []
+        try:
+            cached_total = nl.count_listings(self.base_dir)
+        except Exception:
+            cached_total = len(items)
 
         profiles = {}
         try:
@@ -5876,9 +5889,10 @@ if (qEl.value.trim()) {{ doSearch(); }}
             thumb = str(imgs[0].get('url') or '') if imgs else ''
             media = (
                 f"<img class='ad-thumb' src='{html.escape(thumb, quote=True)}' loading='lazy' alt=''>"
-                if thumb else
-                f"<div class='ad-thumb ad-thumb-empty' aria-hidden='true'>🏷️</div>"
+                if thumb else ""
             )
+            media_html = f"<div class='ad-media'>{media}</div>" if media else ""
+            title_prefix = '' if thumb else '🏷️ '
             if not summary:
                 plain = ' '.join(content.split())
                 summary = (plain[:180] + '…') if len(plain) > 180 else plain
@@ -5931,10 +5945,10 @@ if (qEl.value.trim()) {{ doSearch(); }}
             price_html = f"<span class='ad-price'>{html.escape(price_txt)}</span>" if price_txt else f"<span class='ad-price muted'>{html.escape(tr('Prix libre', 'No price'))}</span>"
             cards.append(
                 "<article class='ad-card'>"
-                f"<div class='ad-media'>{media}</div>"
+                f"{media_html}"
                 "<div class='ad-body'>"
                 f"<div class='ad-head'>{price_html}{badge}</div>"
-                f"<h3 class='ad-title'>{html.escape(title)}</h3>"
+                f"<h3 class='ad-title'>{title_prefix}{html.escape(title)}</h3>"
                 f"<div class='ad-meta'>{' · '.join(meta_bits)}</div>"
                 + (f"<p class='ad-summary'>{html.escape(summary)}</p>" if summary else "")
                 + detail +
@@ -5947,11 +5961,69 @@ if (qEl.value.trim()) {{ doSearch(); }}
         if cards:
             grid_html = "<div class='ad-grid'>" + "".join(cards) + "</div>"
         else:
-            empty_txt = tr(
-                "Aucune annonce pour l’instant. Lancez une synchronisation ou publiez la première.",
-                "No listings yet. Sync or publish the first one."
+            sync_href = (
+                f"pb://ads?refresh=1&q={quote(search, safe='')}&tag={quote(tag, safe='')}"
+                f"&sort={quote(sort, safe='')}{extra_qs}"
             )
-            grid_html = f"<div class='box'><p class='note'>{html.escape(empty_txt)}</p></div>"
+            buttons = []
+            if near:
+                empty_txt = tr(
+                    f"Aucune annonce à moins de {nl.format_distance(radius, lang)} de votre position"
+                    + (f" ({my_place})" if my_place else "")
+                    + ". Les annonces publiées ici sont peut-être plus loin, ou pas encore "
+                      "synchronisées depuis les relais.",
+                    f"No listings within {nl.format_distance(radius, lang)} of your position"
+                    + (f" ({my_place})" if my_place else "")
+                    + ". Listings here may be farther away, or not synced from relays yet.",
+                )
+                if radius < 300:
+                    buttons.append(
+                        f"<a class='btn primary' href='pb://ads?near=1&sort=distance&radius=300"
+                        f"&q={quote(search, safe='')}&tag={quote(tag, safe='')}&refresh=1'>"
+                        + html.escape(tr('Élargir à 300 km et synchroniser', 'Widen to 300 km and sync')) + "</a>"
+                    )
+                buttons.append(
+                    f"<a class='btn' href='pb://ads?q={quote(search, safe='')}&tag={quote(tag, safe='')}'>"
+                    + html.escape(tr('Voir toutes les annonces', 'See all listings')) + "</a>"
+                )
+                buttons.append(
+                    f"<a class='btn' href='{sync_href}'>"
+                    + html.escape(tr('🌐 Synchroniser à nouveau', '🌐 Sync again')) + "</a>"
+                )
+            elif search or tag or mine or author_filter:
+                empty_txt = tr(
+                    "Aucune annonce ne correspond à cette recherche. Le filtre s’applique "
+                    "aux annonces déjà chargées : élargissez les critères ou synchronisez les relais.",
+                    "No listing matches this search. The filter applies to already loaded "
+                    "listings: widen the criteria or sync relays.",
+                )
+                buttons.append(
+                    f"<a class='btn primary' href='pb://ads'>" + html.escape(tr('Effacer les filtres', 'Clear filters')) + "</a>"
+                )
+                buttons.append(
+                    f"<a class='btn' href='{sync_href}'>" + html.escape(tr('🌐 Synchroniser', '🌐 Sync')) + "</a>"
+                )
+            else:
+                empty_txt = tr(
+                    "Aucune annonce en cache pour l’instant. Cliquez sur « Synchroniser » pour "
+                    "interroger les relais Nostr (kind 30402).",
+                    "No listings cached yet. Click “Sync” to query Nostr relays (kind 30402).",
+                )
+                buttons.append(
+                    f"<a class='btn primary' href='pb://ads?refresh=1'>"
+                    + html.escape(tr('🌐 Synchroniser les annonces', '🌐 Sync listings')) + "</a>"
+                )
+            grid_html = (
+                "<div class='box ad-empty'>"
+                f"<p class='note'>{html.escape(empty_txt)}</p>"
+                "<div class='ad-empty-actions'>" + "".join(buttons) + "</div>"
+                "</div>"
+            )
+        # Sans résultat, on remonte le message (et ses actions) au-dessus du
+        # formulaire de publication, sinon il passe inaperçu.
+        empty_top = '' if cards else grid_html
+        if not cards:
+            grid_html = ''
 
         # --- Formulaire de publication ---
         currency_opts = "<option value=''>—</option>" + "".join(
@@ -6021,6 +6093,10 @@ if (qEl.value.trim()) {{ doSearch(); }}
 .ad-form input[type=text],.ad-form select,.ad-form textarea{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)}
 .ad-form textarea{min-height:130px;resize:vertical}
 .ad-form .btn{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-text);text-decoration:none;font-weight:700;cursor:pointer}
+.ad-empty-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.btn{display:inline-block;padding:9px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:600;font-size:13px}
+.btn:hover{border-color:var(--accent);text-decoration:none}
+.btn.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
 .ad-count{font-size:12px;color:var(--muted);margin:4px 0 10px}
 .ad-geo{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
 .ad-geo .f{flex:1 1 120px}
@@ -6058,12 +6134,16 @@ if (qEl.value.trim()) {{ doSearch(); }}
       </form>
       {weather_near_chip}
       {ip_near_chip}
-      <a class='chip' href='pb://ads?refresh=1&q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}{extra_qs}'>↻ {html.escape(tr('Rafraîchir', 'Refresh'))}</a>
+      <a class='chip' href='pb://ads?refresh=1&q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}{extra_qs}' title='{html.escape(tr('Interroger les relais Nostr (réseau)', 'Query Nostr relays (network)'), quote=True)}'>🌐 {html.escape(tr('Synchroniser', 'Sync'))}</a>
     </div>
   </div>
-  <p class='ad-count'>{html.escape(tr('Annonces affichées : ', 'Listings shown: '))}{len(items)}
+  <p class='ad-count'>{html.escape(tr('Annonces affichées : ', 'Listings shown: '))}{len(items)}{(' / ' + str(cached_total) + html.escape(tr(' en cache', ' cached'))) if cached_total > len(items) else ''}
     {('· ' + html.escape(tr('triées par distance', 'sorted by distance'))) if near and sort == 'distance' else ''}</p>
+  <p class='note' style='margin:0'>{html.escape(tr(
+      '« Filtrer » s’applique aux annonces déjà chargées, hors ligne. « Synchroniser » interroge les relais Nostr.',
+      '“Filter” applies to already loaded listings, offline. “Sync” queries Nostr relays.'))}</p>
 </div>
+{empty_top}
 
 <details class='box ad-form' id='ads-compose'{' open' if compose_open else ''}>
   <summary style='cursor:pointer;font-weight:700'>➕ {html.escape(tr('Publier une annonce', 'Publish a listing'))}</summary>
@@ -8501,7 +8581,7 @@ document.addEventListener('play', function(e){
                 if radius_q:
                     nxt += '&radius=' + quote(radius_q, safe='')
             else:
-                nxt = 'pb://ads?near=1&sort=distance'
+                nxt = 'pb://ads?near=1&sort=distance&refresh=1'
                 if radius_q:
                     nxt += '&radius=' + quote(radius_q, safe='')
             tab = self.current_tab()
@@ -8525,7 +8605,7 @@ document.addEventListener('play', function(e){
                 age = time.time() - float(prefs.get('my_at') or 0)
             except (TypeError, ValueError):
                 have, age = False, 0.0
-            nxt = 'pb://ads?near=1&sort=distance'
+            nxt = 'pb://ads?near=1&sort=distance&refresh=1'
             if radius_q:
                 nxt += '&radius=' + quote(radius_q, safe='')
             if have and age < 3600:
