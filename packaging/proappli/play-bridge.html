@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#102a24">
+<meta name="description" content="Apprenez le bridge gratuitement : 5 leçons interactives et des parties de mini-bridge contre l'ordinateur.">
+<title>Proappli Mini-bridge</title>
+<style>
+:root{--gold:#d8b979;--ink:#17231f;--red:#b72f3c;--cw:78px}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0b211c;color:#f6f1e4;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+button,select{font:inherit;color:inherit}button{cursor:pointer}button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #f4d27c;outline-offset:2px}
+[hidden]{display:none!important}
+.app{min-height:100vh;max-width:1600px;margin:auto;background:radial-gradient(ellipse at 50% 35%,#1d624d 0,#124638 52%,#0b3028 100%);display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px clamp(12px,3vw,34px);background:linear-gradient(90deg,#0b211d,#12352b);border-bottom:1px solid #d8b97966}
+.brand{display:flex;align-items:center;gap:12px}.mark{width:43px;height:43px;border:1px solid var(--gold);border-radius:13px;display:grid;place-items:center;color:var(--gold);font-size:27px;background:#d8b97912}
+.brandname{font:700 clamp(16px,2vw,23px)/1.1 Georgia,serif;letter-spacing:1.4px}.tagline{font-size:12px;color:#c4cbbd;margin-top:4px}
+nav{display:flex;gap:7px;flex-wrap:wrap}.tab{border:1px solid #ffffff27;background:#ffffff0b;color:#f4f0e5;padding:10px 16px;border-radius:30px;font-size:14px;text-decoration:none}
+.tab.active,.btn.primary{background:linear-gradient(#f4d995,#c69c53);color:#182d25;border-color:#f5dc9b;font-weight:800}
+main{width:100%;max-width:1180px;margin:auto;padding:14px clamp(8px,2vw,24px);flex:1}
+.btn{border:1px solid #e1c47c88;background:#082b23aa;color:#f5e8c5;border-radius:30px;padding:11px 18px;font-size:14px}.btn:hover,.tab:hover{filter:brightness(1.13)}.btn:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center;justify-content:center}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;font-size:14px}
+.bar select{background:#102e27;border:1px solid #ffffff3a;border-radius:9px;padding:8px}
+.stats{display:flex;gap:8px;flex-wrap:wrap}.stat{padding:6px 13px;border:1px solid #ffffff22;background:#071e193d;border-radius:12px;text-align:center;font-weight:700}.stat small{display:block;color:#c3d0c3;font-size:12px;font-weight:400}
+.board{border:1px solid #ffffff18;border-radius:18px;background:radial-gradient(ellipse at 50% 40%,#22684f,#15513f 58%,#104033);box-shadow:inset 0 0 70px #061c1766;padding:12px;display:grid;grid-template-columns:170px minmax(0,1fr) 170px;grid-template-areas:"n n n" "w c e" "s s s";gap:10px;align-items:center}
+.seat-n{grid-area:n}.seat-w{grid-area:w}.seat-e{grid-area:e}.seat-s{grid-area:s}.center{grid-area:c;min-height:calc(var(--cw)*2.65);display:grid;place-items:center}
+.seat{text-align:center;min-width:0}.name{display:inline-block;font-size:13px;padding:5px 12px;border-radius:20px;background:#071e1966;border:1px solid transparent;margin:4px 0}.name.turn{border-color:#f4d27c;color:#f9dfa0}
+.hand{display:flex;justify-content:center;padding:6px 0 4px}.hand .card+.card{margin-left:calc(var(--cw)*-.2)}
+.card{position:relative;flex:none;width:var(--cw);aspect-ratio:.7;border-radius:7px;background:linear-gradient(145deg,#fffdf6,#eee5d1);border:1px solid #d9ceb5;color:#202b29;box-shadow:0 2px 6px #061b1690;overflow:hidden;padding:0;user-select:none}
+.card.red{color:var(--red)}.card b{position:absolute;z-index:2;top:4px;left:5px;font-size:17px;line-height:1;text-align:center;text-shadow:0 0 2px #fffdf6,0 0 3px #fffdf6}.card i{position:absolute;inset:30% 0 0 14%;display:grid;place-items:center;font-style:normal;font-size:34px}
+.card img{position:absolute;left:17%;top:12%;width:81%;height:86%;object-fit:contain;mix-blend-mode:multiply;pointer-events:none}
+button.card{transition:transform .12s}button.card.ok:hover{transform:translateY(-7px)}button.card.no{filter:brightness(.62);cursor:not-allowed}.card.tip{outline:4px solid #f4d27c;outline-offset:-1px;transform:translateY(-9px);z-index:3}
+.backs{font-size:13px;color:#cfdccf}.back{width:46px;aspect-ratio:.7;margin:4px auto;border-radius:6px;border:3px solid #f4edda;background:repeating-linear-gradient(45deg,#244b70 0 4px,#315f86 4px 6px)}
+.suits{display:inline-block;text-align:left;background:#fbf6ea;color:#202b29;border-radius:10px;padding:8px 12px;font-size:17px;font-weight:700;line-height:1.5}.suits .red,.rs{color:var(--red)}.dark .rs{color:#ff9d9d}
+.trick{position:relative;width:calc(var(--cw)*3.5);height:calc(var(--cw)*2.6)}.trick>.card{position:absolute}.t0{left:50%;bottom:0;margin-left:calc(var(--cw)/-2)}.t2{left:50%;top:0;margin-left:calc(var(--cw)/-2)}.t1{left:0;top:50%;margin-top:calc(var(--cw)/-1.4)}.t3{right:0;top:50%;margin-top:calc(var(--cw)/-1.4)}.card.win{box-shadow:0 0 0 4px #f4d27c}
+.panel{background:#0c3027f2;border:1px solid #d8b97988;border-radius:16px;padding:18px;max-width:560px;width:100%;text-align:center;font-size:15px;line-height:1.5}.panel h2{font:700 22px Georgia,serif;margin:0 0 8px}.panel p{margin:8px 0}
+.pick{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:10px 0}.pick button{min-width:44px;min-height:44px;border-radius:10px;border:1px solid #ffffff33;background:#ffffff10;font-weight:700;font-size:17px}.pick button[aria-pressed=true]{background:#f1d89b;color:#1b3027}.pick button[aria-pressed=true] .rs{color:var(--red)}
+.msg{min-height:50px;text-align:center;font-size:15px;line-height:1.5;padding:11px 8px;color:#f3e7c5;max-width:820px;margin:auto}
+.dock{position:sticky;bottom:0;z-index:20;background:#0d372ef5;border-radius:14px;padding-bottom:12px;margin-top:8px}
+.last{text-align:center;font-size:13px;color:#c6d6c9;min-height:20px;margin-top:10px}
+.lessons{display:grid;gap:10px;max-width:760px;margin:18px auto}.lesson{display:flex;gap:16px;align-items:center;text-align:left;border:1px solid #ffffff26;background:#082b2399;border-radius:14px;padding:15px 18px}.lesson:hover{border-color:var(--gold)}.lesson .num{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--gold);color:var(--gold);font:700 19px Georgia,serif}.lesson.done .num{background:var(--gold);color:#17312a}.lesson strong{display:block;font-size:17px}.lesson span span{color:#c9d7ca;font-size:14px}
+.intro{text-align:center;max-width:680px;margin:20px auto 0;line-height:1.55}.intro h1,.lhead h1{font:700 clamp(23px,4vw,32px) Georgia,serif;margin:0 0 8px}
+.lhead{text-align:center}.lhead h1{font-size:23px}.prog{height:6px;max-width:400px;margin:0 auto 14px;border-radius:5px;background:#ffffff1c;overflow:hidden}.prog div{height:100%;background:var(--gold)}
+.step{max-width:820px;margin:auto;background:#0c302799;border:1px solid #ffffff20;border-radius:16px;padding:clamp(14px,3vw,26px);font-size:17px;line-height:1.6}.step p{margin:0 0 12px}.step .trick{margin:12px auto}.step .center{min-height:0}.step ul{padding-left:22px}.step li{margin:5px 0}.step .hand .card+.card{margin-left:calc(var(--cw)*-.3)}
+.who{font-size:13px;color:#c9d7ca;text-align:center;margin-top:8px}
+.opts{display:grid;gap:8px;max-width:520px;margin:14px auto}.opts button{border:1px solid #ffffff38;background:#ffffff0d;border-radius:11px;padding:12px;text-align:left}.opts .good{background:#2f8a5d;border-color:#8ce0b0}.opts .bad{background:#7c2f38;border-color:#e39aa2}
+.fb{min-height:58px;text-align:center;padding:10px;border-radius:10px;margin:12px 0}.fb.good{background:#2f8a5d55}.fb.bad{background:#8a353f66}
+footer{text-align:center;font-size:12px;color:#aabdaf;padding:14px}
+@media(max-width:760px){:root{--cw:clamp(42px,12.6vw,64px)}.board{grid-template-columns:1fr 1fr;grid-template-areas:"n n" "w e" "c c" "s s";padding:8px 5px;gap:6px}.center{min-height:calc(var(--cw)*2.45)}.trick{height:calc(var(--cw)*2.4)}.playing .brand,.playing .backs,.ingame .bar label{display:none}.playing header{padding:7px 10px;justify-content:center}.playing main{padding-top:7px}.bar{margin-bottom:6px;flex-wrap:nowrap}.stats{flex-wrap:nowrap;gap:5px}.stat{padding:4px 9px;font-size:14px}.stat small{font-size:11px;white-space:nowrap}.seat .hand{padding:3px 0}.seat .name{margin:2px auto;padding:3px 10px}
+.seat .hand{display:grid;grid-template-columns:repeat(7,var(--cw));gap:3px}.hand .card+.card{margin-left:0}.step{--cw:clamp(38px,11vw,60px)}.step .hand{gap:3px;flex-wrap:wrap}.step .hand .card+.card{margin-left:0}.pick{gap:4px}.pick button{min-width:40px;padding:0}.back{display:none}.name{display:table}.dock{padding-bottom:8px}.dock .row{gap:5px;flex-wrap:nowrap}.dock .btn{padding:11px 10px;font-size:13px;white-space:nowrap}.msg{font-size:14px;padding:7px 4px;min-height:54px}.card b{font-size:14px;top:3px;left:3px}.card i{font-size:22px}.trick{width:calc(var(--cw)*4)}.suits{font-size:15px;padding:5px 9px;line-height:1.35}.seat{align-self:start}.seat-n,.seat-s,.center{align-self:center}.panel{padding:13px 10px}.tab{padding:10px 13px}.btn{padding:11px 14px}}
+@media(min-width:761px) and (max-height:880px){:root{--cw:66px}.playing header{padding-top:7px;padding-bottom:7px}.msg{min-height:40px;padding:7px}.panel{padding:10px 14px}.pick{margin:6px 0}.panel p{margin:4px 0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+ <div class="brand"><div class="mark">♥</div><div><div class="brandname">PROAPPLI MINI-BRIDGE</div><div class="tagline">Apprendre le bridge, pas à pas</div></div></div>
+ <nav><button class="tab" id="tab-learn">Leçons</button><button class="tab" id="tab-play">Partie libre</button><a class="tab" href="play-cards.html">Solitaire</a></nav>
+</header>
+<main>
+ <section id="learn"></section>
+ <section id="play" hidden>
+  <div class="bar"><div class="stats" id="stats"></div><label>Adversaires <select id="level"><option value="0">Débutants</option><option value="1">Intermédiaires</option><option value="2">Avancés</option></select></label></div>
+  <div class="board" id="board"></div>
+  <div class="dock"><div class="msg" id="msg" aria-live="polite"></div>
+  <div class="row"><button class="btn" id="undo">↶ Annuler</button><button class="btn" id="hint">Conseil</button><button class="btn" id="rules">Règles</button><button class="btn" id="new">Nouvelle donne</button></div></div>
+  <div class="last" id="last"></div>
+  <div class="panel" id="rulebox" style="margin:14px auto;text-align:left" hidden></div>
+ </section>
+</main>
+<footer>PROAPPLI MINI-BRIDGE · Une création ProAppli</footer>
+</div>
+<script src="_play/sdk/pbgames.js?v=1.4.1"></script>
+<script>
+window.__bridgeUI = (window.PBGames && PBGames.ui) ? PBGames.ui({ game: "bridge", best: 5 }) : { submit: function(){}, refresh: function(){} };
+</script>
+<script id="engine">
+'use strict';
+// Joueurs : 0 Sud (vous), 1 Ouest, 2 Nord, 3 Est. Couleurs : 0 ♣, 1 ♦, 2 ♥, 3 ♠, 4 sans-atout. Carte = couleur*13 + rang (0 = 2 … 12 = As).
+const Bridge=(()=>{
+const SUIT=['♣','♦','♥','♠'],RANK=['2','3','4','5','6','7','8','9','10','V','D','R','A'];
+const top=m=>31-Math.clz32(m),low=m=>31-Math.clz32(m&-m),cnt=m=>{let n=0;while(m){m&=m-1;n++}return n};
+const su=c=>(c/13)|0,rk=c=>c%13,hcpMask=m=>(m>>12&1)*4+(m>>11&1)*3+(m>>10&1)*2+(m>>9&1),hcp=h=>h.reduce((a,m)=>a+hcpMask(m),0);
+const cards=h=>{const r=[];for(let s=0;s<4;s++)for(let k=12;k>=0;k--)if(h[s]>>k&1)r.push(s*13+k);return r};
+const toHand=cs=>{const h=[0,0,0,0];for(const c of cs)h[su(c)]|=1<<rk(c);return h};
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const beats=(c,b,t)=>su(c)===su(b)?rk(c)>rk(b):su(c)===t;
+function winner(trick,t){let w=trick[0];for(const x of trick)if(x!==w&&beats(x.c,w.c,t))w=x;return w}
+const legal=(h,trick)=>{const all=cards(h);if(!trick.length)return all;const s=su(trick[0].c);return h[s]?all.filter(c=>su(c)===s):all};
+const copy=g=>({...g,h:g.h.map(x=>x.slice()),trick:g.trick.slice(),won:g.won.slice(),voids:g.voids.slice()});
+function setup(h,decl,den,level){return{h:h.map(x=>x.slice()),pts:h.map(hcp),decl,dummy:(decl+2)%4,den,level,trick:[],turn:(decl+1)%4,won:[0,0],voids:[0,0,0,0]}}
+function put(g,c){const p=g.turn,s=su(c);if(g.trick.length&&s!==su(g.trick[0].c))g.voids[p]|=1<<su(g.trick[0].c);g.h[p][s]&=~(1<<rk(c));g.trick.push({p,c});g.turn=(p+1)%4}
+function collect(g){const w=winner(g.trick,g.den).p;g.won[w%2]++;g.turn=w;g.trick=[];return w}
+function deal(){for(;;){const d=shuffle([...Array(52).keys()]),h=[0,1,2,3].map(i=>toHand(d.slice(i*13,i*13+13))),p=h.map(hcp);
+ if(p[0]+p[2]===20)continue;if(p[0]+p[2]>20){if(p[2]>p[0])[h[0],h[2]]=[h[2],h[0]];return{h,decl:0}}return{h,decl:p[3]>p[1]?3:1}}}
+function recommend(a,b){const pts=hcp(a)+hcp(b),len=[0,1,2,3].map(s=>cnt(a[s])+cnt(b[s])),maj=len[3]>=len[2]?3:2,min=len[1]>=len[0]?1:0;
+ let den=4;if(len[maj]>=8)den=maj;else if(pts<25&&len[min]>=9)den=min;
+ const level=pts>=37?7:pts>=33?6:pts>=25?(den===4?3:4):(den===4?1:2);return{den,level,pts,len}}
+function score(level,den,made){const d=made-level-6;if(d<0)return d*50;const v=den<2?20:30,base=level*v+(den===4?10:0);return base+d*v+(base>=100?300:50)+(level===6?500:level===7?1000:0)}
+// Choix par règles simples ; n'utilise que les cartes que ce joueur a le droit de voir.
+function discard(H,t){let b=-1,bs=99;for(let s=0;s<4;s++)if(H[s]){const v=low(H[s])+(s===t?40:0)-cnt(H[s])*.4;if(v<bs){bs=v;b=s*13+low(H[s])}}return b}
+function rule(g){const p=g.turn,H=g.h[p],t=g.den,dec=p%2===g.decl%2,q=(p+2)%4,P=dec?g.h[q]:null,rest=s=>g.h[0][s]|g.h[1][s]|g.h[2][s]|g.h[3][s];
+ if(!g.trick.length){
+  let out=0;if(t<4){const ours=H[t]|(P?P[t]:0);out=cnt(rest(t)&~ours);if(dec&&out&&H[t]&&cnt(ours)>=out){const m=top(rest(t));return t*13+(H[t]>>m&1||!(P[t]>>m&1)?top(H[t]):low(H[t]))}}
+  let b=-1,bs=-99;for(let s=0;s<4;s++){const m=H[s];if(!m)continue;const a=top(rest(s)),mine=m>>a&1,his=P&&P[s]>>a&1,k=top(m),seq=k>=9&&m>>(k-1)&1,n=cnt(m);
+   let v=n+(P?cnt(P[s])*.7:0)+(mine?4:0)+(his?3:0)+(seq?2.5:0);if(s===t)v-=5;else if(t<4&&!dec){if(n===1&&!mine)v+=4;if(k===12&&!seq&&n>1)v-=4}
+   if(v>bs){bs=v;b=s*13+(mine||seq||(n===2&&!his)?k:low(m))}}
+  return b}
+ const w=winner(g.trick,t),ls=su(g.trick[0].c),m=H[ls],n=g.trick.length,mate=w.p===q,wr=rk(w.c);
+ const safe=su(w.c)===ls?wr>=top(rest(ls))||wr>=9:true;
+ if(m){const up=su(w.c)===ls?m&~((2<<wr)-1):0;if(!up)return ls*13+low(m);
+  if(n===3)return ls*13+(mate?low(m):low(up));
+  if(n===1)return ls*13+(wr>=9&&top(m)>top(rest(ls)&~m)?top(m):low(m));
+  if(mate&&safe)return ls*13+low(m);
+  let k=top(up);if(dec&&k>=10&&!(up>>(k-1)&1)&&up>>(k-2)&1&&!(P[ls]>>(k-1)&1)&&rest(ls)>>(k-1)&1)k-=2;
+  while(k&&up>>(k-1)&1)k--;return ls*13+k}
+ if(t<4&&H[t]&&!(mate&&(n===3||safe))){const up=su(w.c)===t?H[t]&~((2<<wr)-1):H[t];if(up)return t*13+low(up)}
+ return discard(H,t)}
+function rollout(g){for(;;){if(g.trick.length===4)collect(g);const H=g.h[g.turn];if(!g.trick.length&&!(H[0]|H[1]|H[2]|H[3]))return g.won[0];put(g,rule(g))}}
+// Résolution exacte d'une fin de coup (plis de Nord-Sud).
+function solve(g,a,b){if(g.trick.length===4)collect(g);const H=g.h[g.turn];if(!(H[0]|H[1]|H[2]|H[3]))return g.won[0];
+ const left=cnt(H[0])+cnt(H[1])+cnt(H[2])+cnt(H[3]);if(!g.trick.length){if(g.won[0]>=b)return g.won[0];if(g.won[0]+left<=a)return g.won[0]+left}
+ const max=g.turn%2===0;let best=max?-1:99;for(const c of legal(H,g.trick)){const x=copy(g);put(x,c);const v=solve(x,a,b);if(max){if(v>best)best=v;if(v>a)a=v}else{if(v<best)best=v;if(v<b)b=v}if(a>=b)break}return best}
+// Redistribue au hasard les deux mains cachées, en respectant points annoncés et couleurs défaussées.
+function imagine(g,viewer){const mate=viewer===g.decl?g.dummy:viewer===g.dummy?g.decl:g.dummy,hid=[0,1,2,3].filter(p=>p!==viewer&&p!==mate),[x,y]=hid;
+ const pool=cards(g.h[x]).concat(cards(g.h[y])),nx=cards(g.h[x]).length,want=hcp(g.h[x]),fx=[],fy=[],free=[];
+ for(const c of pool){const s=1<<su(c);if(g.voids[x]&s)fy.push(c);else if(g.voids[y]&s)fx.push(c);else free.push(c)}
+ let best=null,bd=99;for(let i=0;i<250&&bd;i++){shuffle(free);const k=nx-fx.length,h=toHand(fx.concat(free.slice(0,k))),d=Math.abs(hcp(h)-want);if(d<bd){bd=d;best=[h,toHand(fy.concat(free.slice(k)))]}}
+ const r=copy(g);r.h[x]=best[0];r.h[y]=best[1];return r}
+function think(g,n){const p=g.turn,ok=legal(g.h[p],g.trick),pref=rule(g);if(ok.length===1||!n)return pref;
+ const viewer=p===g.dummy?g.decl:p,side=p%2,sum=new Map(),exact=cards(g.h[p]).length<=4;
+
+ // Cartes équivalentes (R et D dans la même main…) : on n'en étudie qu'une.
+ const cand=ok.filter(c=>{if(c===pref)return true;const s=su(c),r=rk(c),all=g.h[0][s]|g.h[1][s]|g.h[2][s]|g.h[3][s]|g.trick.reduce((m,x)=>su(x.c)===s?m|1<<rk(x.c):m,0);let k=r-1;while(k>=0&&!(all>>k&1))k--;return!(k>=0&&g.h[p][s]>>k&1)});
+ for(const c of cand)sum.set(c,0);
+ for(let i=0;i<n;i++){const w=imagine(g,viewer);for(const c of cand){const x=copy(w);put(x,c);const ns=exact?solve(x,-1,14):rollout(x),dt=g.decl%2?13-ns:ns,mk=dt>=g.level+6?1:0;sum.set(c,sum.get(c)+(side===g.decl%2?dt+2*mk:-dt-2*mk))}}
+ let best=pref,bv=sum.get(pref)+n*.06;for(const[c,v]of sum)if(v>bv+1e-9||(Math.abs(v-bv)<1e-9&&rk(c)<rk(best))){best=c;bv=v}return best}
+const show=c=>RANK[rk(c)]+SUIT[su(c)];
+const SNAME=['trèfle','carreau','cœur','pique'];
+function explain(g,c){const p=g.turn,H=g.h[p],t=g.den,s=su(c),r=rk(c),dec=p%2===g.decl%2,q=(p+2)%4,P=dec?g.h[q]:null,rest=g.h[0][s]|g.h[1][s]|g.h[2][s]|g.h[3][s],others=rest&~H[s]&~(P?P[s]:0);
+ if(legal(H,g.trick).length===1)return'C’est la seule carte que vous avez le droit de jouer.';
+ const master=r>=top(rest),mate=dec?'l’autre main de votre camp':'votre partenaire';
+ if(!g.trick.length){
+  if(s===t&&dec&&others)return`Il reste ${cnt(others)} atout${cnt(others)>1?'s':''} chez les adversaires. Les faire tomber évite qu’ils coupent vos bonnes cartes.`;
+  if(master)return t<4&&s!==t?'C’est la plus forte carte restante de la couleur : seule une coupe peut la battre.':'C’est la plus forte carte restante de la couleur : elle gagne le pli.';
+  if(P&&P[s]&&top(P[s])>r&&top(P[s])>=9)return`Jouez vers les cartes fortes de ${mate} : l’adversaire devra jouer avant elles.`;
+  if(r>=9&&r>0&&H[s]>>(r-1)&1)return'Vos cartes se suivent : jouer la plus forte oblige l’adversaire à utiliser une carte supérieure, et la suivante prend de la valeur.';
+  if(t<4&&!dec&&cnt(H[s])===1&&s!==t)return'C’est votre seule carte de cette couleur : vous pourrez peut-être couper au prochain tour.';
+  if(cnt(H[s])>=4)return`Vous avez ${cnt(H[s])} cartes à ${SNAME[s]} : en insistant, vos petites cartes peuvent finir par gagner des plis.`;
+  return'D’après les cartes déjà vues, c’est l’entame de pli qui coûte le moins à votre camp.'}
+ const w=winner(g.trick,t),ls=su(g.trick[0].c),lastp=g.trick.length===3,win=beats(c,w.c,t),ours=w.p===q;
+ if(s!==ls&&s===t&&t<4)return win?`Vous n’avez plus de ${SNAME[ls]} : coupez avec un atout pour prendre le pli.`:'Vous ne pouvez pas gagner ce pli : jouez la carte la moins utile.';
+ if(s!==ls)return ours?`Le pli est actuellement à ${mate} : défaussez une carte peu utile.`:`Vous n’avez pas de ${SNAME[ls]} : défaussez une carte peu utile et gardez les fortes.`;
+ if(win){if(lastp)return ours?'Vous prenez la main pour choisir la suite : cela peut aider votre camp.':'Vous jouez en dernier : cette carte suffit pour gagner le pli.';
+  if(r===low(H[s])&&r<8&&!master)return'Jouez votre plus petite carte de la couleur : gardez les plus fortes pour un meilleur moment.';
+  const bet=g.trick.length===2&&top(H[s])>r&&(others>>r+1)&((1<<(top(H[s])-r-1))-1);
+  if(bet)return'C’est une impasse : vous espérez que la carte manquante est chez l’adversaire qui a déjà joué, et vous gardez votre plus forte carte.';
+  return master?'C’est la plus forte carte restante de la couleur : prenez le pli.':'Montez pour prendre le pli, ou pour obliger l’adversaire à dépenser une carte plus forte.'}
+ if(ours)return`Le pli est actuellement à ${mate} : gardez vos cartes fortes pour plus tard.`;
+ const can=legal(H,g.trick).some(x=>beats(x,w.c,t));
+ if(can)return lastp?'Laissez passer ce pli : garder votre carte forte semble plus rentable.':'Jouez petit : votre camp a encore une carte à jouer dans ce pli, gardez votre force.';
+ return'Vous ne pouvez pas gagner ce pli : ne dépensez pas une carte utile.'}
+return{SUIT,RANK,SNAME,top,low,cnt,su,rk,hcp,cards,toHand,beats,winner,legal,copy,setup,put,collect,deal,recommend,score,rule,rollout,solve,imagine,think,explain,show,shuffle}})();
+</script>
+<script id="lessons">
+'use strict';
+const K=t=>t.split(' ').map(x=>'♣♦♥♠'.indexOf(x[0])*13+Bridge.RANK.indexOf(x.slice(1)));
+// type : texte (html), quiz (a = bonne réponse), pli (trick = cartes déjà jouées depuis « from », ok = bonnes cartes, then = cartes suivantes), points (main au hasard)
+const LESSONS=[
+{t:'Les plis',d:'Jouer une carte, fournir, gagner un pli',s:[
+ {html:'<p>Le bridge se joue à quatre, en deux camps. <strong>Vous êtes Sud</strong> et votre partenaire est Nord, en face. Vos adversaires sont Ouest et Est.</p><p>Chacun reçoit 13 cartes. À chaque tour, chaque joueur pose une carte : ces quatre cartes forment un <strong>pli</strong>. Il y a donc 13 plis à gagner.</p><p>Dans chaque couleur, l’ordre est : <strong>As, Roi, Dame, Valet, 10, 9… 2</strong>.</p>'},
+ {q:'Ouest a joué cœur en premier. Vous devez <strong>fournir</strong>, c’est-à-dire jouer aussi du cœur. Gagnez ce pli.',from:1,trick:K('♥9 ♥4 ♥V'),hand:K('♠A ♥R ♥3 ♣5'),den:4,ok:K('♥R'),why:'Votre Roi bat le Valet. Le gagnant du pli joue en premier au pli suivant.',no:'Le 3 ne bat pas le Valet d’Est. Vous avez mieux !'},
+ {q:'Nord, votre partenaire, joue l’As de carreau. Que jouez-vous ?',from:2,trick:K('♦A ♦6'),hand:K('♠9 ♦R ♦2 ♣8'),den:4,ok:K('♦2'),then:K('♦9'),why:'Votre partenaire gagne déjà le pli avec l’As. Votre Roi pourra gagner un autre pli.',no:'Votre Roi tomberait sous l’As de votre partenaire : deux cartes fortes dépensées pour un seul pli.'},
+ {q:'Ouest joue trèfle, et vous n’en avez pas. Vous pouvez jouer ce que vous voulez : c’est une <strong>défausse</strong>. Quelle carte abandonner ?',from:1,trick:K('♣R ♣A ♣5'),hand:K('♠D ♥A ♦3'),den:4,ok:K('♦3'),why:'Une défausse ne gagne jamais le pli, même un As. Débarrassez-vous donc d’une petite carte.',no:'Cette carte forte peut gagner un pli plus tard. Gardez-la !'},
+ {q:'Sans atout, qui gagne ce pli ?',from:1,show:K('♦10 ♠A ♦D ♦2'),den:4,o:['Ouest, avec le 10','Nord, avec l’As de pique','Est, avec la Dame de carreau'],a:2,why:'Ouest a demandé carreau : seule la plus forte carte à carreau gagne. L’As de pique n’est qu’une défausse.'}]},
+{t:'L’atout',d:'Couper, et retirer les atouts adverses',s:[
+ {html:'<p>On peut choisir une couleur plus forte que les autres : l’<strong>atout</strong>. Le plus petit atout bat n’importe quelle carte des autres couleurs.</p><p>Mais attention : vous devez toujours fournir la couleur demandée si vous en avez. Vous ne pouvez <strong>couper</strong> avec un atout que si vous n’avez plus de cette couleur.</p>'},
+ {q:'L’atout est <strong>pique</strong>. Vous n’avez plus de cœur. Gagnez le pli au meilleur prix.',from:1,trick:K('♥A ♥5 ♥8'),hand:K('♠R ♠2 ♦7 ♣4'),den:3,ok:K('♠2'),why:'Le 2 d’atout suffit à battre l’As de cœur. Votre Roi d’atout reste disponible.',no:'Le Roi d’atout gagnerait, mais un plus petit atout suffit. Une carte hors atout, elle, perdrait le pli.'},
+ {q:'L’atout est <strong>pique</strong>. Qui gagne ce pli ?',from:1,show:K('♣A ♣3 ♠4 ♠9'),den:3,o:['Ouest, avec l’As de trèfle','Est, avec le 4 de pique','Sud, avec le 9 de pique'],a:2,why:'Est et Sud ont coupé. Quand il y a plusieurs atouts, le plus fort gagne.'},
+ {q:'L’atout est <strong>pique</strong>. Vous n’avez pas de carreau. Faut-il couper ?',from:1,trick:K('♦D ♦A ♦4'),hand:K('♠6 ♥R ♣3'),den:3,ok:K('♣3'),why:'Votre partenaire gagne déjà le pli. Gardez votre atout pour un pli que votre camp perdrait.',no:'Votre partenaire gagne déjà ce pli : défaussez une carte sans valeur.'},
+ {html:'<p>Si votre camp a choisi l’atout, les adversaires peuvent s’en servir pour couper vos As et vos Rois. Souvent, on commence donc par jouer atout pour faire tomber les leurs : c’est <strong>« purger les atouts »</strong>.</p>'},
+ {q:'L’atout est <strong>pique</strong>. Il reste un seul atout chez les adversaires. C’est à vous de commencer le pli.',from:0,trick:[],hand:K('♠A ♠5 ♥A ♥R'),den:3,ok:K('♠A'),then:K('♠8 ♠3 ♣2'),why:'Le dernier atout adverse est tombé. Votre As et votre Roi de cœur ne risquent plus d’être coupés.',no:'Retirez d’abord le dernier atout adverse avec une carte qui gagne à coup sûr.'},
+ {q:'Votre camp a 8 atouts sur 13. Combien les adversaires en ont-ils ?',o:['3','5','8'],a:1,why:'13 − 8 = 5. Comptez-les à mesure qu’ils tombent : vous saurez quand vous arrêter.'}]},
+{t:'Compter ses points',d:'Évaluer sa main et savoir quel camp joue',s:[
+ {html:'<p>Pour savoir si une main est forte, on compte les <strong>points d’honneurs</strong> :</p><ul><li>As : <strong>4</strong> points</li><li>Roi : <strong>3</strong> points</li><li>Dame : <strong>2</strong> points</li><li>Valet : <strong>1</strong> point</li></ul><p>Cela fait 10 points par couleur, donc <strong>40 points</strong> dans tout le jeu. Une main moyenne en contient 10.</p>'},
+ {points:1},{points:1},{points:1},
+ {html:'<p>Au mini-bridge, chacun annonce ses points. Le camp qui en a le plus choisit le contrat : c’est le camp du <strong>déclarant</strong>.</p><p>Le déclarant est le joueur le plus fort de ce camp. Son partenaire pose ses cartes sur la table : c’est le <strong>mort</strong>. Le déclarant joue pour les deux mains.</p>'},
+ {q:'Sud annonce 14 points, Ouest 9, Nord 8 et Est 9. Qui est le déclarant ?',o:['Sud','Nord','Ouest'],a:0,why:'Nord-Sud ont 22 points contre 18. Sud est le plus fort des deux, donc il est déclarant et Nord est le mort.'},
+ {q:'Votre camp a 26 points. Combien en ont les adversaires ?',o:['10','14','20'],a:1,why:'Le total est toujours 40 : 40 − 26 = 14.'}]},
+{t:'Choisir le contrat',d:'Atout ou sans-atout, et combien de plis',s:[
+ {html:'<p>Le <strong>contrat</strong> est une promesse : un nombre de plis et un atout, ou <strong>sans-atout (SA)</strong>.</p><p>On compte toujours <strong>6 plis de base</strong>, plus le chiffre annoncé. « 2♥ » veut donc dire : 6 + 2 = 8 plis, avec cœur comme atout.</p>'},
+ {q:'Combien de plis faut-il pour réussir 4♠ ?',o:['4','8','10'],a:2,why:'6 + 4 = 10 plis, avec pique comme atout.'},
+ {html:'<p><strong>1. Choisir l’atout.</strong> Additionnez vos cartes et celles du mort. Avec <strong>8 cartes ou plus</strong> à pique ou à cœur, c’est en général un bon atout. Sinon, pensez à sans-atout.</p><p><strong>2. Choisir le niveau</strong> selon les points du camp :</p><ul><li>21 à 24 points : restez bas, par exemple 1SA ou 2♥</li><li>25 à 32 points : la <strong>manche</strong>, soit 3SA, 4♥ ou 4♠</li><li>33 à 36 points : le petit chelem, 12 plis</li><li>37 points ou plus : le grand chelem, les 13 plis</li></ul><p>La manche rapporte une prime de 300 points. Ces repères marchent souvent, pas toujours.</p>'},
+ {q:'Vous avez 5 piques et 15 points. Le mort a 3 piques et 11 points. Quel contrat ?',o:['2♠','4♠','6♠'],a:1,why:'5 + 3 = 8 piques et 15 + 11 = 26 points : c’est la manche à pique.'},
+ {q:'Votre camp a 27 points, 7 piques et 6 cœurs. Quel contrat ?',o:['3SA','4♠','1SA'],a:0,why:'Pas 8 cartes à pique ni à cœur, mais assez de points pour la manche : 3SA, soit 9 plis.'},
+ {q:'Votre camp a 22 points et 8 cœurs. Quel contrat ?',o:['4♥','3SA','2♥'],a:2,why:'L’atout cœur convient, mais 22 points sont rarement suffisants pour 10 plis. Restez à 2♥.'}]},
+{t:'L’impasse',d:'Gagner un pli avec une Dame quand il manque le Roi',s:[
+ {html:'<p>Le mort a l’<strong>As et la Dame</strong> de cœur, mais un adversaire a le <strong>Roi</strong>. Comment faire deux plis ?</p><p>L’idée de l’<strong>impasse</strong> : jouer un petit cœur de votre main <em>vers</em> l’As-Dame. Ouest doit jouer avant le mort. Si Ouest a le Roi, il est coincé.</p>'},
+ {q:'Sans atout. C’est à vous, en Sud. Commencez l’impasse à cœur.',from:0,trick:[],hand:K('♠A ♥5 ♥4 ♣A'),north:K('♠7 ♥A ♥D ♣6'),den:4,ok:K('♥5 ♥4'),why:'Vous jouez vers les cartes fortes du mort. Ouest doit maintenant jouer avant lui.',no:'Ces As gagneront plus tard. Pour l’impasse, jouez un petit cœur vers l’As-Dame du mort.'},
+ {q:'Ouest fournit un petit cœur. Vous jouez pour Nord, le mort : quelle carte ?',from:0,trick:K('♥4 ♥7'),north:K('♠7 ♥A ♥D ♣6'),hand:K('♠A ♥5 ♣A'),seat:2,den:4,ok:K('♥D'),then:K('♥9'),why:'La Dame gagne : le Roi était chez Ouest. Et vous avez encore l’As, donc deux plis au lieu d’un.',no:'L’As gagne ce pli, mais le Roi adverse battra ensuite votre Dame. Tentez la Dame !'},
+ {q:'Et si le Roi avait été chez Est ?',o:['La Dame aurait quand même gagné','Est aurait pris la Dame avec le Roi','Est n’aurait pas eu le droit de jouer le Roi'],a:1,why:'L’impasse est un pari : elle réussit environ une fois sur deux. Même si elle échoue, votre As gagnera encore un pli.'},
+ {q:'Ouest joue son <strong>Roi</strong> sur votre petit cœur. Que joue le mort ?',from:0,trick:K('♥5 ♥R'),north:K('♠7 ♥A ♥D ♣6'),hand:K('♠A ♥4 ♣A'),seat:2,den:4,ok:K('♥A'),then:K('♥8'),why:'L’As prend le Roi, et votre Dame devient la plus forte carte à cœur.',no:'Le Roi bat la Dame : prenez-le avec l’As.'},
+ {html:'<p>Bravo, vous connaissez les bases du mini-bridge !</p><p>Retenez l’ordre : comptez les points, choisissez le contrat avec le mort, puis faites votre plan. En partie libre, le bouton <strong>Conseil</strong> propose une carte et explique pourquoi.</p>'}]}
+];
+</script>
+<script id="ui">
+(()=>{'use strict';
+const B=Bridge,$=id=>document.getElementById(id),NAME=['Sud (vous)','Ouest','Nord','Est'],SHORT=['Sud','Ouest','Nord','Est'],CAMP=['Nord-Sud','Est-Ouest'],ORDER=[3,2,0,1],IMG={9:'valet',10:'reine',11:'roi'},FULL=['2','3','4','5','6','7','8','9','10','Valet','Dame','Roi','As'];
+let store={done:[],total:[0,0],level:0};try{const x=JSON.parse(localStorage.getItem('proappli-bridge'));if(x&&Array.isArray(x.done)&&Array.isArray(x.total))store=Object.assign(store,x)}catch(e){}
+const save=()=>{try{localStorage.setItem('proappli-bridge',JSON.stringify(store))}catch(e){}};
+const red=s=>s===1||s===2,sy=s=>s===4?'SA':red(s)?`<span class="rs">${B.SUIT[s]}</span>`:B.SUIT[s],tint=t=>t.replace(/[♥♦]/g,x=>`<span class="rs">${x}</span>`),label=c=>`${FULL[B.rk(c)]} de ${B.SNAME[B.su(c)]}`;
+const sort=(cs,t)=>{const o=t<4?[t,...ORDER.filter(x=>x!==t)]:ORDER;return cs.slice().sort((a,b)=>o.indexOf(B.su(a))-o.indexOf(B.su(b))||b-a)};
+function card(c,cls='',btn=false){const s=B.su(c),r=B.rk(c),tag=btn?'button':'div';return`<${tag} class="card ${red(s)?'red':''} ${cls}" ${btn?`data-c="${c}"`:'role="img"'} aria-label="${label(c)}"><b>${B.RANK[r]}<br>${B.SUIT[s]}</b>${IMG[r]?`<img src="_resources/images/carte-${IMG[r]}-jeu.webp" alt="" draggable="false">`:`<i>${B.SUIT[s]}</i>`}</${tag}>`}
+const trickHTML=(t,w)=>`<div class="trick">${t.map(x=>card(x.c,`t${x.p}${w===x.p?' win':''}`)).join('')}</div>`;
+
+/* ---------- Partie libre ---------- */
+let G=null,D=null,phase='',den=4,level=1,undo=[],timer=0,tip=null,lastT='',msg='';
+const human=p=>p===0||(p===2&&G.decl===0),later=(f,ms)=>{clearTimeout(timer);timer=setTimeout(f,ms)};
+const say=t=>{msg=t;$('msg').innerHTML=`<span class="dark">${tint(t)}</span>`};
+function newDeal(same){clearTimeout(timer);if(!same||!D)D=B.deal();undo=[];tip=null;lastT='';phase='contract';G=B.setup(D.h,D.decl,4,1);
+ if(D.decl===0){den=-1;level=0;say('Regardez votre main et celle du mort, puis choisissez l’atout et le nombre de plis.')}else{const r=B.recommend(D.h[D.decl],D.h[(D.decl+2)%4]);den=r.den;level=r.level;say('Vous défendez : empêchez les adversaires de réussir leur contrat.')}draw()}
+function begin(){if(den<0||!level)return;G=B.setup(D.h,D.decl,den,level);phase='play';next()}
+function turnMsg(){const p=G.turn,who=p===2?'Jouez une carte du mort (Nord)':'À vous de jouer';if(!G.trick.length)return who+' : vous commencez ce pli, choisissez la carte que vous voulez.';const s=B.su(G.trick[0].c);return G.h[p][s]?`${who} : fournissez à ${B.SNAME[s]} ${B.SUIT[s]}.`:`${who} : pas de ${B.SNAME[s]}, ${G.den<4&&G.h[p][G.den]?'coupez avec un atout ou défaussez':'défaussez la carte de votre choix'}.`}
+function next(){tip=null;
+ if(G.trick.length===4){const w=B.winner(G.trick,G.den).p;phase='trick';say(`${SHORT[w]} gagne le pli${w%2===0?' : un de plus pour votre camp.':'.'}`);draw();later(()=>{lastT='Dernier pli : '+G.trick.map(x=>`${SHORT[x.p]} ${B.show(x.c)}`).join(' · ');B.collect(G);phase='play';if(G.won[0]+G.won[1]===13)finish();else next()},1700);return}
+ if(human(G.turn)){say(turnMsg());draw();return}
+ say(`${SHORT[G.turn]} réfléchit…`);draw();later(()=>{const n=G.turn===2?20:[0,1,50][store.level];B.put(G,B.think(G,n));next()},650)}
+function play(c){if(phase!=='play'||!human(G.turn))return;if(!B.legal(G.h[G.turn],G.trick).includes(c)){say(`Vous devez fournir à ${B.SNAME[B.su(G.trick[0].c)]}, car vous en avez encore.`);return}
+ undo.push({g:B.copy(G),lastT,total:store.total.slice()});B.put(G,c);next()}
+function finish(){phase='over';const made=G.won[G.decl%2],sc=B.score(G.level,G.den,made),side=sc>0?G.decl%2:1-G.decl%2;store.total[side]+=Math.abs(sc);save();try{if(window.__bridgeUI&&store.total[0]>0){window.__bridgeUI.submit(store.total[0],{contract:G.level,den:G.den});}}catch(e){}say('');draw()}
+function undoIt(){if(!undo.length){say('Aucune carte à annuler.');return}clearTimeout(timer);const u=undo.pop();G=u.g;lastT=u.lastT;store.total=u.total;save();phase='play';next()}
+function hint(){if(phase==='contract'){if(D.decl!==0){say('Cliquez sur « Commencer la défense ».');return}const r=B.recommend(D.h[0],D.h[2]);den=r.den;level=r.level;draw();
+  say(`Conseil : ${level}${den===4?'SA':B.SUIT[den]}. Votre camp a ${r.pts} points et ${den<4?`${r.len[den]} cartes à ${B.SNAME[den]} : c’est un bon atout`:'pas d’atout assez long à pique ou à cœur'}. ${r.pts<25?'En dessous de 25 points, mieux vaut rester bas.':r.pts<33?'À partir de 25 points, la manche est souvent possible.':'Avec autant de points, tentez le chelem.'}`);return}
+ if(phase!=='play'||!human(G.turn))return;tip=B.think(G,60);const t=B.explain(G,tip);draw();say(`Conseil : ${B.show(tip)}. ${t}`)}
+function seat(p){const vis=p===0||p===G.dummy||phase==='over',mine=phase==='play'&&human(p)&&G.turn===p,ok=mine?B.legal(G.h[p],G.trick):[],h=phase==='over'?D.h[p]:G.h[p],cs=sort(B.cards(h),G.den);
+ const role=p===G.decl?' · déclarant':p===G.dummy?' · mort':'';let body;
+ if(vis&&p%2===0)body=`<div class="hand">${cs.map(c=>card(c,mine?(ok.includes(c)?'ok':'no')+(tip===c?' tip':''):'',mine)).join('')}</div>`;
+ else if(vis)body=`<div class="suits">${ORDER.map(s=>`<div class="${red(s)?'red':''}">${B.SUIT[s]} ${cs.filter(c=>B.su(c)===s).map(c=>B.RANK[B.rk(c)]).join(' ')||'–'}</div>`).join('')}</div>`;
+ else body=`<div class="backs"><div class="back"></div>${cs.length} carte${cs.length>1?'s':''}</div>`;
+ const nm=`<div class="name ${G.turn===p&&(phase==='play')?'turn':''}">${NAME[p]}${role} · ${G.pts[p]} pts</div>`;return`<div class="seat seat-${'swne'[p]}">${p===0?body+nm:nm+body}</div>`}
+function contractPanel(){const pts=G.pts,a=pts[0]+pts[2];if(D.decl!==0)return`<div class="panel dark"><h2>Les adversaires jouent ${level}${sy(den)}</h2><p>Est-Ouest ont ${40-a} points, votre camp ${a}. Ils doivent faire ${level+6} plis. Pour les faire chuter, il vous en faut <strong>${8-level}</strong>.</p><button class="btn primary" data-a="begin">Commencer la défense</button></div>`;
+ return`<div class="panel dark"><h2>Choisissez votre contrat</h2><p>Votre camp a <strong>${a} points</strong> sur 40 : vous êtes le déclarant.</p><div class="pick">${[0,1,2,3,4].map(s=>`<button data-den="${s}" aria-pressed="${den===s}" aria-label="${s===4?'Sans-atout':B.SNAME[s]}">${sy(s)}</button>`).join('')}</div><div class="pick">${[1,2,3,4,5,6,7].map(n=>`<button data-lv="${n}" aria-pressed="${level===n}">${n}</button>`).join('')}</div><p>${level?`Objectif : ${level+6} plis sur 13`:'Le chiffre s’ajoute à 6 plis de base'}</p><button class="btn primary" data-a="begin" ${den<0||!level?'disabled':''}>${den<0||!level?'Choisissez l’atout et le niveau':`Jouer ${level}${den===4?'SA':B.SUIT[den]}`}</button></div>`}
+function overPanel(){const made=G.won[G.decl%2],d=made-G.level-6,us=G.decl===0,sc=Math.abs(B.score(G.level,G.den,made)),good=us===(d>=0);
+ return`<div class="panel dark"><h2>${us?(d>=0?'Contrat réussi !':'Contrat chuté'):(d<0?'Bien défendu !':'Les adversaires réussissent')}</h2><p>${G.level}${sy(G.den)} demandait ${G.level+6} plis. ${us?'Vous en avez':'Ils en ont'} fait <strong>${made}</strong>${d>0?`, soit ${d} de plus`:d<0?`, il en manque ${-d}`:', exactement le compte'}.</p><p><strong>${sc} points</strong> pour ${good?'votre camp':'les adversaires'}.</p><div class="row"><button class="btn primary" data-a="new">Donne suivante</button><button class="btn" data-a="same">Rejouer cette donne</button></div></div>`}
+function draw(){document.body.classList.toggle('ingame',phase!=='contract');const c=phase==='contract'?contractPanel():phase==='over'?overPanel():trickHTML(G.trick,phase==='trick'?B.winner(G.trick,G.den).p:-1);
+ $('board').innerHTML=seat(2)+seat(1)+`<div class="center">${c}</div>`+seat(3)+seat(0);
+ $('stats').innerHTML=(phase==='contract'?'':`<div class="stat dark"><small>Contrat (${CAMP[G.decl%2]})</small>${G.level}${sy(G.den)} · ${G.level+6} plis</div><div class="stat"><small>Plis : vous / eux</small>${G.won[0]} / ${G.won[1]}</div>`)+`<div class="stat"><small>Score : vous / eux</small>${store.total[0]} / ${store.total[1]}</div>`;
+ $('last').textContent=lastT;$('undo').disabled=!undo.length;$('hint').disabled=!(phase==='contract'||(phase==='play'&&human(G.turn)))}
+$('board').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.c)play(+d.c);else if(d.den){den=+d.den;draw()}else if(d.lv){level=+d.lv;draw()}else if(d.a==='begin')begin();else if(d.a==='new')newDeal();else if(d.a==='same')newDeal(true)};
+$('undo').onclick=undoIt;$('hint').onclick=hint;$('new').onclick=()=>newDeal();$('level').value=store.level;$('level').onchange=e=>{store.level=+e.target.value;save()};
+$('rulebox').innerHTML='<h2>Les règles en bref</h2><p>Le camp qui a le plus de points (As 4, Roi 3, Dame 2, Valet 1) choisit le contrat. Son partenaire étale ses cartes : c’est le mort.</p><p>Il faut fournir la couleur demandée. Sinon, on peut couper avec un atout ou défausser. La plus forte carte de la couleur demandée gagne, sauf si quelqu’un a coupé.</p><p>Réussir rapporte les plis demandés plus une prime : 50 points, ou 300 pour une manche (3SA, 4♥, 4♠, 5♣, 5♦). Chaque pli manquant donne 50 points à l’autre camp.</p><p>Pour que vous jouiez davantage, vous recevez toujours la main la plus forte quand votre camp est déclarant.</p>';
+$('rules').onclick=()=>{$('rulebox').hidden=!$('rulebox').hidden};
+
+/* ---------- Leçons ---------- */
+let L=-1,S=0,solved=false,rnd=null;
+function home(){L=-1;$('learn').innerHTML=`<div class="intro"><h1>Apprenez le bridge en 5 leçons</h1><p>Aucune connaissance nécessaire. Quelques minutes par leçon, puis vous jouez contre l’ordinateur.</p></div><div class="lessons">${LESSONS.map((l,i)=>`<button class="lesson ${store.done.includes(i)?'done':''}" data-l="${i}"><span class="num">${store.done.includes(i)?'✓':i+1}</span><span><strong>${l.t}</strong><span>${l.d}</span></span></button>`).join('')}</div>`}
+function step(){const l=LESSONS[L],x=l.s[S];solved=!!x.html;let h='';
+ if(x.html)h=x.html;
+ else if(x.points){rnd=B.shuffle([...Array(52).keys()]).slice(0,13);const p=B.hcp(B.toHand(rnd)),o=new Set([p]);while(o.size<4)o.add(Math.max(0,p+Math.floor(Math.random()*9)-4));rnd={p,o:[...o].sort((a,b)=>a-b),c:sort(rnd,4)};h=`<p>Combien de points dans cette main ?</p><div class="hand">${rnd.c.map(c=>card(c)).join('')}</div>${opts(rnd.o.map(n=>n+' point'+(n>1?'s':'')))}`}
+ else if(x.o)h=`<p>${x.q}</p>${x.show?trickHTML(x.show.map((c,i)=>({p:(x.from+i)%4,c})))+'<div class="who">Ouest à gauche, Nord en haut, Est à droite, Sud en bas</div>':''}${opts(x.o)}`;
+ else{const st=x.seat||0;h=`<p>${x.q}</p>${x.north?`<div class="who">Nord (le mort)</div><div class="hand" id="hn">${x.north.map(c=>card(c,'ok',st===2)).join('')}</div>`:''}<div id="lt">${trickHTML(x.trick.map((c,i)=>({p:(x.from+i)%4,c})))}</div><div class="hand">${x.hand.map(c=>card(c,'ok',st===0)).join('')}</div><div class="who">Votre main</div>`}
+ $('learn').innerHTML=`<div class="lhead"><h1>${L+1}. ${l.t}</h1></div><div class="prog"><div style="width:${(S+1)/l.s.length*100}%"></div></div><div class="step dark">${h}${x.html?'':'<div class="fb" id="fb" aria-live="polite"></div>'}<div class="row"><button class="btn" data-n="-1">${S?'Retour':'Toutes les leçons'}</button><button class="btn primary" id="nx" data-n="1" ${solved?'':'disabled'}>${S<l.s.length-1?'Continuer':L<4?'Leçon suivante':'Jouer une partie'}</button></div></div>`}
+const opts=o=>`<div class="opts">${o.map((t,i)=>`<button data-o="${i}">${tint(t)}</button>`).join('')}</div>`;
+function fb(ok,t){$('fb').className='fb '+(ok?'good':'bad');$('fb').innerHTML=tint(t);if(ok){solved=true;$('nx').disabled=false;$('nx').focus({preventScroll:true})}}
+function answer(b){const x=LESSONS[L].s[S],i=+b.dataset.o,ok=x.points?rnd.o[i]===rnd.p:i===x.a;b.className=ok?'good':'bad';
+ if(x.points){const n=[12,11,10,9].map(r=>rnd.c.filter(c=>B.rk(c)===r).length);fb(ok,ok?`Exact ! As : ${n[0]} × 4, Rois : ${n[1]} × 3, Dames : ${n[2]} × 2, Valets : ${n[3]} × 1. Total : ${rnd.p}.`:'Pas tout à fait. Recomptez : As 4, Roi 3, Dame 2, Valet 1.')}else fb(ok,ok?'Exact ! '+x.why:'Ce n’est pas ça. Essayez une autre réponse.')}
+function lessonCard(b){const x=LESSONS[L].s[S],c=+b.dataset.c,st=x.seat||0,hand=B.toHand(st?x.north:x.hand),t=x.trick.map((k,i)=>({p:(x.from+i)%4,c:k}));
+ if(!B.legal(hand,t).includes(c)){fb(false,`Interdit : vous avez encore du ${B.SNAME[B.su(t[0].c)]}, vous devez en jouer.`);return}
+ if(!x.ok.includes(c)){fb(false,x.no);return}
+ t.push({p:st,c});(x.then||[]).forEach((k,i)=>t.push({p:(st+1+i)%4,c:k}));$('lt').innerHTML=trickHTML(t,t.length===4?B.winner(t,x.den).p:-1);b.remove();fb(true,'Bien joué ! '+x.why)}
+$('learn').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.l){L=+d.l;S=0;step();scrollTo(0,0)}else if(d.n){S+=+d.n;if(S<0)home();else if(S>=LESSONS[L].s.length){if(!store.done.includes(L))store.done.push(L);save();if(L<4){L++;S=0;step()}else{home();tab('play')}}else step();scrollTo(0,0)}else if(!solved&&d.o)answer(b);else if(!solved&&d.c)lessonCard(b)};
+function tab(t){document.body.classList.toggle('playing',t==='play');$('learn').hidden=t!=='learn';$('play').hidden=t!=='play';$('tab-learn').classList.toggle('active',t==='learn');$('tab-play').classList.toggle('active',t==='play');if(t==='play'&&!G)newDeal()}
+$('tab-learn').onclick=()=>{home();tab('learn')};$('tab-play').onclick=()=>tab('play');
+home();tab('learn');
+})();
+</script>
+</body></html>

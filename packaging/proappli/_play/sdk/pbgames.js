@@ -547,11 +547,6 @@
 
   // ------------------------------------------------------- interface jeu
   function scoresEndpoint() {
-    try {
-      if (location.protocol === 'https:' && /(^|\.)proappli\.com$/i.test(location.hostname)) {
-        return '../sdk/scores.php';
-      }
-    } catch (e) {}
     return 'https://proappli.com/_play/sdk/scores.php';
   }
 
@@ -664,7 +659,7 @@
 
 
   window.PBGames = {
-    version: '1.4.0',
+    version: '1.4.1',
     npubEncode, npubShort,
     schnorrVerify, verifyEvent, eventId,
     who, hasSigner, randomNonce, signChallenge, verifyChallenge,

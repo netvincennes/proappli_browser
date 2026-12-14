@@ -8345,6 +8345,14 @@ reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
                 "art": "▦ ▦ ▦",
             },
             {
+                "name": "Mini-Bridge",
+                "url": "https://proappli.com/play-bridge.html",
+                "desc": "Apprendre le bridge, identité Nostr et classement",
+                "icon": "♥",
+                "bg": "linear-gradient(135deg,#1e3a2f,#3f8a6a)",
+                "art": "♠ ♥ ♦ ♣",
+            },
+            {
                 "name": "Mini Tanks",
                 "url": "https://proappli.com/_play/minitanks/",
                 "desc": "Multijoueur, identité Nostr, classement",
