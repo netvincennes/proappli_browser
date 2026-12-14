@@ -132,6 +132,8 @@ $code   = clean_code((string)($_REQUEST['code'] ?? $_REQUEST['room'] ?? ''));
 $pid    = clean_pid((string)($_REQUEST['pid'] ?? $_REQUEST['role'] ?? ''));
 $name   = clean_name((string)($_REQUEST['name'] ?? ''));
 $since  = max(0, (int)($_REQUEST['since'] ?? 0));
+$mapId  = strtoupper((string)preg_replace('/[^A-Za-z0-9]/', '', (string)($_REQUEST['map'] ?? '')));
+if ($mapId === '') $mapId = 'D01';
 
 // Nettoyage occasionnel des vieilles rooms.
 if (random_int(1, 25) === 1) {
@@ -181,13 +183,14 @@ if ($action === 'create') {
         $room = [
             'created' => time(),
             'max' => MAX_PLAYERS,
+            'map' => $mapId,
             'players' => [
                 $pid => ['seen' => time(), 'name' => ($name !== '' ? $name : 'Joueur 1'), 'host' => true],
             ],
             'messages' => [],
         ];
         save_room($path, $room);
-        out(['ok' => true, 'code' => $candidate, 'max' => MAX_PLAYERS, 'players' => roster($room), 'host' => $pid]);
+        out(['ok' => true, 'code' => $candidate, 'max' => MAX_PLAYERS, 'players' => roster($room), 'host' => $pid, 'map' => $mapId]);
     }
     out(['ok' => false, 'error' => 'no_code'], 500);
 }
@@ -210,12 +213,12 @@ if ($action === 'join') {
             if ($name !== '') $r['players'][$pid]['name'] = $name;
         }
         ensure_host($r);
-        return ['full' => false, 'players' => roster($r), 'host' => host_pid($r), 'max' => (int)$r['max']];
+        return ['full' => false, 'players' => roster($r), 'host' => host_pid($r), 'max' => (int)$r['max'], 'map' => (string)($r['map'] ?? 'D01')];
     });
     if (!empty($res['full'])) {
         out(['ok' => false, 'error' => 'full', 'players' => $res['players'], 'max' => $res['max']], 409);
     }
-    out(['ok' => true, 'code' => $code, 'players' => $res['players'], 'host' => $res['host'], 'max' => $res['max']]);
+    out(['ok' => true, 'code' => $code, 'players' => $res['players'], 'host' => $res['host'], 'max' => $res['max'], 'map' => $res['map']]);
 }
 
 if ($action === 'poll') {
@@ -232,7 +235,7 @@ if ($action === 'poll') {
             if ($mid > $since && ($m['pid'] ?? '') !== $pid) $msgs[] = $m;
             if ($mid > $last) $last = $mid;
         }
-        return ['messages' => $msgs, 'last' => $last, 'players' => roster($r), 'host' => host_pid($r), 'max' => (int)$r['max']];
+        return ['messages' => $msgs, 'last' => $last, 'players' => roster($r), 'host' => host_pid($r), 'max' => (int)$r['max'], 'map' => (string)($r['map'] ?? 'D01')];
     });
     out(['ok' => true] + $res);
 }

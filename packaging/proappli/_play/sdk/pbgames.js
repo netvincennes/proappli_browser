@@ -276,7 +276,7 @@
   // Rooms multi-joueurs (jusqu'à 6) + relais de messages, en polling PHP.
   function makeNet(opts) {
     const cfg = Object.assign({ api: 'relay.php', pollMs: 110, name: '' }, opts || {});
-    let room = '', pid = '', host = '', players = [], max = 6, lastId = 0, timer = null;
+    let room = '', pid = '', host = '', players = [], max = 6, mapId = '', lastId = 0, timer = null;
     let onMessage = null, onRoster = null;
 
     function newPid() {
@@ -303,6 +303,7 @@
     function setRoster(res) {
       if (Array.isArray(res.players)) players = res.players;
       if (typeof res.host === 'string') host = res.host;
+      if (typeof res.map === 'string' && res.map) mapId = res.map;
       if (res.max) max = Number(res.max) || max;
       if (onRoster) onRoster(players, host, pid, max);
     }
@@ -314,12 +315,13 @@
       get host() { return host; },
       get max() { return max; },
       get isHost() { return !!pid && host === pid; },
+      get map() { return mapId; },
       get me() { return players.find(p => p.pid === pid) || null; },
       get connected() { return !!room; },
 
-      async create(name) {
+      async create(name, map) {
         pid = pid || newPid();
-        const r = await api('create', { pid, name: name || cfg.name });
+        const r = await api('create', { pid, name: name || cfg.name, map: map || '' });
         if (!r.ok) throw new Error(r.error || 'create_failed');
         room = r.code;
         lastId = 0;
@@ -466,7 +468,7 @@
   }
 
   window.PBGames = {
-    version: '1.1.0',
+    version: '1.2.0',
     npubEncode, npubShort,
     schnorrVerify, verifyEvent, eventId,
     who, hasSigner, randomNonce, signChallenge, verifyChallenge,

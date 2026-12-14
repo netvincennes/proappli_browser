@@ -1,0 +1,982 @@
+{
+ "groups": [
+  {
+   "label": "Duels (arènes symétriques)",
+   "maps": [
+    {
+     "id": "D01",
+     "mode": "Duel",
+     "name": "Anneaux symétrique",
+     "monde": 0
+    },
+    {
+     "id": "D02",
+     "mode": "Duel",
+     "name": "Forêt symétrique",
+     "monde": 0
+    },
+    {
+     "id": "D03",
+     "mode": "Duel",
+     "name": "Diamant symétrique",
+     "monde": 0
+    },
+    {
+     "id": "D04",
+     "mode": "Duel",
+     "name": "Village symétrique",
+     "monde": 0
+    },
+    {
+     "id": "D05",
+     "mode": "Duel",
+     "name": "Miroirs symétrique",
+     "monde": 0
+    }
+   ]
+  },
+  {
+   "label": "Survie (arènes)",
+   "maps": [
+    {
+     "id": "S01",
+     "mode": "Survie",
+     "name": "Arène à piliers",
+     "monde": 0
+    },
+    {
+     "id": "S02",
+     "mode": "Survie",
+     "name": "Croix de blocs",
+     "monde": 0
+    },
+    {
+     "id": "S03",
+     "mode": "Survie",
+     "name": "Anneau central",
+     "monde": 0
+    },
+    {
+     "id": "S04",
+     "mode": "Survie",
+     "name": "Village assiégé",
+     "monde": 0
+    },
+    {
+     "id": "S05",
+     "mode": "Survie",
+     "name": "Forêt dense",
+     "monde": 0
+    }
+   ]
+  },
+  {
+   "label": "Campagne (monde 1 à 3)",
+   "maps": [
+    {
+     "id": "C001",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 1
+    },
+    {
+     "id": "C002",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 1
+    },
+    {
+     "id": "C003",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 1
+    },
+    {
+     "id": "C004",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 1
+    },
+    {
+     "id": "C005",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 1
+    },
+    {
+     "id": "C006",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 1
+    },
+    {
+     "id": "C007",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 1
+    },
+    {
+     "id": "C008",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 1
+    },
+    {
+     "id": "C009",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 1
+    },
+    {
+     "id": "C010",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 1
+    },
+    {
+     "id": "C011",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 1
+    },
+    {
+     "id": "C012",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 1
+    },
+    {
+     "id": "C013",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 1
+    },
+    {
+     "id": "C014",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 1
+    },
+    {
+     "id": "C015",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 1
+    },
+    {
+     "id": "C016",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 1
+    },
+    {
+     "id": "C017",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 1
+    },
+    {
+     "id": "C018",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 1
+    },
+    {
+     "id": "C019",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 1
+    },
+    {
+     "id": "C020",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 1
+    },
+    {
+     "id": "C021",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 1
+    },
+    {
+     "id": "C022",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 1
+    },
+    {
+     "id": "C023",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 1
+    },
+    {
+     "id": "C024",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 1
+    },
+    {
+     "id": "C025",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 1
+    },
+    {
+     "id": "C026",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 1
+    },
+    {
+     "id": "C027",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 1
+    },
+    {
+     "id": "C028",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 1
+    },
+    {
+     "id": "C029",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 1
+    },
+    {
+     "id": "C030",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 1
+    },
+    {
+     "id": "C031",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 1
+    },
+    {
+     "id": "C032",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 1
+    },
+    {
+     "id": "C033",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 1
+    },
+    {
+     "id": "C034",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 1
+    },
+    {
+     "id": "C035",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 1
+    },
+    {
+     "id": "C036",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 1
+    },
+    {
+     "id": "C037",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 1
+    },
+    {
+     "id": "C038",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 1
+    },
+    {
+     "id": "C039",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 1
+    },
+    {
+     "id": "C040",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 1
+    },
+    {
+     "id": "C041",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 2
+    },
+    {
+     "id": "C042",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 2
+    },
+    {
+     "id": "C043",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 2
+    },
+    {
+     "id": "C044",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 2
+    },
+    {
+     "id": "C045",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 2
+    },
+    {
+     "id": "C046",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 2
+    },
+    {
+     "id": "C047",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 2
+    },
+    {
+     "id": "C048",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 2
+    },
+    {
+     "id": "C049",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 2
+    },
+    {
+     "id": "C050",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 2
+    },
+    {
+     "id": "C051",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 2
+    },
+    {
+     "id": "C052",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 2
+    },
+    {
+     "id": "C053",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 2
+    },
+    {
+     "id": "C054",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 2
+    },
+    {
+     "id": "C055",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 2
+    },
+    {
+     "id": "C056",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 2
+    },
+    {
+     "id": "C057",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 2
+    },
+    {
+     "id": "C058",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 2
+    },
+    {
+     "id": "C059",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 2
+    },
+    {
+     "id": "C060",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 2
+    },
+    {
+     "id": "C061",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 2
+    },
+    {
+     "id": "C062",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 2
+    },
+    {
+     "id": "C063",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 2
+    },
+    {
+     "id": "C064",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 2
+    },
+    {
+     "id": "C065",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 2
+    },
+    {
+     "id": "C066",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 2
+    },
+    {
+     "id": "C067",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 2
+    },
+    {
+     "id": "C068",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 2
+    },
+    {
+     "id": "C069",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 2
+    },
+    {
+     "id": "C070",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 2
+    },
+    {
+     "id": "C071",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 2
+    },
+    {
+     "id": "C072",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 2
+    },
+    {
+     "id": "C073",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 2
+    },
+    {
+     "id": "C074",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 2
+    },
+    {
+     "id": "C075",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 2
+    },
+    {
+     "id": "C076",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 2
+    },
+    {
+     "id": "C077",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 2
+    },
+    {
+     "id": "C078",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 2
+    },
+    {
+     "id": "C079",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 2
+    },
+    {
+     "id": "C080",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 2
+    },
+    {
+     "id": "C081",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 3
+    },
+    {
+     "id": "C082",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 3
+    },
+    {
+     "id": "C083",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 3
+    },
+    {
+     "id": "C084",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 3
+    },
+    {
+     "id": "C085",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 3
+    },
+    {
+     "id": "C086",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 3
+    },
+    {
+     "id": "C087",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 3
+    },
+    {
+     "id": "C088",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 3
+    },
+    {
+     "id": "C089",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 3
+    },
+    {
+     "id": "C090",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 3
+    },
+    {
+     "id": "C091",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 3
+    },
+    {
+     "id": "C092",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 3
+    },
+    {
+     "id": "C093",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 3
+    },
+    {
+     "id": "C094",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 3
+    },
+    {
+     "id": "C095",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 3
+    },
+    {
+     "id": "C096",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 3
+    },
+    {
+     "id": "C097",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 3
+    },
+    {
+     "id": "C098",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 3
+    },
+    {
+     "id": "C099",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 3
+    },
+    {
+     "id": "C100",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 3
+    },
+    {
+     "id": "C101",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 3
+    },
+    {
+     "id": "C102",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 3
+    },
+    {
+     "id": "C103",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 3
+    },
+    {
+     "id": "C104",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 3
+    },
+    {
+     "id": "C105",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 3
+    },
+    {
+     "id": "C106",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 3
+    },
+    {
+     "id": "C107",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 3
+    },
+    {
+     "id": "C108",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 3
+    },
+    {
+     "id": "C109",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 3
+    },
+    {
+     "id": "C110",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 3
+    },
+    {
+     "id": "C111",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 3
+    },
+    {
+     "id": "C112",
+     "mode": "Campagne",
+     "name": "Salle des miroirs",
+     "monde": 3
+    },
+    {
+     "id": "C113",
+     "mode": "Campagne",
+     "name": "Anneaux géométriques",
+     "monde": 3
+    },
+    {
+     "id": "C114",
+     "mode": "Campagne",
+     "name": "Village",
+     "monde": 3
+    },
+    {
+     "id": "C115",
+     "mode": "Campagne",
+     "name": "Forêt",
+     "monde": 3
+    },
+    {
+     "id": "C116",
+     "mode": "Campagne",
+     "name": "Couloirs piégés",
+     "monde": 3
+    },
+    {
+     "id": "C117",
+     "mode": "Campagne",
+     "name": "Diamant",
+     "monde": 3
+    },
+    {
+     "id": "C118",
+     "mode": "Campagne",
+     "name": "Rivière et ponts",
+     "monde": 3
+    },
+    {
+     "id": "C119",
+     "mode": "Campagne",
+     "name": "Forteresse (clé, interrupteur)",
+     "monde": 3
+    },
+    {
+     "id": "C120",
+     "mode": "Campagne",
+     "name": "Boss : le Colosse",
+     "monde": 3
+    }
+   ]
+  },
+  {
+   "label": "Défense de base",
+   "maps": [
+    {
+     "id": "B01",
+     "mode": "Défense de base",
+     "name": "Défense de la base H",
+     "monde": 0
+    },
+    {
+     "id": "B02",
+     "mode": "Défense de base",
+     "name": "Défense de la base H",
+     "monde": 0
+    },
+    {
+     "id": "B03",
+     "mode": "Défense de base",
+     "name": "Défense de la base H",
+     "monde": 0
+    },
+    {
+     "id": "B04",
+     "mode": "Défense de base",
+     "name": "Défense de la base H",
+     "monde": 0
+    },
+    {
+     "id": "B05",
+     "mode": "Défense de base",
+     "name": "Défense de la base H",
+     "monde": 0
+    },
+    {
+     "id": "B06",
+     "mode": "Défense de base",
+     "name": "Défense de la base H",
+     "monde": 0
+    },
+    {
+     "id": "B07",
+     "mode": "Défense de base",
+     "name": "Défense de la base H",
+     "monde": 0
+    },
+    {
+     "id": "B08",
+     "mode": "Défense de base",
+     "name": "Défense de la base H",
+     "monde": 0
+    }
+   ]
+  },
+  {
+   "label": "Puzzles (petites salles)",
+   "maps": [
+    {
+     "id": "P01",
+     "mode": "Puzzle",
+     "name": "Chambre à rebond",
+     "monde": 0
+    },
+    {
+     "id": "P02",
+     "mode": "Puzzle",
+     "name": "Chambre à rebond",
+     "monde": 0
+    },
+    {
+     "id": "P03",
+     "mode": "Puzzle",
+     "name": "Chambre à rebond",
+     "monde": 0
+    },
+    {
+     "id": "P04",
+     "mode": "Puzzle",
+     "name": "Chambre à rebond",
+     "monde": 0
+    },
+    {
+     "id": "P05",
+     "mode": "Puzzle",
+     "name": "Chambre à rebond",
+     "monde": 0
+    },
+    {
+     "id": "P06",
+     "mode": "Puzzle",
+     "name": "Chambre à rebond",
+     "monde": 0
+    },
+    {
+     "id": "P07",
+     "mode": "Puzzle",
+     "name": "Chambre à rebond",
+     "monde": 0
+    },
+    {
+     "id": "P08",
+     "mode": "Puzzle",
+     "name": "Chambre à rebond",
+     "monde": 0
+    },
+    {
+     "id": "P09",
+     "mode": "Puzzle",
+     "name": "Chambre à rebond",
+     "monde": 0
+    },
+    {
+     "id": "P10",
+     "mode": "Puzzle",
+     "name": "Chambre à rebond",
+     "monde": 0
+    }
+   ]
+  },
+  {
+   "label": "Contre-la-montre",
+   "maps": [
+    {
+     "id": "T01",
+     "mode": "Contre-la-montre",
+     "name": "Parcours chronométré",
+     "monde": 0
+    },
+    {
+     "id": "T02",
+     "mode": "Contre-la-montre",
+     "name": "Parcours chronométré",
+     "monde": 0
+    },
+    {
+     "id": "T03",
+     "mode": "Contre-la-montre",
+     "name": "Parcours chronométré",
+     "monde": 0
+    },
+    {
+     "id": "T04",
+     "mode": "Contre-la-montre",
+     "name": "Parcours chronométré",
+     "monde": 0
+    },
+    {
+     "id": "T05",
+     "mode": "Contre-la-montre",
+     "name": "Parcours chronométré",
+     "monde": 0
+    },
+    {
+     "id": "T06",
+     "mode": "Contre-la-montre",
+     "name": "Parcours chronométré",
+     "monde": 0
+    },
+    {
+     "id": "T07",
+     "mode": "Contre-la-montre",
+     "name": "Parcours chronométré",
+     "monde": 0
+    },
+    {
+     "id": "T08",
+     "mode": "Contre-la-montre",
+     "name": "Parcours chronométré",
+     "monde": 0
+    },
+    {
+     "id": "T09",
+     "mode": "Contre-la-montre",
+     "name": "Parcours chronométré",
+     "monde": 0
+    },
+    {
+     "id": "T10",
+     "mode": "Contre-la-montre",
+     "name": "Parcours chronométré",
+     "monde": 0
+    }
+   ]
+  }
+ ]
+}
