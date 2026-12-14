@@ -5883,7 +5883,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
     <div>{follows_html}</div>
     <p class='note' style='margin-top:12px'>{('Trouver des comptes francophones : ' if lang!='en' else 'Find French-speaking accounts: ')}<a href='https://nostrmap.fr/'>nostrmap.fr</a></p>
   </div>
-  <div class='box'>
+  <div class='box' id='forum-compose'>
     <h2>{html.escape(compose_title)}</h2>
     {reply_banner}
     <div class='forum-thread'>{posts_html}</div>
@@ -5944,6 +5944,14 @@ if (qEl.value.trim()) {{ doSearch(); }}
             page = page.replace('</nav>', '</nav>' + tabs, 1)
         else:
             page = tabs + page
+        if mode in ('forums', 'ads'):
+            st = "display:inline-block;padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:700;font-size:13px"
+            bar = ("<div style='display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px'>"
+                   f"<a href='pb://feed?mode=following#composer' style='{st}'>✍️ Écrire une note / un article</a>"
+                   f"<a href='pb://feed?mode=forums#forum-compose' style='{st}'>💬 Écrire sur les forums</a>"
+                   f"<a href='pb://feed?mode=ads&compose=1' style='{st}'>🏷️ Publier une annonce</a>"
+                   "</div>")
+            page = page.replace(tabs, tabs + bar, 1)
         return page
 
     def render_feed_unified(self, lang: str = "fr", query=None, loading: bool = False) -> str:
@@ -6293,6 +6301,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
                            "<select id='fp-kind' name='kind' onchange='pbToggleKind()'>"
                            "<option value='note'>" + html.escape(tr('Note (message court)', 'Note (short message)')) + "</option>"
                            "<option value='article'>" + html.escape(tr('Article (NIP-23)', 'Article (NIP-23)')) + "</option>"
+                           "<option value='ads'>" + html.escape(tr('Annonce (NIP-99)', 'Listing (NIP-99)')) + "</option>"
                            "</select>")
             art_fields = ("<div id='fp-art' style='display:none'>"
                           "<label>" + html.escape(tr('Titre', 'Title')) + "</label><input type='text' name='title' placeholder='...'>"
@@ -6310,7 +6319,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
                          "<button class='btn primary' type='submit'>" + html.escape(tr('Publier', 'Publish')) + "</button>"
                          "<a class='mini-btn' href='pb://feed?mode=ads&compose=1'>" + html.escape(tr('🏷️ Publier une annonce', '🏷️ Publish a listing')) + "</a>"
                          "</div></form>"
-                         "<script>function pbToggleKind(){var k=document.getElementById('fp-kind');var a=document.getElementById('fp-art');if(k&&a)a.style.display=(k.value==='article')?'block':'none';}</script>"
+                         "<script>function pbToggleKind(){var k=document.getElementById('fp-kind');var a=document.getElementById('fp-art');if(k&&k.value==='ads'){location.href='pb://feed?mode=ads&compose=1';return;}if(k&&a)a.style.display=(k.value==='article')?'block':'none';}</script>"
                          "</div>")
 
         title = tr("Fil", "Feed")
@@ -6913,6 +6922,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
       </form>
       {weather_near_chip}
       {ip_near_chip}
+      <a class='chip' href='pb://feed?mode=ads&compose=1'>➕ {html.escape(tr('Publier une annonce', 'Publish a listing'))}</a>
       <a class='chip' href='pb://ads?refresh=1&q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}{extra_qs}' title='{html.escape(tr('Interroger les relais Nostr (réseau)', 'Query Nostr relays (network)'), quote=True)}'>🌐 {html.escape(tr('Synchroniser', 'Sync'))}</a>
     </div>
   </div>
