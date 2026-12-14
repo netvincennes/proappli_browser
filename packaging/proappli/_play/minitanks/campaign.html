@@ -72,6 +72,7 @@ body.touch #help{display:none}
 </div>
 <div id="help">Flèches ou ZQSD : déplacement · Espace : tir · P : pause · manette compatible · la tourelle vise toute seule</div>
 
+<script src="../sdk/pbgames.js?v=1.3.0"></script>
 <script>
 (()=>{
 "use strict";
@@ -2374,6 +2375,28 @@ function updateHazards(dt){
  }
 }
 
+function escS(v){
+ return String(v==null?"":v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+}
+
+function renderTopScores(){
+ const el=document.getElementById("scorepanel");
+ if(!el||!window.PBGames)return;
+ PBGames.Scores.top("minitanks",{best:5}).then(rows=>{
+  if(!rows.length){el.innerHTML='<div style="color:#8fa0ab;font-size:12px">Aucun score signé pour l’instant.</div>';return}
+  el.innerHTML='<div style="font-size:11px;letter-spacing:.06em;color:#8fa0ab;text-transform:uppercase;margin-bottom:6px">Meilleurs scores</div>'
+   +rows.map((r,i)=>'<div style="display:flex;align-items:center;gap:8px;padding:3px 0;justify-content:center">'
+     +'<span style="width:14px;color:#8fa0ab;font-size:12px">'+(i+1)+'</span>'
+     +PBGames.avatarHtml(r.pubkey,{picture:r.picture||"",size:24})
+     +'<span style="display:flex;flex-direction:column;line-height:1.1;text-align:left;min-width:110px">'
+       +'<b style="font-size:13px">'+escS(r.name||"Joueur")+'</b>'
+       +'<span style="font-size:10px;color:#8fa0ab;font-family:ui-monospace,monospace">'+escS(PBGames.npubShort(r.npub))+'</span>'
+     +'</span>'
+     +'<b style="margin-left:auto;font-variant-numeric:tabular-nums">'+r.score+'</b>'
+   +'</div>').join('');
+ }).catch(()=>{});
+}
+
 function drawExtra(){
  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
   const t=grid[idx(c,r)],x=c*T,y=r*T;
@@ -2671,8 +2694,9 @@ function enemySummary(str){
 function showIntro(extra=""){
  newLevel();
  running=false;
- showMessage(`<h1>NIVEAU ${level}</h1><h2>${levelDef.name}</h2>${levelDef.hint?`<p style="font-size:13px;color:#b9c6cf;max-width:520px;margin:6px auto 10px">${levelDef.hint}</p>`:""}${extra}<div class="legend">${enemySummary(levelDef.enemies)}</div><p style="font-size:12px;color:#8fa0ab;margin-top:8px">Difficulté : ${D.label}</p>${rotateHint()}`,
+ showMessage(`<h1>NIVEAU ${level}</h1><h2>${levelDef.name}</h2>${levelDef.hint?`<p style="font-size:13px;color:#b9c6cf;max-width:520px;margin:6px auto 10px">${levelDef.hint}</p>`:""}${extra}<div class="legend">${enemySummary(levelDef.enemies)}</div><p style="font-size:12px;color:#8fa0ab;margin-top:8px">Difficulté : ${D.label}</p><div id="scorepanel" style="margin:10px auto 0;max-width:320px"></div>${rotateHint()}`,
   "GO !",()=>{running=true;lastTime=performance.now();sound(500,.12,"sine",.05)});
+ setTimeout(renderTopScores,30);
 }
 
 function startGame(){
@@ -2821,8 +2845,9 @@ showMessage(`<h1>TANK HERO</h1>
   <span class="sw" style="background:#2b6c97"></span><span>Eau : les obus passent, pas les tanks</span>
   <span class="sw" style="background:#2c7a2a"></span><span>Buisson : tu y es invisible</span>
  </div>
- <div class="diffrow"><label for="diffsel">Difficulté</label><select id="diffsel"><option value="facile">Facile</option><option value="normal">Normal</option><option value="difficile">Difficile</option></select></div> <p style="font-size:13px;color:#aaa">Meilleur score : ${best}</p>${rotateHint()}`,"JOUER",startGame);
+ <div class="diffrow"><label for="diffsel">Difficulté</label><select id="diffsel"><option value="facile">Facile</option><option value="normal">Normal</option><option value="difficile">Difficile</option></select></div> <div id="scorepanel" style="margin:10px auto 0;max-width:320px"></div> <p style="font-size:13px;color:#aaa">Meilleur score : ${best}</p>${rotateHint()}`,"JOUER",startGame);
 (function(){const s=$("diffsel");if(s){s.value=difficulty;s.addEventListener("change",()=>setDifficulty(s.value))}})();
+setTimeout(renderTopScores,30);
 
 
 requestAnimationFrame(loop);

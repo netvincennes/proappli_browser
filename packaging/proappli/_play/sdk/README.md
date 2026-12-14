@@ -90,6 +90,23 @@ const who = await PBGames.verifyChallenge(ev, nonce, 'minitanks', 300);
 Pas de serveur d'authentification : l'hôte vérifie la signature, le nonce est
 à usage unique, la fenêtre temporelle est de 5 minutes.
 
+### Identité affichée (pseudo, avatars, npub)
+
+```js
+const me = PBGames.profile();          // { pubkey, npub, name, picture, avatar, seal }
+PBGames.avatarHtml(pubkey, { picture, size: 26 });  // <img> prêt à insérer
+```
+
+- **Avatar généré** : identicon déterministe calculé depuis le pubkey (aucun réseau).
+- **Photo publiée** : si `picture` (URL http/https) existe, elle est affichée, avec le
+  sceau npub en petit par-dessus — donc **deux images** quand une photo existe.
+- **Pseudo** : `profile().name`, sinon le pseudo fourni à la room, sinon « Joueur ».
+- **npub** : à afficher en petit (`PBGames.npubShort`), jamais sur le rendu du jeu.
+
+Private Browser injecte `window.__pb_profile` (nom, photo publiée, avatar généré, npub)
+à chaque page ; le relais stocke `pubkey` et `picture` par joueur, et les scores
+transportent le pseudo et la photo dans des tags signés (`name`, `picture`).
+
 ### Classement
 
 ```js

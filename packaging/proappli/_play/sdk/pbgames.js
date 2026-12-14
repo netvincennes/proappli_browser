@@ -321,7 +321,9 @@
 
       async create(name, map) {
         pid = pid || newPid();
-        const r = await api('create', { pid, name: name || cfg.name, map: map || '' });
+        const prof = profile();
+        const r = await api('create', { pid, name: name || cfg.name, map: map || '',
+          pubkey: prof.pubkey || '', picture: prof.picture || '' });
         if (!r.ok) throw new Error(r.error || 'create_failed');
         room = r.code;
         lastId = 0;
@@ -333,7 +335,9 @@
         const c = String(code || '').trim().toUpperCase();
         if (!/^[A-Z0-9]{6}$/.test(c)) throw new Error('bad_code');
         pid = pid || newPid();
-        const r = await api('join', { code: c, pid, name: name || cfg.name });
+        const prof = profile();
+        const r = await api('join', { code: c, pid, name: name || cfg.name,
+          pubkey: prof.pubkey || '', picture: prof.picture || '' });
         if (!r.ok) {
           const err = new Error(r.error || 'join_failed');
           err.code = r.error;
@@ -415,9 +419,12 @@
       async submit(game, score, extra) {
         if (!hasSigner()) throw new Error('signer_unavailable');
         const content = Object.assign({ game, score: Number(score) }, extra || {});
-        const name = (window.__pb_identity_name || '').slice(0, 40);
+        const prof = profile();
+        const name = String(prof.name || window.__pb_identity_name || '').slice(0, 40);
+        const pic = String(prof.picture || '');
         const tags = [['d', game], ['game', game]];
         if (name) tags.push(['name', name]);
+        if (/^https?:\/\//i.test(pic)) tags.push(['picture', pic.slice(0, 300)]);
         const ev = {
           kind: 30078,
           created_at: Math.floor(Date.now() / 1000),
@@ -449,12 +456,15 @@
           if (!(await verifyEvent(ev))) continue;
           const nameTag = (ev.tags || []).find(t => Array.isArray(t) && t[0] === 'name');
           const name = (nameTag && nameTag[1]) || '';
+          const picTag = (ev.tags || []).find(t => Array.isArray(t) && t[0] === 'picture');
+          const picture = (picTag && /^https?:\/\//i.test(picTag[1] || '') && picTag[1]) || '';
           const cur = byPub.get(ev.pubkey);
           if (!cur || score > cur.score) {
             byPub.set(ev.pubkey, {
               pubkey: ev.pubkey,
               npub: npubEncode(ev.pubkey),
               name,
+              picture,
               score,
               at: ev.created_at,
               verified: true
@@ -467,11 +477,79 @@
     return scores;
   }
 
+
+  // ---------------------------------------------------------------- avatars
+  // Avatar généré : identicon déterministe à partir du npub/pubkey (aucun réseau).
+  function hash32(str) {
+    let h = 2166136261 >>> 0;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+
+  function identicon(seed, size) {
+    const h = hash32(seed || 'anon');
+    const hue = h % 360;
+    let rects = '';
+    for (let y = 0; y < 5; y++) {
+      for (let x = 0; x < 3; x++) {
+        if (hash32(seed + ':' + x + ':' + y) & 1) {
+          rects += '<rect x="' + (x * 20) + '" y="' + (y * 20) + '" width="20" height="20"/>';
+          if (x < 2) rects += '<rect x="' + ((4 - x) * 20) + '" y="' + (y * 20) + '" width="20" height="20"/>';
+        }
+      }
+    }
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+      '<rect width="100" height="100" fill="hsl(' + hue + ',32%,92%)"/>' +
+      '<g fill="hsl(' + hue + ',52%,44%)">' + rects + '</g></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  function escapeAttr(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function profile() {
+    const p = window.__pb_profile;
+    if (p && typeof p === 'object') return p;
+    return {
+      pubkey: window.__pb_nostr_pubkey_hex || '',
+      npub: '',
+      name: window.__pb_identity_name || '',
+      picture: '', avatar: '', seal: ''
+    };
+  }
+
+  /** HTML d'un avatar : photo publiée si elle existe, sinon identicon ; + sceau npub en petit. */
+  function avatarHtml(pubkey, opts) {
+    const o = opts || {};
+    const size = Math.max(16, Number(o.size) || 28);
+    const seed = pubkey || o.name || 'anon';
+    const pic = String(o.picture || '').trim();
+    const hasPic = /^https?:\/\//i.test(pic);
+    const seal = identicon(seed, size);
+    const radius = Math.round(size / 3);
+    const main = hasPic ? pic : seal;
+    const img = '<img src="' + escapeAttr(main) + '" alt="" loading="lazy" ' +
+      'style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px;object-fit:cover;background:#0b1220;border:1px solid rgba(148,163,184,.35)">';
+    if (!hasPic) return '<span class="pb-av" style="display:inline-flex;flex:0 0 auto">' + img + '</span>';
+    const badgeSize = Math.max(14, Math.round(size / 2.4));
+    return '<span class="pb-av" style="position:relative;display:inline-flex;flex:0 0 auto">' + img +
+      '<img src="' + escapeAttr(seal) + '" alt="" title="sceau calculé depuis le npub" ' +
+      'style="position:absolute;right:-4px;bottom:-4px;width:' + badgeSize + 'px;height:' + badgeSize +
+      'px;border-radius:50%;border:2px solid #1e293b;background:#fff">' +
+      '</span>';
+  }
+
   window.PBGames = {
-    version: '1.2.0',
+    version: '1.3.0',
     npubEncode, npubShort,
     schnorrVerify, verifyEvent, eventId,
     who, hasSigner, randomNonce, signChallenge, verifyChallenge,
+    profile, avatarHtml, identicon,
     Net: makeNet, makeNet,
     Scores: makeScores(), makeScores,
     utils: { hexToBytes, bytesToHex, mod, sha256 }

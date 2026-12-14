@@ -2522,10 +2522,24 @@ class PrivateBrowser(Gtk.Window):
             can_sign = False
         pubkey = (pubhex or "").replace("\\", "\\\\").replace('"', '\\"')
         name = name.replace("\\", "\\\\").replace('"', '\\"')
+        # Profil de l'identité active : nom, photo publiée, avatar généré, npub.
+        profile = {"pubkey": pubhex or "", "npub": "", "name": (ident.label or "") if ident else "",
+                   "picture": "", "avatar": "", "seal": ""}
+        try:
+            if ident is not None:
+                profile["npub"] = ident.npub or ""
+                info = self._nostr_avatar_info(ident.npub or "", 64)
+                profile["avatar"] = info.get("main", "") or ""
+                profile["seal"] = info.get("seal", "") or ""
+                profile["picture"] = info.get("main", "") if info.get("has_picture") else ""
+        except Exception:
+            pass
+        profile_js = json.dumps(profile, ensure_ascii=False).replace("</", "<\\/")
         return (
             f'window.__pb_nostr_pubkey_hex = "{pubkey}";\n'
             f'window.__pb_nostr_can_sign = {"true" if can_sign else "false"};\n'
             f'window.__pb_identity_name = "{name}";\n'
+            f'window.__pb_profile = {profile_js};\n'
             + NIP07_STUB_JS
         )
 

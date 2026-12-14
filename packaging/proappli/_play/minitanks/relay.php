@@ -44,6 +44,17 @@ function clean_pid(string $p): string {
     return preg_match('/^[a-f0-9]{6,32}$/', $p) ? $p : '';
 }
 
+function clean_pubkey(string $p): string {
+    $p = strtolower(trim($p));
+    return preg_match('/^[a-f0-9]{64}$/', $p) ? $p : '';
+}
+
+function clean_picture(string $u): string {
+    $u = trim($u);
+    if (strlen($u) > 300) $u = substr($u, 0, 300);
+    return preg_match('#^https?://#i', $u) ? $u : '';
+}
+
 function clean_name(string $n): string {
     $n = trim((string)preg_replace('/\s+/u', ' ', $n));
     if (function_exists('mb_substr')) $n = mb_substr($n, 0, 24, 'UTF-8');
@@ -115,6 +126,8 @@ function roster(array $room): array {
             'name' => (string)($p['name'] ?? ''),
             'host' => !empty($p['host']),
             'verified' => !empty($p['pubkey']),
+            'pubkey' => (string)($p['pubkey'] ?? ''),
+            'picture' => (string)($p['picture'] ?? ''),
         ];
     }
     return $list;
@@ -131,6 +144,8 @@ $action = strtolower(trim((string)($_REQUEST['action'] ?? '')));
 $code   = clean_code((string)($_REQUEST['code'] ?? $_REQUEST['room'] ?? ''));
 $pid    = clean_pid((string)($_REQUEST['pid'] ?? $_REQUEST['role'] ?? ''));
 $name   = clean_name((string)($_REQUEST['name'] ?? ''));
+$pubkey = clean_pubkey((string)($_REQUEST['pubkey'] ?? ''));
+$picture = clean_picture((string)($_REQUEST['picture'] ?? ''));
 $since  = max(0, (int)($_REQUEST['since'] ?? 0));
 $mapId  = strtoupper((string)preg_replace('/[^A-Za-z0-9]/', '', (string)($_REQUEST['map'] ?? '')));
 if ($mapId === '') $mapId = 'D01';
@@ -185,7 +200,8 @@ if ($action === 'create') {
             'max' => MAX_PLAYERS,
             'map' => $mapId,
             'players' => [
-                $pid => ['seen' => time(), 'name' => ($name !== '' ? $name : 'Joueur 1'), 'host' => true],
+                $pid => ['seen' => time(), 'name' => ($name !== '' ? $name : 'Joueur 1'), 'host' => true,
+                         'pubkey' => $pubkey, 'picture' => $picture],
             ],
             'messages' => [],
         ];
@@ -201,16 +217,19 @@ $path = room_path($ROOM_DIR, $code);
 if ($action === 'join') {
     if ($pid === '') out(['ok' => false, 'error' => 'bad_pid'], 400);
     if (!is_file($path)) out(['ok' => false, 'error' => 'not_found'], 404);
-    $res = mutate_room($path, function (array &$r) use ($pid, $name) {
+    $res = mutate_room($path, function (array &$r) use ($pid, $name, $pubkey, $picture) {
         prune_players($r);
         if (!isset($r['players'][$pid])) {
             if (count($r['players']) >= (int)$r['max']) {
                 return ['full' => true, 'players' => roster($r), 'max' => (int)$r['max']];
             }
-            $r['players'][$pid] = ['seen' => time(), 'name' => ($name !== '' ? $name : 'Joueur'), 'host' => false];
+            $r['players'][$pid] = ['seen' => time(), 'name' => ($name !== '' ? $name : 'Joueur'), 'host' => false,
+                                   'pubkey' => $pubkey, 'picture' => $picture];
         } else {
             $r['players'][$pid]['seen'] = time();
             if ($name !== '') $r['players'][$pid]['name'] = $name;
+            if ($pubkey !== '') $r['players'][$pid]['pubkey'] = $pubkey;
+            if ($picture !== '') $r['players'][$pid]['picture'] = $picture;
         }
         ensure_host($r);
         return ['full' => false, 'players' => roster($r), 'host' => host_pid($r), 'max' => (int)$r['max'], 'map' => (string)($r['map'] ?? 'D01')];
@@ -245,11 +264,12 @@ if ($action === 'post') {
     $data = (string)($_REQUEST['data'] ?? '');
     if (strlen($data) > MAX_DATA) out(['ok' => false, 'error' => 'data_too_large'], 413);
     if (!is_file($path)) out(['ok' => false, 'error' => 'room_gone'], 404);
-    $id = mutate_room($path, function (array &$r) use ($pid, $data) {
+    $id = mutate_room($path, function (array &$r) use ($pid, $data, $pubkey, $picture) {
         if (!isset($r['players'][$pid])) {
             // Un joueur peut poster juste après un join ; on le réinscrit s'il reste de la place.
             if (count($r['players']) >= (int)$r['max']) return 0;
-            $r['players'][$pid] = ['seen' => time(), 'name' => '', 'host' => empty($r['players'])];
+            $r['players'][$pid] = ['seen' => time(), 'name' => '', 'host' => empty($r['players']),
+                                   'pubkey' => $pubkey, 'picture' => $picture];
         }
         $r['players'][$pid]['seen'] = time();
         $next = 1;

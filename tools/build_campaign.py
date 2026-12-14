@@ -115,6 +115,28 @@ function updateHazards(dt){
  }
 }
 
+function escS(v){
+ return String(v==null?"":v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+}
+
+function renderTopScores(){
+ const el=document.getElementById("scorepanel");
+ if(!el||!window.PBGames)return;
+ PBGames.Scores.top("minitanks",{best:5}).then(rows=>{
+  if(!rows.length){el.innerHTML='<div style="color:#8fa0ab;font-size:12px">Aucun score signé pour l’instant.</div>';return}
+  el.innerHTML='<div style="font-size:11px;letter-spacing:.06em;color:#8fa0ab;text-transform:uppercase;margin-bottom:6px">Meilleurs scores</div>'
+   +rows.map((r,i)=>'<div style="display:flex;align-items:center;gap:8px;padding:3px 0;justify-content:center">'
+     +'<span style="width:14px;color:#8fa0ab;font-size:12px">'+(i+1)+'</span>'
+     +PBGames.avatarHtml(r.pubkey,{picture:r.picture||"",size:24})
+     +'<span style="display:flex;flex-direction:column;line-height:1.1;text-align:left;min-width:110px">'
+       +'<b style="font-size:13px">'+escS(r.name||"Joueur")+'</b>'
+       +'<span style="font-size:10px;color:#8fa0ab;font-family:ui-monospace,monospace">'+escS(PBGames.npubShort(r.npub))+'</span>'
+     +'</span>'
+     +'<b style="margin-left:auto;font-variant-numeric:tabular-nums">'+r.score+'</b>'
+   +'</div>').join('');
+ }).catch(()=>{});
+}
+
 function drawExtra(){
  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
   const t=grid[idx(c,r)],x=c*T,y=r*T;
@@ -191,6 +213,12 @@ def main() -> int:
     data = json.loads(src_levels.read_text(encoding='utf-8'))
     levels = [l for l in data['niveaux'] if l.get('mode') == 'Campagne']
     levels.sort(key=lambda l: l.get('id', ''))
+
+    html = replace_once(
+        html,
+        '<script>\n(()=>{',
+        '<script src="../sdk/pbgames.js?v=1.3.0"></script>\n<script>\n(()=>{',
+        'SDK des scores')
 
     html = replace_once(
         html,
@@ -386,6 +414,7 @@ function getLevelDef(n){return LEVELS[Math.max(0,Math.min(LEVELS.length-1,n-1))]
         '<option value="normal">Normal</option>'
         '<option value="difficile">Difficile</option>'
         '</select></div>'
+        ' <div id="scorepanel" style="margin:10px auto 0;max-width:320px"></div>'
         ' <p style="font-size:13px;color:#aaa">Meilleur score : ${best}</p>',
         'sélecteur de difficulté')
 
@@ -393,7 +422,8 @@ function getLevelDef(n){return LEVELS[Math.max(0,Math.min(LEVELS.length-1,n-1))]
         html,
         '${rotateHint()}`,"JOUER",startGame);',
         '${rotateHint()}`,"JOUER",startGame);\n'
-        '(function(){const s=$("diffsel");if(s){s.value=difficulty;s.addEventListener("change",()=>setDifficulty(s.value))}})();',
+        '(function(){const s=$("diffsel");if(s){s.value=difficulty;s.addEventListener("change",()=>setDifficulty(s.value))}})();\n'
+        'setTimeout(renderTopScores,30);',
         'liaison du sélecteur')
 
     html = replace_once(
@@ -402,8 +432,16 @@ function getLevelDef(n){return LEVELS[Math.max(0,Math.min(LEVELS.length-1,n-1))]
         ' showMessage(`<h1>NIVEAU ${level}</h1><h2>${levelDef.name}</h2>'
         '${levelDef.hint?`<p style="font-size:13px;color:#b9c6cf;max-width:520px;margin:6px auto 10px">${levelDef.hint}</p>`:""}'
         '${extra}<div class="legend">${enemySummary(levelDef.enemies)}</div>'
-        '<p style="font-size:12px;color:#8fa0ab;margin-top:8px">Difficulté : ${D.label}</p>${rotateHint()}`,',
+        '<p style="font-size:12px;color:#8fa0ab;margin-top:8px">Difficulté : ${D.label}</p>'
+        '<div id="scorepanel" style="margin:10px auto 0;max-width:320px"></div>${rotateHint()}`,',
         'intro : indice et difficulté')
+
+    html = replace_once(
+        html,
+        '  "GO !",()=>{running=true;lastTime=performance.now();sound(500,.12,"sine",.05)});',
+        '  "GO !",()=>{running=true;lastTime=performance.now();sound(500,.12,"sine",.05)});\n'
+        ' setTimeout(renderTopScores,30);',
+        'intro : mur des scores')
 
     # Accroche de diagnostic (tests et dépannage, comme __mt côté multijoueur)
     html = replace_once(

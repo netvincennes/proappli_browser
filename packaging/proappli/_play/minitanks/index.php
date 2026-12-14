@@ -47,7 +47,12 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;background:#0b1220;border:1px solid var(--border);font-size:12px}
 .chip.me{border-color:var(--accent)}
 #scoreList{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;font-size:13px}
-#scoreList .s{display:flex;gap:6px;align-items:center;background:#0b1220;border:1px solid var(--border);border-radius:999px;padding:3px 10px}
+#scoreList .s{display:flex;gap:8px;align-items:center;background:#0b1220;border:1px solid var(--border);border-radius:14px;padding:4px 10px 4px 5px}
+.who{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.who b{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+.npub{font-size:10px;color:var(--muted);font-family:ui-monospace,monospace}
+.lbwho{display:flex;gap:8px;align-items:center}
+#scoreList .pts{font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -111,7 +116,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 <p class="muted">Premier à 5 éliminations. L’hôte arbitre la partie (relance avec <b>R</b>). Si l’hôte quitte, la partie s’arrête.</p>
 </div>
 
-<script src="../sdk/pbgames.js?v=1.2.0"></script>
+<script src="../sdk/pbgames.js?v=1.3.0"></script>
 <script>
 (function () {
   'use strict';
@@ -204,14 +209,15 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
   // ------------------------------------------------------------------ identité
   PBGames.who().then(id => {
     me = id;
-    const badge = $('idBadge'), label = $('idLabel');
+    const badge = $('idBadge');
     if (id.pubkey) {
-      myName = id.name || PBGames.npubShort(id.npub);
-      label.textContent = myName;
+      myName = id.name || 'Invité';
       badge.classList.add('ok');
       badge.title = id.npub;
+      badge.innerHTML = PBGames.avatarHtml(id.pubkey, { picture: (PBGames.profile().picture || ''), size: 24 }) +
+        '<span class="who"><b>' + esc(myName) + '</b><span class="npub">' + esc(PBGames.npubShort(id.npub)) + '</span></span>';
     } else {
-      label.textContent = 'Invité (sans Nostr)';
+      badge.innerHTML = '<span class="dot"></span><span class="who"><b>Invité (sans Nostr)</b></span>';
       myName = 'Invité';
     }
   }).catch(() => {});
@@ -222,6 +228,19 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
     return (p && p.name) || 'Joueur';
   }
   function isMe(pid) { return pid === NET.pid; }
+  function rosterOf(pid) { return NET.players.find(p => p.pid === pid) || {}; }
+  function npubOf(pid) {
+    const pk = rosterOf(pid).pubkey || '';
+    return pk ? PBGames.npubEncode(pk) : '';
+  }
+  function avatarOf(pid, size) {
+    const r = rosterOf(pid);
+    return PBGames.avatarHtml(r.pubkey || pid, { picture: r.picture || '', size: size || 24 });
+  }
+  function shortName(n) {
+    const s2 = String(n || 'Joueur');
+    return s2.length > 12 ? s2.slice(0, 11) + '…' : s2;
+  }
 
   // ------------------------------------------------------------------ classement
   async function refreshLeaderboard() {
@@ -229,8 +248,11 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
     try {
       const top = await PBGames.Scores.top(GAME, { best: 10 });
       if (!top.length) { body.innerHTML = '<tr><td colspan="3" class="muted">Aucun score signé.</td></tr>'; return; }
-      body.innerHTML = top.map((r, i) => '<tr><td>' + (i + 1) + '</td><td>' +
-        esc(r.name || PBGames.npubShort(r.npub)) + '</td><td class="num">' + r.score + '</td></tr>').join('');
+      body.innerHTML = top.map((r, i) => '<tr><td>' + (i + 1) + '</td><td><span class="lbwho">' +
+        PBGames.avatarHtml(r.pubkey, { picture: r.picture || '', size: 26 }) +
+        '<span class="who"><b>' + esc(shortName(r.name || 'Joueur')) + '</b>' +
+        '<span class="npub">' + esc(PBGames.npubShort(r.npub)) + '</span></span></span></td>' +
+        '<td class="num">' + r.score + '</td></tr>').join('');
     } catch (e) {
       body.innerHTML = '<tr><td colspan="3" class="muted">Indisponible.</td></tr>';
     }
@@ -624,7 +646,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
     for (const pid of Object.keys(game.players)) {
       const p = game.players[pid];
       if (p.dead > Date.now()) continue;
-      drawTank(p, colorFor(pid), nameOf(pid) + (isMe(pid) ? ' (vous)' : ''), isMe(pid));
+      drawTank(p, colorFor(pid), shortName(nameOf(pid)) + (isMe(pid) ? ' (vous)' : ''), isMe(pid));
     }
     renderScores();
   }
@@ -634,9 +656,13 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
     const rows = Object.keys(game.players)
       .map(pid => ({ pid, name: nameOf(pid), score: game.players[pid].score }))
       .sort((a, b) => b.score - a.score);
-    $('scoreList').innerHTML = rows.map(r =>
-      '<span class="s"><span style="width:8px;height:8px;border-radius:50%;background:' + colorFor(r.pid) + '"></span>' +
-      esc(r.name) + (isMe(r.pid) ? ' (vous)' : '') + ' <b>' + r.score + '</b></span>').join('');
+    $('scoreList').innerHTML = rows.map(r => {
+      const npub = npubOf(r.pid);
+      return '<span class="s">' + avatarOf(r.pid, 24) +
+        '<span class="who"><b>' + esc(shortName(r.name)) + (isMe(r.pid) ? ' (vous)' : '') + '</b>' +
+        (npub ? '<span class="npub">' + esc(PBGames.npubShort(npub)) + '</span>' : '') + '</span>' +
+        '<b class="pts" style="color:' + colorFor(r.pid) + '">' + r.score + '</b></span>';
+    }).join('');
   }
 
   // ------------------------------------------------------------------ réseau
@@ -744,8 +770,13 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
     lastRosterSig = sig;
     wrap.innerHTML = NET.players.map(p => {
       const name = peerNames[p.pid] || p.name || 'Joueur';
+      const npub = p.pubkey ? PBGames.npubShort(PBGames.npubEncode(p.pubkey)) : '';
+      const ok = p.pubkey ? ' ✓' : '';
       return '<span class="chip' + (p.pid === NET.pid ? ' me' : '') + '">' +
-        (p.host ? '👑 ' : '') + esc(name) + (p.pid === NET.pid ? ' (vous)' : '') + '</span>';
+        PBGames.avatarHtml(p.pubkey || p.pid, { picture: p.picture || '', size: 22 }) +
+        '<span class="who"><b>' + (p.host ? '👑 ' : '') + esc(shortName(name)) + ok +
+        (p.pid === NET.pid ? ' (vous)' : '') + '</b>' +
+        (npub ? '<span class="npub">' + esc(npub) + '</span>' : '') + '</span></span>';
     }).join('');
     $('roomCount').textContent = NET.players.length + '/' + NET.max + ' joueurs';
   }
