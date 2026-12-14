@@ -195,6 +195,33 @@ def main() -> int:
         'const T=38, COLS=21, ROWS=13, WW=COLS*T, WH=ROWS*T;   // pack 158 niveaux : 21x13 tuiles',
         'dimensions')
 
+    # Difficulté réglable (facile / normal / difficile)
+    html = replace_once(
+        html,
+        'const AIM_ASSIST=true;     // la tourelle se verrouille sur l\'ennemi visible le plus proche dans l\'axe\n'
+        'const ASSIST_CONE=0.5;     // demi-angle du cône de verrouillage en mouvement (rad, ~28°)\n'
+        'const AUTO_TARGET_IDLE=true; // à l\'arrêt, la tourelle vise d\'elle-même l\'ennemi visible le plus proche',
+        '''let AIM_ASSIST=true;
+let ASSIST_CONE=0.5;
+let AUTO_TARGET_IDLE=true;
+
+/* ===== DIFFICULTÉ ===== */
+const DIFFS={
+ facile:   {label:"Facile",   dmg:.8, cd:1.25, spawn:1.1, maxBase:2, maxStep:3,   heal:25, invuln:.45, cone:.50, idle:true,  bspd:.95, ehp:1    },
+ normal:   {label:"Normal",   dmg:1.4, cd:1.0, spawn:.8,  maxBase:3, maxStep:2.5, heal:18, invuln:.30, cone:.38, idle:true,  bspd:1.05, ehp:1    },
+ difficile:{label:"Difficile",dmg:2.0, cd:.8,  spawn:.55, maxBase:4, maxStep:2,   heal:10, invuln:.18, cone:.26, idle:false, bspd:1.15, ehp:1.15 }
+};
+let D=DIFFS.normal, difficulty="normal";
+let DMG_MUL=D.dmg, INVULN=D.invuln, CD_MUL=D.cd, SPAWN_GAP=D.spawn, BSPD=D.bspd, EHP=D.ehp;
+function setDifficulty(k){
+ difficulty=DIFFS[k]?k:"normal"; D=DIFFS[difficulty];
+ DMG_MUL=D.dmg; INVULN=D.invuln; CD_MUL=D.cd; SPAWN_GAP=D.spawn; BSPD=D.bspd; EHP=D.ehp;
+ ASSIST_CONE=D.cone; AUTO_TARGET_IDLE=D.idle;
+ try{localStorage.setItem("minitanks.difficulty",difficulty)}catch(e){}
+}
+try{setDifficulty(localStorage.getItem("minitanks.difficulty")||"normal")}catch(e){setDifficulty("normal")}''',
+        'difficulté')
+
     html = replace_once(
         html,
         'const FLOOR=0,BRICK=1,STEEL=2,WATER=3,BUSH=4;\n'
@@ -270,6 +297,28 @@ def main() -> int:
 
     html = replace_once(
         html,
+        ' health-=dmg;player.invulnerable=.45;shake=Math.max(shake,7);',
+        ' health-=dmg*DMG_MUL;player.invulnerable=INVULN;shake=Math.max(shake,7);',
+        'dégâts subis')
+
+    html = replace_once(
+        html,
+        'function maxActive(){return Math.min(5,2+Math.floor(level/3))}',
+        'function maxActive(){return Math.min(8,Math.round(D.maxBase+level/D.maxStep))}',
+        'ennemis simultanés')
+
+    html = replace_once(
+        html,
+        '  speed:tp.speed*(1+Math.min(.35,lv*.03)),\n  cdMul:Math.max(.55,1-lv*.035),',
+        '  speed:tp.speed*(1+Math.min(.35,lv*.03)),\n  hp:Math.max(1,Math.round(tp.hp*EHP)),\n  cdMul:Math.max(.5,1-lv*.035)*CD_MUL,',
+        'stats ennemies')
+
+    html = replace_once(html, 'spawnTimer=1;else spawnTimer=.3', 'spawnTimer=SPAWN_GAP;else spawnTimer=.3', 'cadence de spawn')
+    html = replace_once(html, 'health=Math.min(100,health+25);', 'health=Math.min(100,health+D.heal);', 'soin entre niveaux')
+    html = replace_once(html, 'sp=isPlayer?460:tp.bs', 'sp=isPlayer?460:tp.bs*BSPD', 'vitesse des obus ennemis')
+
+    html = replace_once(
+        html,
         '/* ================== BOUCLE ================== */',
         EXTRA_JS + '\n/* ================== BOUCLE ================== */',
         'ajout du code terrain')
@@ -286,12 +335,12 @@ def main() -> int:
         html,
         ''' const done=levelDef.name;
  level++;
- health=Math.min(100,health+25);
+ health=Math.min(100,health+D.heal);
  updateHud();
  showIntro(`<p>« ${done} » nettoyé ! Bonus +${bonus}</p>`);''',
         ''' const done=levelDef.name;
  level++;
- health=Math.min(100,health+25);
+ health=Math.min(100,health+D.heal);
  saveProgress(level);
  updateHud();
  if(level>LEVELS.length){
@@ -325,6 +374,34 @@ function getLevelDef(n){return LEVELS[Math.max(0,Math.min(LEVELS.length-1,n-1))]
     body = '/*LEVELS*/\nconst LEVELS=[\n' + ',\n'.join(js_level(l) for l in levels) + '\n];'
     html = html[:start] + body + html[end:]
 
+    html = replace_once(
+        html,
+        ' <p style="font-size:13px;color:#aaa">Meilleur score : ${best}</p>',
+        ' <div class="diffrow"><label for="diffsel">Difficulté</label>'
+        '<select id="diffsel">'
+        '<option value="facile">Facile</option>'
+        '<option value="normal">Normal</option>'
+        '<option value="difficile">Difficile</option>'
+        '</select></div>'
+        ' <p style="font-size:13px;color:#aaa">Meilleur score : ${best}</p>',
+        'sélecteur de difficulté')
+
+    html = replace_once(
+        html,
+        '${rotateHint()}`,"JOUER",startGame);',
+        '${rotateHint()}`,"JOUER",startGame);\n'
+        '(function(){const s=$("diffsel");if(s){s.value=difficulty;s.addEventListener("change",()=>setDifficulty(s.value))}})();',
+        'liaison du sélecteur')
+
+    html = replace_once(
+        html,
+        ' showMessage(`<h1>NIVEAU ${level}</h1><h2>${levelDef.name}</h2>${extra}<div class="legend">${enemySummary(levelDef.enemies)}</div>${rotateHint()}`,',
+        ' showMessage(`<h1>NIVEAU ${level}</h1><h2>${levelDef.name}</h2>'
+        '${levelDef.hint?`<p style="font-size:13px;color:#b9c6cf;max-width:520px;margin:6px auto 10px">${levelDef.hint}</p>`:""}'
+        '${extra}<div class="legend">${enemySummary(levelDef.enemies)}</div>'
+        '<p style="font-size:12px;color:#8fa0ab;margin-top:8px">Difficulté : ${D.label}</p>${rotateHint()}`,',
+        'intro : indice et difficulté')
+
     # Accroche de diagnostic (tests et dépannage, comme __mt côté multijoueur)
     html = replace_once(
         html,
@@ -339,7 +416,12 @@ window.__campaign={
  get levels(){return LEVELS.length},
  newLevel, startGame, fire, updateHazards, idx, center, COLS, ROWS, MUD, ICE, LAVA, FRAGILE, DOOR, WATER,
  play(){ if(msgAction) msgAction(); },
- setLevel(n){ level=n; newLevel(); }
+ setLevel(n){ level=n; newLevel(); },
+ setDifficulty, damagePlayer, maxActive,
+ get difficulty(){ return difficulty; },
+ get dmg(){ return DMG_MUL; },
+ get invuln(){ return INVULN; },
+ get cone(){ return ASSIST_CONE; }
 };
 })();''',
         'accroche de diagnostic')

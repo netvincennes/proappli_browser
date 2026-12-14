@@ -84,9 +84,25 @@ const BOUNCE_ON_BRICK=false; // true : rebondit aussi sur les briques (en les ab
 const PLAYER_SPEED=140;      // vitesse du joueur (avant : 175)
 const HULL_TURN=13;        // vitesse de rotation de la caisse (rad/s)
 const TURRET_TURN=15;      // vitesse de rotation de la tourelle (rad/s) — avant : 3.5
-const AIM_ASSIST=true;     // la tourelle se verrouille sur l'ennemi visible le plus proche dans l'axe
-const ASSIST_CONE=0.5;     // demi-angle du cône de verrouillage en mouvement (rad, ~28°)
-const AUTO_TARGET_IDLE=true; // à l'arrêt, la tourelle vise d'elle-même l'ennemi visible le plus proche
+let AIM_ASSIST=true;
+let ASSIST_CONE=0.5;
+let AUTO_TARGET_IDLE=true;
+
+/* ===== DIFFICULTÉ ===== */
+const DIFFS={
+ facile:   {label:"Facile",   dmg:.8, cd:1.25, spawn:1.1, maxBase:2, maxStep:3,   heal:25, invuln:.45, cone:.50, idle:true,  bspd:.95, ehp:1    },
+ normal:   {label:"Normal",   dmg:1.4, cd:1.0, spawn:.8,  maxBase:3, maxStep:2.5, heal:18, invuln:.30, cone:.38, idle:true,  bspd:1.05, ehp:1    },
+ difficile:{label:"Difficile",dmg:2.0, cd:.8,  spawn:.55, maxBase:4, maxStep:2,   heal:10, invuln:.18, cone:.26, idle:false, bspd:1.15, ehp:1.15 }
+};
+let D=DIFFS.normal, difficulty="normal";
+let DMG_MUL=D.dmg, INVULN=D.invuln, CD_MUL=D.cd, SPAWN_GAP=D.spawn, BSPD=D.bspd, EHP=D.ehp;
+function setDifficulty(k){
+ difficulty=DIFFS[k]?k:"normal"; D=DIFFS[difficulty];
+ DMG_MUL=D.dmg; INVULN=D.invuln; CD_MUL=D.cd; SPAWN_GAP=D.spawn; BSPD=D.bspd; EHP=D.ehp;
+ ASSIST_CONE=D.cone; AUTO_TARGET_IDLE=D.idle;
+ try{localStorage.setItem("minitanks.difficulty",difficulty)}catch(e){}
+}
+try{setDifficulty(localStorage.getItem("minitanks.difficulty")||"normal")}catch(e){setDifficulty("normal")}
 
 const FLOOR=0,BRICK=1,STEEL=2,WATER=3,BUSH=4,MUD=5,ICE=6,LAVA=7,FRAGILE=8,DOOR=9;
 const CHARS={".":FLOOR,"#":STEEL,"B":BRICK,"W":WATER,"G":BUSH,"M":MUD,"I":ICE,"L":LAVA,
@@ -502,7 +518,7 @@ function newLevel(){
  updateHud();
 }
 
-function maxActive(){return Math.min(5,2+Math.floor(level/3))}
+function maxActive(){return Math.min(8,Math.round(D.maxBase+level/D.maxStep))}
 
 function spawnEnemy(){
  const type=queue[0];
@@ -518,7 +534,8 @@ function spawnEnemy(){
   type,t:tp,x:c.x,y:c.y,r:tp.r,hp:tp.hp,
   angle:Math.PI/2,turret:Math.PI/2,
   speed:tp.speed*(1+Math.min(.35,lv*.03)),
-  cdMul:Math.max(.55,1-lv*.035),
+  hp:Math.max(1,Math.round(tp.hp*EHP)),
+  cdMul:Math.max(.5,1-lv*.035)*CD_MUL,
   cooldown:rand(1,2),spawning:.9,seed:randi(1,9999),tgt:null,brickAim:null,think:0,stuck:0,flash:0,trackAcc:0
  });
  return true;
@@ -536,7 +553,7 @@ function fire(tank,isPlayer){
  if(tank.cooldown>0)return;
  const tp=isPlayer?null:tank.t;
  tank.cooldown=isPlayer?.28:tp.cd*tank.cdMul;
- const a=tank.turret,sp=isPlayer?460:tp.bs,off=tank.r*1.45;
+ const a=tank.turret,sp=isPlayer?460:tp.bs*BSPD,off=tank.r*1.45;
  bullets.push({x:tank.x+Math.cos(a)*off,y:tank.y+Math.sin(a)*off,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,
   life:2.2,bounces:BOUNCES,owner:isPlayer?"player":"enemy",dmg:isPlayer?1:tp.dmg,r:isPlayer?4:(tp===TYPES.h?5.5:4)});
  burst(tank.x+Math.cos(a)*off,tank.y+Math.sin(a)*off,"#fff3b0",3,60);
@@ -707,7 +724,7 @@ function updateEnemy(e,dt){
 
 function damagePlayer(dmg){
  if(player.invulnerable>0)return;
- health-=dmg;player.invulnerable=.45;shake=Math.max(shake,7);
+ health-=dmg*DMG_MUL;player.invulnerable=INVULN;shake=Math.max(shake,7);
  burst(player.x,player.y,"#ff5b43",10);
  sound(90,.18,"sawtooth",.05,.5);
  if(health<=0)endGame();
@@ -908,7 +925,7 @@ function update(dt){
  fieldTimer-=dt;
  if(fieldDirty||fieldTimer<=0||tileOfXY(player.x,player.y)!==fieldTile)computeField();
  spawnTimer-=dt;
- if(queue.length&&enemies.length<maxActive()&&spawnTimer<=0){if(spawnEnemy())spawnTimer=1;else spawnTimer=.3}
+ if(queue.length&&enemies.length<maxActive()&&spawnTimer<=0){if(spawnEnemy())spawnTimer=SPAWN_GAP;else spawnTimer=.3}
  for(const e of enemies){updateEnemy(e,dt);if(e.spawning<=0)emitDamage(e,1-e.hp/e.t.hp,dt)}
  if(health<70)emitDamage(player,(70-health)/70,dt);
  updateBullets(dt);
@@ -924,7 +941,7 @@ function levelComplete(){
  sound(523,.15,"sine",.05);setTimeout(()=>sound(659,.15,"sine",.05),140);setTimeout(()=>sound(784,.25,"sine",.05),280);
  const done=levelDef.name;
  level++;
- health=Math.min(100,health+25);
+ health=Math.min(100,health+D.heal);
  saveProgress(level);
  updateHud();
  if(level>LEVELS.length){
@@ -1142,7 +1159,7 @@ function enemySummary(str){
 function showIntro(extra=""){
  newLevel();
  running=false;
- showMessage(`<h1>NIVEAU ${level}</h1><h2>${levelDef.name}</h2>${extra}<div class="legend">${enemySummary(levelDef.enemies)}</div>${rotateHint()}`,
+ showMessage(`<h1>NIVEAU ${level}</h1><h2>${levelDef.name}</h2>${levelDef.hint?`<p style="font-size:13px;color:#b9c6cf;max-width:520px;margin:6px auto 10px">${levelDef.hint}</p>`:""}${extra}<div class="legend">${enemySummary(levelDef.enemies)}</div><p style="font-size:12px;color:#8fa0ab;margin-top:8px">Difficulté : ${D.label}</p>${rotateHint()}`,
   "GO !",()=>{running=true;lastTime=performance.now();sound(500,.12,"sine",.05)});
 }
 
@@ -1292,7 +1309,8 @@ showMessage(`<h1>TANK HERO</h1>
   <span class="sw" style="background:#2b6c97"></span><span>Eau : les obus passent, pas les tanks</span>
   <span class="sw" style="background:#2c7a2a"></span><span>Buisson : tu y es invisible</span>
  </div>
- <p style="font-size:13px;color:#aaa">Meilleur score : ${best}</p>${rotateHint()}`,"JOUER",startGame);
+ <div class="diffrow"><label for="diffsel">Difficulté</label><select id="diffsel"><option value="facile">Facile</option><option value="normal">Normal</option><option value="difficile">Difficile</option></select></div> <p style="font-size:13px;color:#aaa">Meilleur score : ${best}</p>${rotateHint()}`,"JOUER",startGame);
+(function(){const s=$("diffsel");if(s){s.value=difficulty;s.addEventListener("change",()=>setDifficulty(s.value))}})();
 
 
 requestAnimationFrame(loop);
@@ -1305,7 +1323,12 @@ window.__campaign={
  get levels(){return LEVELS.length},
  newLevel, startGame, fire, updateHazards, idx, center, COLS, ROWS, MUD, ICE, LAVA, FRAGILE, DOOR, WATER,
  play(){ if(msgAction) msgAction(); },
- setLevel(n){ level=n; newLevel(); }
+ setLevel(n){ level=n; newLevel(); },
+ setDifficulty, damagePlayer, maxActive,
+ get difficulty(){ return difficulty; },
+ get dmg(){ return DMG_MUL; },
+ get invuln(){ return INVULN; },
+ get cone(){ return ASSIST_CONE; }
 };
 })();
 </script>
