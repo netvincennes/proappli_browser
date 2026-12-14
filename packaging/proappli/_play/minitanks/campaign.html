@@ -90,9 +90,9 @@ let AUTO_TARGET_IDLE=true;
 
 /* ===== DIFFICULTÉ ===== */
 const DIFFS={
- facile:   {label:"Facile",   dmg:.8, cd:1.25, spawn:1.1, maxBase:2, maxStep:3,   heal:25, invuln:.45, cone:.50, idle:true,  bspd:.95, ehp:1    },
- normal:   {label:"Normal",   dmg:1.4, cd:1.0, spawn:.8,  maxBase:3, maxStep:2.5, heal:18, invuln:.30, cone:.38, idle:true,  bspd:1.05, ehp:1    },
- difficile:{label:"Difficile",dmg:2.0, cd:.8,  spawn:.55, maxBase:4, maxStep:2,   heal:10, invuln:.18, cone:.26, idle:false, bspd:1.15, ehp:1.15 }
+ facile:   {label:"Facile",   dmg:.8, cd:1.10, spawn:1.1, maxBase:2, maxStep:3,   heal:25, invuln:.45, cone:.50, idle:true,  bspd:.95, ehp:1    },
+ normal:   {label:"Normal",   dmg:1.4, cd:0.80, spawn:.8,  maxBase:3, maxStep:2.5, heal:18, invuln:.30, cone:.38, idle:true,  bspd:1.05, ehp:1    },
+ difficile:{label:"Difficile",dmg:2.0, cd:0.62, spawn:.55, maxBase:4, maxStep:2,   heal:10, invuln:.18, cone:.26, idle:false, bspd:1.15, ehp:1.15 }
 };
 let D=DIFFS.normal, difficulty="normal";
 let DMG_MUL=D.dmg, INVULN=D.invuln, CD_MUL=D.cd, SPAWN_GAP=D.spawn, BSPD=D.bspd, EHP=D.ehp;
