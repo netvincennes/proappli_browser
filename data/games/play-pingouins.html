@@ -361,6 +361,10 @@
   Pousse les <strong>étoiles d'or</strong> ou les <strong>cubes de glace</strong> pour les faire <strong>glisser jusqu'à un obstacle</strong> ! Un cube bloqué se brise en 3 coups.
 </div>
 
+<script src="https://proappli.com/_play/sdk/pbgames.js?v=1.4.0"></script>
+<script>
+window.__pingUI = (window.PBGames && PBGames.ui) ? PBGames.ui({ game: "pingouins", best: 5 }) : { submit: function(){}, refresh: function(){} };
+</script>
 <script>
 (() => {
   "use strict";
@@ -929,6 +933,7 @@
         `Score final : <strong>${score} pts</strong> · Record : <strong>${highScore} pts</strong>`,
         "↻ Rejouer"
       );
+      try { window.__pingUI && window.__pingUI.submit(score, { mode: "solo", level: level }); } catch (e) {}
     } else {
       const cx = Math.floor(COLS / 2);
       const cy = Math.floor(ROWS / 2);
@@ -1248,6 +1253,7 @@
       `Trois étoiles alignées !<br>Bonus de niveau : <strong>+${bonus} points</strong>`,
       "⏭ Niveau suivant..."
     );
+    try { window.__pingUI && window.__pingUI.submit(score, { mode: "solo", level: level }); } catch (e) {}
 
     nextLevelTimer = setTimeout(() => {
       if (!victory) return;

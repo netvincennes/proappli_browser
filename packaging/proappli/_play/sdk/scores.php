@@ -3,6 +3,7 @@ declare(strict_types=1);
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
+header('Access-Control-Allow-Origin: *');
 
 /**
  * Stockage de scores signés (Nostr kind 30078).

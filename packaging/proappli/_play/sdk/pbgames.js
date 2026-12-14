@@ -407,7 +407,7 @@
 
   // --------------------------------------------------------------- scores
   function makeScores(opts) {
-    const cfg = Object.assign({ endpoint: '../sdk/scores.php' }, opts || {});
+    const cfg = Object.assign({ endpoint: scoresEndpoint() }, opts || {});
 
     async function post(ev) {
       const q = new URLSearchParams({ action: 'post', event: JSON.stringify(ev) });
@@ -544,12 +544,131 @@
       '</span>';
   }
 
+
+  // ------------------------------------------------------- interface jeu
+  function scoresEndpoint() {
+    try {
+      if (location.protocol === 'https:' && /(^|\.)proappli\.com$/i.test(location.hostname)) {
+        return '../sdk/scores.php';
+      }
+    } catch (e) {}
+    return 'https://proappli.com/_play/sdk/scores.php';
+  }
+
+  const UI_STYLE = `
+.pbgu{position:fixed;right:12px;bottom:12px;z-index:2147483000;font:13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;color:#e2e8f0;max-width:300px}
+.pbgu-card{background:#111c2e;border:1px solid #2c3e57;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.45);padding:7px 9px;display:flex;align-items:center;gap:8px}
+.pbgu-who{display:flex;flex-direction:column;min-width:0;flex:1;line-height:1.15}
+.pbgu-who b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px}
+.pbgu-npub{font-size:10px;color:#94a3b8;font-family:ui-monospace,monospace}
+.pbgu-btn{background:#1e293b;border:1px solid #334155;color:#e2e8f0;border-radius:9px;padding:5px 8px;font:600 12px system-ui;cursor:pointer}
+.pbgu-btn:hover{border-color:#38bdf8}
+.pbgu-panel{display:none;margin-top:8px;background:#111c2e;border:1px solid #2c3e57;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.45);padding:10px;max-height:320px;overflow:auto}
+.pbgu-panel.open{display:block}
+.pbgu-row{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid rgba(148,163,184,.12)}
+.pbgu-row:last-child{border-bottom:0}
+.pbgu-rank{width:16px;color:#94a3b8;font-size:11px;text-align:center}
+.pbgu-pts{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
+.pbgu-title{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8;margin:0 0 6px}
+.pbgu-msg{font-size:11px;color:#94a3b8;margin-top:6px}
+`;
+
+  /** Petit panneau commun : identité (avatar, pseudo, npub court) + mur des scores. */
+  function makeGameUI(opts) {
+    const cfg = Object.assign({ game: 'game', best: 5, endpoint: '' }, opts || {});
+    const fr = (() => { try { return (navigator.language || 'fr').toLowerCase().startsWith('fr'); } catch (e) { return true; } })();
+    const txt = (f, e) => (fr ? f : e);
+    const scores = makeScores({ endpoint: cfg.endpoint || scoresEndpoint() });
+    const prof = profile();
+    const esc = escapeAttr;
+
+    const style = document.createElement('style');
+    style.textContent = UI_STYLE;
+    document.documentElement.appendChild(style);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'pbgu';
+    wrap.innerHTML =
+      '<div class="pbgu-card">' +
+        '<span class="pbgu-av">' + (prof.pubkey || prof.name ? avatarHtml(prof.pubkey || prof.name, { picture: prof.picture || '', size: 26 }) : '') + '</span>' +
+        '<span class="pbgu-who"><b></b><span class="pbgu-npub"></span></span>' +
+        '<button class="pbgu-btn" data-act="lb" title="' + esc(txt('Classement', 'Leaderboard')) + '">🏆</button>' +
+      '</div>' +
+      '<div class="pbgu-panel"><div class="pbgu-title"></div><div class="pbgu-rows"></div><div class="pbgu-msg"></div></div>';
+    document.documentElement.appendChild(wrap);
+
+    const nmEl = wrap.querySelector('.pbgu-who b');
+    const npEl = wrap.querySelector('.pbgu-npub');
+    const panel = wrap.querySelector('.pbgu-panel');
+    const rowsEl = wrap.querySelector('.pbgu-rows');
+    const msgEl = wrap.querySelector('.pbgu-msg');
+    const titleEl = wrap.querySelector('.pbgu-title');
+
+    const myNpub = prof.npub || (prof.pubkey ? npubEncode(prof.pubkey) : '');
+    nmEl.textContent = prof.name || txt('Invité', 'Guest');
+    npEl.textContent = myNpub ? npubShort(myNpub) : txt('sans profil Nostr', 'no Nostr profile');
+    titleEl.textContent = txt('Meilleurs scores', 'Top scores');
+
+    async function refresh() {
+      if (!panel.classList.contains('open')) return;
+      try {
+        const top = await scores.top(cfg.game, { best: cfg.best });
+        if (!top.length) {
+          rowsEl.innerHTML = '<div class="pbgu-msg">' + esc(txt('Aucun score publié pour le moment.', 'No score published yet.')) + '</div>';
+          return;
+        }
+        rowsEl.innerHTML = top.map((r, i) =>
+          '<div class="pbgu-row"><span class="pbgu-rank">' + (i + 1) + '</span>' +
+          avatarHtml(r.pubkey, { picture: r.picture || '', size: 24 }) +
+          '<span class="pbgu-who"><b>' + esc(r.name || txt('Joueur', 'Player')) + '</b>' +
+          '<span class="pbgu-npub">' + esc(npubShort(r.npub)) + '</span></span>' +
+          '<span class="pbgu-pts">' + esc(r.score) + '</span></div>').join('');
+      } catch (e) {
+        rowsEl.innerHTML = '<div class="pbgu-msg">' + esc(txt('Classement indisponible.', 'Leaderboard unavailable.')) + '</div>';
+      }
+    }
+
+    wrap.querySelector('[data-act="lb"]').addEventListener('click', () => {
+      panel.classList.toggle('open');
+      if (panel.classList.contains('open')) refresh();
+    });
+
+    return {
+      game: cfg.game,
+      profile: prof,
+      async submit(score, extra) {
+        const n = Number(score);
+        if (!isFinite(n)) return { ok: false };
+        if (!hasSigner()) {
+          msgEl.textContent = txt('Profil Nostr en lecture seule : score non publié.', 'Read-only Nostr profile: score not published.');
+          return { ok: false, error: 'no_signer' };
+        }
+        try {
+          const r = await scores.submit(cfg.game, n, Object.assign({ mode: 'solo' }, extra || {}));
+          if (r && r.ok) {
+            msgEl.textContent = txt('Score publié : ', 'Score published: ') + n;
+            refresh();
+          } else {
+            msgEl.textContent = txt('Score non publié.', 'Score not published.');
+          }
+          return r;
+        } catch (e) {
+          msgEl.textContent = txt('Score non publié (', 'Score not published (') + (e.message || e) + ')';
+          return { ok: false, error: String(e.message || e) };
+        }
+      },
+      refresh,
+      open() { panel.classList.add('open'); refresh(); }
+    };
+  }
+
+
   window.PBGames = {
-    version: '1.3.0',
+    version: '1.4.0',
     npubEncode, npubShort,
     schnorrVerify, verifyEvent, eventId,
     who, hasSigner, randomNonce, signChallenge, verifyChallenge,
-    profile, avatarHtml, identicon,
+    profile, avatarHtml, identicon, ui: makeGameUI,
     Net: makeNet, makeNet,
     Scores: makeScores(), makeScores,
     utils: { hexToBytes, bytesToHex, mod, sha256 }

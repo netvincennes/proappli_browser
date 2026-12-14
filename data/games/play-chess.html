@@ -152,6 +152,10 @@
   </div>
 </div>
 
+<script src="https://proappli.com/_play/sdk/pbgames.js?v=1.4.0"></script>
+<script>
+window.__chessUI = (window.PBGames && PBGames.ui) ? PBGames.ui({ game: "chess", best: 5 }) : { submit: function(){}, refresh: function(){} };
+</script>
 <script>
 "use strict";
 /* ============================ MOTEUR D'ÉCHECS ============================ */
@@ -498,6 +502,9 @@ function doMove(move) {
     gameOver = true;
     gameOverMsg = chk ? "Échec et mat ! " + (ns.turn === "b" ? "Les blancs gagnent 🏆" : "Les noirs gagnent 🏆") : "Pat — partie nulle 🤝";
     playSound("end");
+    if (chk && ns.turn === "b") {
+      try { window.__chessUI && window.__chessUI.submit(level, { mode: "solo", moves: history.length }); } catch (e) {}
+    }
   } else if (chk) playSound("check");
   else playSound(move.capture ? "capture" : "move");
   updateHistory(piece, move, s);

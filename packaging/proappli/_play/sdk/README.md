@@ -122,6 +122,22 @@ const top = await PBGames.Scores.top('monjeu', { best: 10 });
 - Limites : contenu ≤ 2000 octets, 1500 événements conservés par jeu, un score
   par événement, meilleur score par `pubkey` affiché.
 
+## Intégrer identité + scores dans un jeu (2 lignes)
+
+```html
+<script src="https://proappli.com/_play/sdk/pbgames.js?v=1.4.0"></script>
+<script>
+  window.__ui = PBGames.ui({ game: 'chess', best: 5 });
+  // à la fin d'une partie :
+  window.__ui.submit(score, { mode: 'solo' });
+</script>
+```
+
+`PBGames.ui({game})` ajoute un petit panneau (avatar + pseudo + npub court, bouton 🏆) et le mur
+des meilleurs scores (avatars, pseudos, npub court, score). Le point d'entrée des scores et le
+CORS sont déjà configurés. Les jeux locaux (`pb://play/chess`, `pb://play/pingouins`) utilisent
+ce mécanisme ; `multijoueur` se branche avec `PBGames.Net` (mêmes rooms/relais que Mini Tanks).
+
 ## Ajouter un jeu
 
 1. Créer `_play/<jeu>/index.php` (page + lobby) et réutiliser `relay.php`
