@@ -8,6 +8,7 @@ from __future__ import annotations
 """
 
 import asyncio
+import hashlib
 import json
 import sqlite3
 import time
@@ -639,6 +640,47 @@ def publish_forum_post(base_dir: Path, privhex: str, pubhex: str, content: str, 
     ev = build_forum_event(privhex, pubhex, content, channel=channel, reply_to=reply_to, root_id=root_id, reply_pubkey=reply_pubkey)
     results = publish_event(base_dir, ev)
     cache_forum_post(base_dir, ev, (channel or "public").strip().lstrip('#').lower() or "public")
+    try:
+        from core import nostr_feed as _nf
+        _nf.cache_event(base_dir, ev)
+    except Exception:
+        pass
+    return {"event": ev, "results": results}
+
+
+def build_article_event(privhex: str, pubhex: str, title: str, summary: str = "", content: str = "", image: str = "", slug: str = "") -> Dict[str, Any]:
+    import re as _re
+    title = (title or "").strip()
+    summary = (summary or "").strip()
+    content = content or ""
+    image = (image or "").strip()
+    d = (slug or "").strip()
+    if not d:
+        d = _re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:48] or hashlib.sha256(content.encode('utf-8')).hexdigest()[:12]
+    tags = [["d", d], ["title", title]]
+    if summary:
+        tags.append(["summary", summary])
+    if image.startswith(("https://", "http://")):
+        tags.append(["image", image])
+    tags.append(["published_at", str(int(time.time()))])
+    ev = {
+        "pubkey": pubhex,
+        "created_at": int(time.time()),
+        "kind": 30023,
+        "tags": tags,
+        "content": content,
+    }
+    return sign_event(ev, privhex, pubhex)
+
+
+def publish_article(base_dir: Path, privhex: str, pubhex: str, title: str, summary: str = "", content: str = "", image: str = "") -> Dict[str, Any]:
+    ev = build_article_event(privhex, pubhex, title=title, summary=summary, content=content, image=image)
+    results = publish_event(base_dir, ev)
+    try:
+        from core import nostr_feed as _nf
+        _nf.cache_event(base_dir, ev)
+    except Exception:
+        pass
     return {"event": ev, "results": results}
 
 

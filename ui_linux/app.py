@@ -716,72 +716,60 @@ class BrowserTab:
             self.webview.load_html(self.app.render_dm_page(lang=lang, query=q), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
-        if ul == "pb://forums" or ul.startswith("pb://forums?"):
-            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
-            self._internal_uri = "pb://forums"
-            q = self.app._nostr_parse_query(u)
-            self.webview.load_html(self.app.render_forums_page(lang=lang, query=q), None)
-            GLib.idle_add(self.app.sync_url_entry, self)
-            return
-        if ul == "pb://ads" or ul.startswith("pb://ads?") or ul == "pb:ads" or ul.startswith("pb:ads?"):
-            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
-            self._internal_uri = "pb://ads"
-            q = {}
-            try:
-                from urllib.parse import urlsplit, parse_qs
-                raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
-                for k in ('q', 'tag', 'sort', 'mine', 'ok', 'msg', 'refresh', 'near', 'radius', 'located', 'compose', 'author'):
-                    if raw.get(k):
-                        q[k] = raw[k][0]
-            except Exception:
-                q = {}
-            filtered = bool(q.get('q') or q.get('tag') or q.get('mine'))
-            if q.get('refresh') or (not filtered and self.app._ads_cache_empty()):
-                self.webview.load_html(
-                    self.app.render_ads_page(lang=lang, query={k: v for k, v in q.items() if k != 'refresh'}, loading=True),
-                    None,
-                )
-                GLib.idle_add(self.app._nostr_refresh_ads_async, dict(q))
-            else:
-                self.webview.load_html(self.app.render_ads_page(lang=lang, query=q), None)
-            GLib.idle_add(self.app.sync_url_entry, self)
-            return
-        if ul == "pb://contacts" or ul.startswith("pb://contacts?"):
-            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
-            self._internal_uri = "pb://contacts"
-            q = {}
-            try:
-                from urllib.parse import urlsplit, parse_qs
-                raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
-                for k in ('ok', 'msg', 'all', 'account'):
-                    if raw.get(k):
-                        q[k] = raw[k][0]
-            except Exception:
-                q = {}
-            self.webview.load_html(self.app.render_contacts_page(lang=lang, query=q), None)
-            GLib.idle_add(self.app.sync_url_entry, self)
-            return
-        if ul == "pb://feed" or ul.startswith("pb://feed?") or ul == "pb:feed" or ul.startswith("pb:feed?"):
+        if (ul == "pb://forums" or ul.startswith("pb://forums?")
+                or ul == "pb://ads" or ul.startswith("pb://ads?") or ul == "pb:ads" or ul.startswith("pb:ads?")
+                or ul == "pb://feed" or ul.startswith("pb://feed?") or ul == "pb:feed" or ul.startswith("pb:feed?")):
             lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
             self._internal_uri = "pb://feed"
             q = {}
             try:
                 from urllib.parse import urlsplit, parse_qs
                 raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
-                for k in ('mode', 'tag', 'q', 'ok', 'msg', 'refresh'):
+                for k in ('mode', 'q', 'tag', 'sort', 'mine', 'ok', 'msg', 'refresh', 'near', 'radius', 'located',
+                          'compose', 'author', 'channel', 'reply_to', 'reply_pubkey', 'root_id', 'attach_url',
+                          'attach_wait', 'd', 'status'):
                     if raw.get(k):
                         q[k] = raw[k][0]
             except Exception:
                 q = {}
-            filtered = bool(q.get('tag') or q.get('q'))
-            if q.get('refresh') or (not filtered and self.app._feed_needs_sync(q)):
-                self.webview.load_html(
-                    self.app.render_feed_page(lang=lang, query={k: v for k, v in q.items() if k != 'refresh'}, loading=True),
-                    None,
-                )
-                GLib.idle_add(self.app._nostr_refresh_feed_async, dict(q))
+            low = ul.lower()
+            mode = str(q.get('mode') or '').strip().lower()
+            if low.startswith("pb://forums") and mode not in ('discover', 'following', 'articles', 'forums', 'ads'):
+                q['mode'] = 'forums'
+                mode = 'forums'
+            elif (low.startswith("pb://ads") or low.startswith("pb:ads")) and mode not in ('discover', 'following', 'articles', 'forums', 'ads'):
+                q['mode'] = 'ads'
+                mode = 'ads'
+            if mode == 'ads':
+                filtered = bool(q.get('q') or q.get('tag') or q.get('mine'))
+                if q.get('refresh') or (not filtered and self.app._ads_cache_empty()):
+                    self.webview.load_html(
+                        self.app.render_feed_unified(lang=lang, query={k: v for k, v in q.items() if k != 'refresh'}, loading=True),
+                        None,
+                    )
+                    GLib.idle_add(self.app._nostr_refresh_ads_async, dict(q))
+                else:
+                    self.webview.load_html(self.app.render_feed_unified(lang=lang, query=q), None)
+            elif mode == 'forums':
+                if q.get('refresh'):
+                    channel = q.get('channel') or 'public'
+                    self.webview.load_html(
+                        self.app.render_feed_unified(lang=lang, query={k: v for k, v in q.items() if k != 'refresh'}, loading=True),
+                        None,
+                    )
+                    GLib.idle_add(self.app._nostr_refresh_forums_async, channel)
+                else:
+                    self.webview.load_html(self.app.render_feed_unified(lang=lang, query=q), None)
             else:
-                self.webview.load_html(self.app.render_feed_page(lang=lang, query=q), None)
+                filtered = bool(q.get('tag') or q.get('q'))
+                if q.get('refresh') or (not filtered and self.app._feed_needs_sync(q)):
+                    self.webview.load_html(
+                        self.app.render_feed_unified(lang=lang, query={k: v for k, v in q.items() if k != 'refresh'}, loading=True),
+                        None,
+                    )
+                    GLib.idle_add(self.app._nostr_refresh_feed_async, dict(q))
+                else:
+                    self.webview.load_html(self.app.render_feed_unified(lang=lang, query=q), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul == "pb://videos" or ul.startswith("pb://videos?") or ul.startswith("pb://videos/") or ul == "pb:videos" or ul.startswith("pb:videos?") or ul.startswith("pb:videos/"):
@@ -1543,8 +1531,8 @@ class PrivateBrowser(Gtk.Window):
             def done():
                 self._nostr_set_status('forums', ok, msg)
                 try:
-                    if tab and getattr(tab, '_internal_uri','').startswith('pb://forums'):
-                        tab.webview.load_html(self.render_forums_page(query={'channel':channel or 'public'}), None)
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://feed'):
+                        tab.webview.load_html(self.render_feed_unified(query={'mode': 'forums', 'channel':channel or 'public'}), None)
                 except Exception:
                     pass
                 return False
@@ -1563,8 +1551,8 @@ class PrivateBrowser(Gtk.Window):
         if not tab:
             return
         try:
-            tab._internal_uri = 'pb://ads'
-            tab.webview.load_html(self.render_ads_page(query=dict(query or {}), loading=loading), None)
+            tab._internal_uri = 'pb://feed'
+            tab.webview.load_html(self.render_feed_unified(query=dict(query or {}, mode='ads'), loading=loading), None)
         except Exception:
             pass
 
@@ -1631,7 +1619,7 @@ class PrivateBrowser(Gtk.Window):
             return
         try:
             tab._internal_uri = 'pb://feed'
-            tab.webview.load_html(self.render_feed_page(query=dict(query or {}), loading=loading), None)
+            tab.webview.load_html(self.render_feed_unified(query=dict(query or {}), loading=loading), None)
         except Exception:
             pass
 
@@ -1913,8 +1901,41 @@ class PrivateBrowser(Gtk.Window):
             def done():
                 self._nostr_set_status('forums', ok, msg)
                 try:
-                    if tab and getattr(tab, '_internal_uri','').startswith('pb://forums'):
-                        tab.webview.load_html(self.render_forums_page(query={'channel':channel or 'public'}), None)
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://feed'):
+                        tab.webview.load_html(self.render_feed_unified(query={'mode': 'forums', 'channel':channel or 'public'}), None)
+                except Exception:
+                    pass
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _nostr_publish_feed_async(self, kind, text, title='', summary='', image='', reply_to='', reply_pubkey='', root_id='', mode='following'):
+        tab = self.current_tab()
+        def work():
+            ok = False; msg = ''
+            try:
+                nc, ident, keys = self._nostr_ctx()
+                if not keys.get('privhex') or not keys.get('pubhex'):
+                    raise RuntimeError('Aucune clé Nostr active')
+                if kind == 'article' and not reply_to:
+                    res = nc.publish_article(self.base_dir, keys['privhex'], keys['pubhex'], title=title, summary=summary, content=text, image=image)
+                else:
+                    res = nc.publish_forum_post(self.base_dir, keys['privhex'], keys['pubhex'], text, channel='public', reply_to=reply_to, root_id=root_id, reply_pubkey=reply_pubkey)
+                oks = [r for r in (res.get('results') or []) if r.get('ok')]
+                ok = bool(oks)
+                if ok:
+                    msg = (f"Article publié ({len(oks)} relais)." if kind == 'article' and not reply_to else f"Message publié ({len(oks)} relais).")
+                else:
+                    reasons = '; '.join(str(r.get('reason') or r.get('url')) for r in (res.get('results') or [])[:3])
+                    msg = "Échec de publication. " + (reasons or '')
+            except Exception as e:
+                msg = str(e)
+            def done():
+                self._nostr_set_status('feed', ok, msg)
+                try:
+                    if tab and getattr(tab, '_internal_uri', '').startswith('pb://feed'):
+                        q = {'mode': ('forums' if reply_to else mode), 'ok': '1' if ok else '0', 'msg': msg}
+                        tab.webview.load_html(self.render_feed_unified(query=q), None)
                 except Exception:
                     pass
                 return False
@@ -1938,10 +1959,8 @@ class PrivateBrowser(Gtk.Window):
             def done():
                 self._nostr_set_status('forums', ok, msg)
                 try:
-                    if tab and getattr(tab, '_internal_uri','').startswith('pb://forums'):
-                        tab.webview.load_html(self.render_forums_page(query={'channel':channel or 'public'}), None)
                     if tab and getattr(tab, '_internal_uri','').startswith('pb://feed'):
-                        tab.webview.load_html(self.render_feed_page(), None)
+                        tab.webview.load_html(self.render_feed_unified(query={'mode': 'forums', 'channel':channel or 'public'}), None)
                 except Exception:
                     pass
                 return False
@@ -1966,8 +1985,8 @@ class PrivateBrowser(Gtk.Window):
             def done():
                 self._nostr_set_status('forums', ok, msg)
                 try:
-                    if tab and getattr(tab, '_internal_uri','').startswith('pb://forums'):
-                        tab.webview.load_html(self.render_forums_page(query={'channel':channel or 'public'}), None)
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://feed'):
+                        tab.webview.load_html(self.render_feed_unified(query={'mode': 'forums', 'channel':channel or 'public'}), None)
                 except Exception:
                     pass
                 return False
@@ -2380,9 +2399,7 @@ class PrivateBrowser(Gtk.Window):
                 + link('play', 'pb://play')
                 + link('mail', 'pb://mail')
                 + link('dm', 'pb://dm')
-                + link('forums', 'pb://forums')
                 + link('feed', 'pb://feed')
-                + link('ads', 'pb://ads')
                 + link('contacts', 'pb://contacts')
                 + link('videos', 'pb://videos')
                 + link('zaps', 'pb://zaps')
@@ -5888,6 +5905,57 @@ if (qEl.value.trim()) {{ doSearch(); }}
 </div>
 {self._local_footer(lang)}
 </div></body></html>"""
+    def _feed_tabs_html(self, lang: str, active: str) -> str:
+        def tr(fr, en):
+            return fr if lang != 'en' else en
+        def tab(key, label, href):
+            on = (key == active)
+            st = ("background:var(--accent);color:var(--accent-text);border-color:var(--accent);" if on else
+                  "background:var(--surface2);color:var(--text);border-color:var(--border);")
+            return (f"<a href='{href}' style='display:inline-block;padding:8px 14px;border-radius:999px;border:1px solid;"
+                    f"text-decoration:none;font-weight:700;font-size:13px;{st}'" + (" aria-current='page'" if on else "") +
+                    f">{html.escape(label)}</a>")
+        items = [
+            tab('discover', tr('Découvrir', 'Discover'), 'pb://feed?mode=discover'),
+            tab('following', tr('Suivis', 'Following'), 'pb://feed?mode=following'),
+            tab('articles', tr('Articles', 'Articles'), 'pb://feed?mode=articles'),
+            tab('forums', tr('Forums', 'Forums'), 'pb://feed?mode=forums'),
+            tab('ads', tr('Annonces', 'Listings'), 'pb://feed?mode=ads'),
+        ]
+        return "<div style='display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px;align-items:center'>" + "".join(items) + "</div>"
+
+    def _wrap_feed_html(self, page: str, lang: str, mode: str) -> str:
+        # Tous les liens forums/annonces restent dans le fil unifié.
+        page = page.replace('pb://forums?', 'pb://feed?mode=forums&')
+        page = page.replace("pb://forums'", "pb://feed?mode=forums'")
+        page = page.replace('pb://forums"', 'pb://feed?mode=forums"')
+        page = page.replace('pb://ads?', 'pb://feed?mode=ads&')
+        page = page.replace("pb://ads'", "pb://feed?mode=ads'")
+        page = page.replace('pb://ads"', 'pb://feed?mode=ads"')
+        active = mode if mode in ('discover', 'following', 'articles', 'forums', 'ads') else ''
+        if not active:
+            try:
+                from core import follows as _fl
+                active = 'following' if _fl.list_follows(self.base_dir) else 'discover'
+            except Exception:
+                active = 'discover'
+        tabs = self._feed_tabs_html(lang, active)
+        if '</nav>' in page:
+            page = page.replace('</nav>', '</nav>' + tabs, 1)
+        else:
+            page = tabs + page
+        return page
+
+    def render_feed_unified(self, lang: str = "fr", query=None, loading: bool = False) -> str:
+        """Page unique pb://feed : Fil, Forums (filtres complets) et Annonces (filtres complets)."""
+        q = dict(query or {})
+        mode = str(q.get('mode') or '').strip().lower()
+        if mode == 'forums':
+            return self._wrap_feed_html(self.render_forums_page(lang=lang, query=q, loading=loading), lang, 'forums')
+        if mode == 'ads':
+            return self._wrap_feed_html(self.render_ads_page(lang=lang, query=q, loading=loading), lang, 'ads')
+        return self._wrap_feed_html(self.render_feed_page(lang=lang, query=q, loading=loading), lang, mode)
+
     def render_feed_page(self, lang: str = "fr", query=None, loading: bool = False) -> str:
         """Fil public Nostr : notes, republications, articles NIP-23, annonces, abonnements."""
         lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
@@ -5916,6 +5984,9 @@ if (qEl.value.trim()) {{ doSearch(); }}
             mode = "following" if followed else "discover"
         tag = str(q.get("tag") or "").strip().lstrip("#").lower()
         search = str(q.get("q") or "").strip()
+        reply_to = str(q.get("reply_to") or "").strip()
+        reply_pubkey = str(q.get("reply_pubkey") or "").strip().lower()
+        root_id = str(q.get("root_id") or reply_to).strip() or reply_to
 
         items = []
         if mode == "ads":
@@ -6102,9 +6173,9 @@ if (qEl.value.trim()) {{ doSearch(); }}
                     + html.escape(tr('Suivre', 'Follow')) + "</a>"
                 )
             reply_btn = (
-                f"<a class='mini-btn' href='pb://forums?reply_to={quote(eid, safe='')}&reply_pubkey={quote(pk, safe='')}'>"
+                f"<a class='mini-btn' href='pb://feed?mode=forums&reply_to={quote(eid, safe='')}&reply_pubkey={quote(pk, safe='')}&root_id={quote(eid, safe='')}'>"
                 + html.escape(tr('Répondre', 'Reply')) + "</a>"
-                if kind == nf.KIND_NOTE and eid else ''
+                if eid and kind in (nf.KIND_NOTE, nf.KIND_ARTICLE) else ''
             )
             react_btn = (
                 f"<a class='mini-btn' href='pb://action/forum-react?event_id={quote(eid, safe='')}&pubkey={quote(pk, safe='')}&content=%2B&channel=public&back=feed'>"
@@ -6198,6 +6269,50 @@ if (qEl.value.trim()) {{ doSearch(); }}
 .btn.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
 """
 
+        css += """
+.forum-compose input,.forum-compose textarea,.forum-compose select{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);margin-top:6px}
+.forum-compose textarea{min-height:100px;resize:vertical}
+.forum-compose label{display:block;margin-top:8px;font-size:13px;color:var(--muted)}
+"""
+
+        is_reply = bool(reply_to)
+        reply_banner = ''
+        if is_reply:
+            reply_banner = ("<div class='notice ok'>↩️ " + html.escape(tr('Réponse à un message de ', 'Reply to a message by ')) +
+                            "<strong>" + html.escape(author_name(reply_pubkey)) + "</strong>" +
+                            " · <a href='pb://feed?mode=" + html.escape(mode, quote=True) + "'>" + html.escape(tr('annuler', 'cancel')) + "</a></div>")
+        reply_fields = ''
+        if is_reply:
+            reply_fields = (f"<input type='hidden' name='reply_to' value='{html.escape(reply_to, quote=True)}'>"
+                            f"<input type='hidden' name='reply_pubkey' value='{html.escape(reply_pubkey, quote=True)}'>"
+                            f"<input type='hidden' name='root_id' value='{html.escape(root_id, quote=True)}'>")
+        kind_select = ''
+        art_fields = ''
+        if not is_reply:
+            kind_select = ("<label for='fp-kind'>" + html.escape(tr('Type de message', 'Message type')) + "</label>"
+                           "<select id='fp-kind' name='kind' onchange='pbToggleKind()'>"
+                           "<option value='note'>" + html.escape(tr('Note (message court)', 'Note (short message)')) + "</option>"
+                           "<option value='article'>" + html.escape(tr('Article (NIP-23)', 'Article (NIP-23)')) + "</option>"
+                           "</select>")
+            art_fields = ("<div id='fp-art' style='display:none'>"
+                          "<label>" + html.escape(tr('Titre', 'Title')) + "</label><input type='text' name='title' placeholder='...'>"
+                          "<label>" + html.escape(tr('Résumé', 'Summary')) + "</label><input type='text' name='summary' placeholder='...'>"
+                          "<label>" + html.escape(tr('Image (URL)', 'Image (URL)')) + "</label><input type='text' name='image' placeholder='https://...'>"
+                          "</div>")
+        composer_html = ("<div class='box' id='composer' style='margin-bottom:12px'>"
+                         "<h2>" + html.escape(tr('✍️ Écrire', '✍️ Write')) + "</h2>" + reply_banner +
+                         "<form method='GET' action='pb://action/feed-publish' class='forum-compose' style='margin-top:8px'>"
+                         f"<input type='hidden' name='mode' value='{html.escape(mode, quote=True)}'>" +
+                         reply_fields + kind_select + art_fields +
+                         "<label for='fp-msg'>" + html.escape(tr('Message', 'Message')) + "</label>"
+                         "<textarea id='fp-msg' name='msg' required placeholder='" + html.escape(tr('Écrivez ici…', 'Write here…'), quote=True) + "'></textarea>"
+                         "<div class='row' style='margin-top:8px'>"
+                         "<button class='btn primary' type='submit'>" + html.escape(tr('Publier', 'Publish')) + "</button>"
+                         "<a class='mini-btn' href='pb://feed?mode=ads&compose=1'>" + html.escape(tr('🏷️ Publier une annonce', '🏷️ Publish a listing')) + "</a>"
+                         "</div></form>"
+                         "<script>function pbToggleKind(){var k=document.getElementById('fp-kind');var a=document.getElementById('fp-art');if(k&&a)a.style.display=(k.value==='article')?'block':'none';}</script>"
+                         "</div>")
+
         title = tr("Fil", "Feed")
         intro = tr(
             "Contenu public Nostr : notes, republications, articles et annonces. Lisez librement dans « Découvrir », puis suivez les comptes qui vous intéressent pour construire votre fil.",
@@ -6213,7 +6328,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
 <h1>{html.escape(title)} <span class='note'>Nostr</span> {following_note}</h1>
 <p class='note'>{html.escape(intro)}</p>
 {status_html}
-<div class='fd-chips'>{chips_html}</div>
+{composer_html}
 <div class='box'>
   <div class='fd-toolbar'>
     <form method='GET' action='pb://feed' style='display:contents'>
@@ -6617,6 +6732,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
                 + detail +
                 f"<div class='ad-actions'><a class='mini-btn' href='{dm_href}'>{html.escape(tr('Contacter', 'Contact'))}</a>"
                 + (f"<a class='mini-btn' href='pb://action/zap?peer={quote(pk, safe='')}' title='{html.escape(ads_lud16.get(pk) or '', quote=True)}'>⚡ {html.escape(tr('Zapper', 'Zap'))}</a>" if (not own and ads_lud16.get(pk)) else "")
+                + (f"<a class='mini-btn' href='pb://feed?mode=forums&reply_to={quote(str(it.get('id') or ''), safe='')}&reply_pubkey={quote(pk, safe='')}&root_id={quote(str(it.get('id') or ''), safe='')}'>{html.escape(tr('Répondre', 'Reply'))}</a>" if it.get('id') else "")
                 + f"<a class='mini-btn' href='pb://action/contact-edit?pubkey={quote(pk, safe='')}' title='{html.escape(tr('Ajouter aux contacts', 'Add to contacts'), quote=True)}'>＋👤</a>"
                 f"{own_actions}</div>"
                 "</div></article>"
@@ -7512,8 +7628,8 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
                 if back == 'forums':
                     self._nostr_set_status('forums', ok, msg)
                     try:
-                        if tab and getattr(tab, '_internal_uri', '').startswith('pb://forums'):
-                            tab.webview.load_html(self.render_forums_page(query={'channel': channel or 'nostrfr'}), None)
+                        if tab and getattr(tab, '_internal_uri', '').startswith('pb://feed'):
+                            tab.webview.load_html(self.render_feed_unified(query={'mode': 'forums', 'channel': channel or 'nostrfr'}), None)
                     except Exception:
                         pass
                 elif back == 'dm':
@@ -9127,8 +9243,8 @@ document.addEventListener('play', function(e){
             channel = (qs.get('channel', [''])[0] or 'nostrfr').strip().lstrip('#').lower() or 'nostrfr'
             tab = self.current_tab()
             if tab:
-                tab._internal_uri = 'pb://forums'
-                tab.webview.load_html(self.render_forums_page(query={'channel': channel}, loading=True), None)
+                tab._internal_uri = 'pb://feed'
+                tab.webview.load_html(self.render_feed_unified(query={'mode': 'forums', 'channel': channel}, loading=True), None)
             self._nostr_refresh_forums_async(channel=channel)
             return
         if action == 'forum-channel-add':
@@ -9176,8 +9292,8 @@ document.addEventListener('play', function(e){
                 return
             tab = self.current_tab()
             if tab:
-                tab._internal_uri = 'pb://forums'
-                tab.webview.load_html(self.render_forums_page(query={'channel': channel}, loading=True), None)
+                tab._internal_uri = 'pb://feed'
+                tab.webview.load_html(self.render_feed_unified(query={'mode': 'forums', 'channel': channel}, loading=True), None)
             self._nostr_react_forum_async(event_id, pubkey, content, channel=channel)
             return
         if action == 'forum-repost':
@@ -9188,8 +9304,8 @@ document.addEventListener('play', function(e){
                 return
             tab = self.current_tab()
             if tab:
-                tab._internal_uri = 'pb://forums'
-                tab.webview.load_html(self.render_forums_page(query={'channel': channel}, loading=True), None)
+                tab._internal_uri = 'pb://feed'
+                tab.webview.load_html(self.render_feed_unified(query={'mode': 'forums', 'channel': channel}, loading=True), None)
             self._nostr_repost_forum_async(event_id, channel=channel)
             return
         if action == 'forum-post':
@@ -9207,9 +9323,34 @@ document.addEventListener('play', function(e){
                 return
             tab = self.current_tab()
             if tab:
-                tab._internal_uri = 'pb://forums'
-                tab.webview.load_html(self.render_forums_page(query={'channel': channel}, loading=True), None)
+                tab._internal_uri = 'pb://feed'
+                tab.webview.load_html(self.render_feed_unified(query={'mode': 'forums', 'channel': channel}, loading=True), None)
             self._nostr_post_forum_async(msg, channel=channel, reply_to=reply_to, root_id=root_id, reply_pubkey=reply_pubkey)
+            return
+        if action == 'feed-publish':
+            kind = (qs.get('kind', [''])[0] or 'note').strip().lower()
+            msg = (qs.get('msg', [''])[0] or '').strip()
+            title = (qs.get('title', [''])[0] or '').strip()
+            summary = (qs.get('summary', [''])[0] or '').strip()
+            image = (qs.get('image', [''])[0] or '').strip()
+            reply_to = (qs.get('reply_to', [''])[0] or '').strip()
+            reply_pubkey = (qs.get('reply_pubkey', [''])[0] or '').strip().lower()
+            root_id = (qs.get('root_id', [''])[0] or '').strip() or reply_to
+            back_mode = (qs.get('mode', [''])[0] or 'following').strip().lower()
+            if back_mode not in ('discover', 'following', 'articles', 'forums', 'ads'):
+                back_mode = 'following'
+            if kind == 'article' and not reply_to and not title:
+                self.open_url('pb://feed?mode=articles&ok=0&msg=' + quote('Titre requis pour un article.'))
+                return
+            if not msg:
+                self.open_url('pb://feed?mode=' + quote(back_mode, safe='') + '&ok=0&msg=' + quote('Message requis.'))
+                return
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://feed'
+                tab.webview.load_html(self.render_feed_unified(query={'mode': 'forums' if reply_to else back_mode}, loading=True), None)
+            self._nostr_publish_feed_async(kind, msg, title=title, summary=summary, image=image, reply_to=reply_to,
+                                           reply_pubkey=reply_pubkey, root_id=root_id, mode=back_mode)
             return
         if action == 'contact-scan-qr':
             decoded = ''
@@ -9231,7 +9372,7 @@ document.addEventListener('play', function(e){
             tab = self.current_tab()
             if tab:
                 tab._internal_uri = 'pb://feed'
-                tab.webview.load_html(self.render_feed_page(query=q, loading=True), None)
+                tab.webview.load_html(self.render_feed_unified(query=q, loading=True), None)
             self._nostr_refresh_feed_async(q)
             return
         if action in ('feed-follow', 'feed-unfollow'):
@@ -9310,8 +9451,8 @@ document.addEventListener('play', function(e){
                 try:
                     if (uri or '').startswith('pb://contacts'):
                         tab.webview.load_html(self.render_contacts_page(query={'ok': '1', 'msg': 'Contact enregistré.'}), None)
-                    elif (uri or '').startswith('pb://ads'):
-                        tab.webview.load_html(self.render_ads_page(), None)
+                    elif (uri or '').startswith('pb://feed'):
+                        tab.webview.load_html(self.render_feed_unified(query={'mode': 'ads'}), None)
                 except Exception:
                     pass
             return
@@ -9355,8 +9496,8 @@ document.addEventListener('play', function(e){
                     q[k] = v
             tab = self.current_tab()
             if tab:
-                tab._internal_uri = 'pb://ads'
-                tab.webview.load_html(self.render_ads_page(query=q, loading=True), None)
+                tab._internal_uri = 'pb://feed'
+                tab.webview.load_html(self.render_feed_unified(query=dict(q, mode='ads'), loading=True), None)
             self._nostr_refresh_ads_async(q)
             return
         if action == 'ads-locate':
@@ -9384,12 +9525,12 @@ document.addEventListener('play', function(e){
                     nxt += '&radius=' + quote(radius_q, safe='')
             tab = self.current_tab()
             if tab:
-                tab._internal_uri = 'pb://ads'
+                tab._internal_uri = 'pb://feed'
                 label = 'Recherche de votre position (IP)…' if mode == 'ip' else (
                     'Utilisation de votre ville météo…' if mode == 'weather' else 'Recherche de votre position…'
                 )
                 tab.webview.load_html(
-                    self.render_ads_page(query={'ok': '1', 'msg': label}, loading=True),
+                    self.render_feed_unified(query={'mode': 'ads', 'ok': '1', 'msg': label}, loading=True),
                     None,
                 )
             self._ads_locate_async(nxt, mode=mode)
@@ -9411,9 +9552,9 @@ document.addEventListener('play', function(e){
                 return
             tab = self.current_tab()
             if tab:
-                tab._internal_uri = 'pb://ads'
+                tab._internal_uri = 'pb://feed'
                 tab.webview.load_html(
-                    self.render_ads_page(query={'ok': '1', 'msg': 'Recherche de votre position…'}, loading=True),
+                    self.render_feed_unified(query={'mode': 'ads', 'ok': '1', 'msg': 'Recherche de votre position…'}, loading=True),
                     None,
                 )
             self._ads_locate_async(nxt)
@@ -9496,8 +9637,8 @@ document.addEventListener('play', function(e){
                 pass
             tab = self.current_tab()
             if tab:
-                tab._internal_uri = 'pb://ads'
-                tab.webview.load_html(self.render_ads_page(loading=True), None)
+                tab._internal_uri = 'pb://feed'
+                tab.webview.load_html(self.render_feed_unified(query={'mode': 'ads'}, loading=True), None)
             self._nostr_publish_listing_async(fields)
             return
         if action in ('ads-delete', 'ads-status'):
@@ -9513,8 +9654,8 @@ document.addEventListener('play', function(e){
                 return
             tab = self.current_tab()
             if tab:
-                tab._internal_uri = 'pb://ads'
-                tab.webview.load_html(self.render_ads_page(query=q, loading=True), None)
+                tab._internal_uri = 'pb://feed'
+                tab.webview.load_html(self.render_feed_unified(query=dict(q, mode='ads'), loading=True), None)
             self._nostr_listing_action_async(
                 'delete' if action == 'ads-delete' else 'status',
                 listing_d,
