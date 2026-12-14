@@ -243,6 +243,15 @@ treeview:selected, treeview:selected:focus {{
   border-radius: 10px;
   padding: 4px;
 }}
+button.sidebar-newtab {{
+  font-size: 22px;
+  font-weight: 700;
+  min-height: 34px;
+  padding: 0 6px;
+}}
+button.sidebar-newtab:hover {{
+  border-color: {theme.accent};
+}}
 label {{
   color: {theme.text};
 }}

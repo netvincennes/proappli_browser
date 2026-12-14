@@ -2757,11 +2757,29 @@ class PrivateBrowser(Gtk.Window):
         self.tab_store = Gtk.ListStore(str, int)  # title, page_index
         self.tab_list = Gtk.TreeView(model=self.tab_store)
         self.tab_list.set_headers_visible(False)
+        self.tab_list.set_name("pb-tab-list")
         renderer = Gtk.CellRendererText()
         renderer.set_property("ellipsize", 3)
         col = Gtk.TreeViewColumn("Tab", renderer, text=0)
+        col.set_expand(True)
         self.tab_list.append_column(col)
+
+        # Petite croix de fermeture alignée à droite de chaque onglet.
+        close_renderer = Gtk.CellRendererPixbuf()
+        close_renderer.set_property("icon-name", "window-close-symbolic")
+        try:
+            close_renderer.set_property("stock-size", Gtk.IconSize.MENU)
+        except Exception:
+            pass
+        close_col = Gtk.TreeViewColumn("", close_renderer)
+        close_col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+        close_col.set_fixed_width(30)
+        close_col.set_clickable(False)
+        self.tab_list.append_column(close_col)
+
         self.tab_list.connect("cursor-changed", self._on_sidebar_select)
+        self.tab_list.connect("button-press-event", self._on_tab_list_button)
+        self.tab_list.connect("key-press-event", self._on_tab_list_key)
 
         tab_scroll = Gtk.ScrolledWindow()
         tab_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -2772,12 +2790,17 @@ class PrivateBrowser(Gtk.Window):
         tabs_box.pack_start(tab_btns, False, False, 0)
         side_new = Gtk.Button(label="+")
         side_new.set_tooltip_text("Nouvel onglet")
+        side_new.set_size_request(-1, 38)
+        try:
+            side_new.get_style_context().add_class("sidebar-newtab")
+        except Exception:
+            pass
+        try:
+            side_new.get_accessible().set_name("Nouvel onglet")
+        except Exception:
+            pass
         side_new.connect("clicked", lambda *_: self.new_tab(self.settings.home_url))
         tab_btns.pack_start(side_new, True, True, 0)
-        side_close = Gtk.Button(label="x")
-        side_close.set_tooltip_text("Fermer l'onglet")
-        side_close.connect("clicked", lambda *_: self._close_current_tab())
-        tab_btns.pack_start(side_close, True, True, 0)
         self.sidebar_stack.add_named(tabs_box, "tabs")
 
         # --- Bookmarks view ---
@@ -9995,6 +10018,51 @@ document.addEventListener('play', function(e){
         idx = int(model[it][1])
         if 0 <= idx < self.notebook.get_n_pages() and idx != self.notebook.get_current_page():
             self.notebook.set_current_page(idx)
+
+    def _close_tab_at(self, idx: int):
+        try:
+            idx = int(idx)
+        except (TypeError, ValueError):
+            return
+        if idx < 0 or idx >= self.notebook.get_n_pages():
+            return
+        page = self.notebook.get_nth_page(idx)
+        tab = getattr(page, '_pb_tab', None)
+        if tab is not None:
+            self.close_tab(tab)
+
+    def _on_tab_list_button(self, tree, event):
+        """Clic sur la petite croix (colonne de droite) : ferme l'onglet de la ligne."""
+        if event.button != 1:
+            return False
+        try:
+            info = tree.get_path_at_pos(int(event.x), int(event.y))
+        except Exception:
+            return False
+        if not info:
+            return False
+        try:
+            path, column = info[0], info[1]
+            cols = tree.get_columns()
+            if not cols or column is not cols[-1]:
+                return False
+            self._close_tab_at(int(path.get_indices()[0]))
+        except Exception:
+            return False
+        return True
+
+    def _on_tab_list_key(self, tree, event):
+        """Delete/Retour arrière sur la liste : ferme l'onglet sélectionné."""
+        try:
+            keyval = event.keyval
+        except Exception:
+            return False
+        if keyval not in (Gdk.KEY_Delete, Gdk.KEY_BackSpace):
+            return False
+        model, it = tree.get_selection().get_selected()
+        if it is not None:
+            self._close_tab_at(int(model[it][1]))
+        return True
 
     def _refresh_bookmarks_sidebar(self):
         if not hasattr(self, 'bm_store'):

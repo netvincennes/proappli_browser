@@ -27,6 +27,7 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
 - Barre d’adresse/recherche, arrière/avant/recharger/accueil.
 - Onglets normaux et onglets privés (contexte WebKit éphémère).
 - Sidebar : mode Onglets ou Favoris (affichage/masquage, ajout/édition/suppression/déplacement/dossier) ; dossiers mail en sidebar quand `pb://mail` est actif.
+- Sidebar Onglets : croix de fermeture par ligne (à droite du nom), touche Suppr pour fermer l’onglet sélectionné, bouton « + » agrandi pour un nouvel onglet.
 - Menu hiérarchique (Fichier, Édition, Affichage, Historique, Marque-pages, Profils, Outils, Paramètres, Aide).
 - Raccourcis clavier de base (Ctrl+L/T/W/R/D/P, etc.).
 - Impression de page et export PDF (via WebKit print operation).
