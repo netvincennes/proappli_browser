@@ -826,6 +826,21 @@ class BrowserTab:
             self.webview.load_html(self.app.render_zaps_page(lang=lang, query=q), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul == "pb://welcome" or ul.startswith("pb://welcome?"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://welcome"
+            q = {}
+            try:
+                from urllib.parse import urlsplit, parse_qs
+                raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
+                for k in ('ok', 'msg'):
+                    if raw.get(k):
+                        q[k] = raw[k][0]
+            except Exception:
+                q = {}
+            self.webview.load_html(self.app.render_welcome_page(lang=lang, query=q), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
         if ul == "pb://play":
             self._internal_uri = "pb://play"
             self.webview.load_html(self.app.render_play_page(), None)
@@ -2427,7 +2442,13 @@ class PrivateBrowser(Gtk.Window):
                 print('content filter disabled:', e)
                 self.filter_store_enabled = False
                 self.filter_store = None
-        self.new_tab(self.settings.home_url)
+        start_url = self.settings.home_url
+        try:
+            if not self.identity_store.identities and not getattr(self.settings, 'onboarding_done', False):
+                start_url = "pb://welcome"
+        except Exception:
+            pass
+        self.new_tab(start_url)
 
     def _active_nostr_keypair(self):
         ident = self._active_identity()
@@ -2554,36 +2575,28 @@ class PrivateBrowser(Gtk.Window):
         return ident
 
     def _ensure_default_identities(self):
-        if self.identity_store.identities:
-            # ensure avatars exist
-            changed = False
-            for ident in self.identity_store.identities:
-                if not ident.avatar_path or not (self.base_dir / ident.avatar_path).exists():
-                    try:
-                        p = generate_avatar(self.base_dir, ident.id, f"{ident.npub or ident.id}", DEFAULT_AVATAR_STYLE)
-                        ident.avatar_path = str(p.relative_to(self.base_dir))
-                        changed = True
-                    except Exception:
-                        pass
-            if changed:
-                save_identity_store(self.base_dir, self.identity_store)
+        """Aucun compte n'est créé automatiquement.
+
+        On s'assure seulement que les profils déjà présents ont leur avatar.
+        La création ou l'import du profil Nostr se fait via l'assistant de démarrage
+        (pb://welcome) ou la page Zaps.
+        """
+        if not self.identity_store.identities:
             return
-        # create requested default accounts
-        defaults = [
-            ("Utilisateur", "Auteur", DEFAULT_AVATAR_STYLE),
-            ("anon", "anonyme", DEFAULT_AVATAR_STYLE),
-        ]
-        for name, role, style in defaults:
-            ident = create_identity(name=name, role=role, avatar_style=style)
+        changed = False
+        for ident in self.identity_store.identities:
+            if not ident.avatar_path or not (self.base_dir / ident.avatar_path).exists():
+                try:
+                    p = generate_avatar(self.base_dir, ident.id, f"{ident.name}|{ident.role}|{ident.npub}", DEFAULT_AVATAR_STYLE)
+                    ident.avatar_path = str(p.relative_to(self.base_dir))
+                    changed = True
+                except Exception:
+                    pass
+        if changed:
             try:
-                p = generate_avatar(self.base_dir, ident.id, f"{ident.npub or ident.id}", style)
-                ident.avatar_path = str(p.relative_to(self.base_dir))
+                save_identity_store(self.base_dir, self.identity_store)
             except Exception:
-                ident.avatar_path = ""
-            upsert_identity(self.identity_store, ident)
-        if self.identity_store.identities:
-            self.identity_store.active_id = self.identity_store.identities[0].id
-        save_identity_store(self.base_dir, self.identity_store)
+                pass
 
     def nip07_script(self) -> str:
         ident = self._active_identity()
@@ -3477,6 +3490,7 @@ class PrivateBrowser(Gtk.Window):
         m_help = add_submenu(menu, "Aide")
         add_item(m_help, "Esprit du projet (FR/EN)", lambda: self.open_url('pb://about?lang=fr'))
         add_item(m_help, "About / Project vision (EN)", lambda: self.open_url('pb://about?lang=en'))
+        add_item(m_help, "Assistant de démarrage (Nostr, Lightning, e-mail)", lambda: self.open_url('pb://welcome'))
         add_item(m_help, "Statut technique", self._show_about)
 
         _popup_menu(menu, button)
@@ -4664,6 +4678,183 @@ function pbDonateCopy(){
 </body>
 </html>"""
 
+
+    def render_welcome_page(self, lang: str = "fr", query=None) -> str:
+        """Assistant de démarrage : profil Nostr, adresse Lightning (Blink), e-mail."""
+        lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
+        q = dict(query or {})
+        msg = str(q.get("msg") or "")
+        ok = str(q.get("ok") or "")
+
+        def tr(fr, en):
+            return fr if lang != "en" else en
+
+        ident = self._active_identity()
+
+        msg_html = ""
+        if msg:
+            cls = "ok" if ok == "1" else "err"
+            color = "#065f46" if cls == "ok" else "#991b1b"
+            bg = "#ecfdf5" if cls == "ok" else "#fef2f2"
+            msg_html = f"<div class='notice' style='background:{bg};color:{color}'>{html.escape(msg)}</div>"
+
+        # ---- Étape 1 : identité Nostr
+        if ident is None:
+            step1_body = f"""
+              <p class='muted'>{html.escape(tr(
+                "Tout Private Browser fonctionne sans compte : navigation, flux RSS, radios, favoris, jeux. Une identité Nostr, créée et stockée sur cet appareil, sans e-mail ni mot de passe, débloque en plus : contacts, messages privés, publications, zaps (pourboires Lightning), avatars et classements des jeux.",
+                "All of Private Browser works without an account: browsing, RSS feeds, radios, bookmarks, games. A Nostr identity, created and stored on this device with no email or password, additionally unlocks: contacts, private messages, posts, zaps (Lightning tips), avatars and game leaderboards."
+              ))}</p>
+              <div class='row'>
+                <a class='btn primary' href='pb://action/zaps-create-identity?next=pb://welcome'>{html.escape(tr("Créer mon profil Nostr", "Create my Nostr profile"))}</a>
+                <a class='btn' href='pb://action/zaps-open-identities?next=pb://welcome'>{html.escape(tr("J’ai déjà une clé (nsec)", "I already have a key (nsec)"))}</a>
+              </div>
+              <p class='small muted'>{html.escape(tr(
+                "Vous pourrez le faire plus tard depuis la page ⚡ Zaps ou le menu Aide → Assistant de démarrage.",
+                "You can also do this later from the ⚡ Zaps page or Help menu → Setup assistant."
+              ))}</p>"""
+            step1_badge = f"<span class='badge warn'>{html.escape(tr('à faire', 'to do'))}</span>"
+        else:
+            name = getattr(ident, "name", "") or tr("Mon profil", "My profile")
+            npub = getattr(ident, "npub", "") or "—"
+            avatar_html = ""
+            try:
+                from core.nostr_nip import pubhex_from_npub
+                pk = pubhex_from_npub(npub)
+                if pk:
+                    avatar_html = self._nostr_avatar_html(pk, 52)
+            except Exception:
+                avatar_html = ""
+            warn = ""
+            if not (getattr(ident, "backup_done_at", "") or "").strip():
+                warn = (f"<div class='notice' style='background:#fff7ed;color:#9a3412'>⚠ "
+                        + html.escape(tr("Notez votre clé de secours pour ne pas perdre ce profil.",
+                                         "Write down your recovery key so you do not lose this profile."))
+                        + f" <a href='pb://backup'>{html.escape(tr('Sauvegarder', 'Back up'))}</a></div>")
+            step1_body = f"""
+              <div class='idcard is-active'>
+                {avatar_html}
+                <div class='idmeta'>
+                  <div class='idname'>{html.escape(name)} <span class='badge ok'>{html.escape(tr('profil prêt', 'profile ready'))}</span></div>
+                  <div class='small muted'>Nostr : <code>{html.escape(npub)}</code></div>
+                </div>
+              </div>
+              {warn}
+              <div class='row'>
+                <a class='btn' href='pb://action/zaps-open-identities?next=pb://welcome'>{html.escape(tr("Gérer / importer des profils", "Manage / import profiles"))}</a>
+                <a class='btn' href='pb://backup'>💾 {html.escape(tr("Sauvegarder ma clé", "Back up my key"))}</a>
+              </div>"""
+            step1_badge = f"<span class='badge ok'>{html.escape(tr('fait', 'done'))}</span>"
+
+        # ---- Étape 2 : adresse Lightning (Blink)
+        if ident is None:
+            step2_body = f"<p class='muted'>{html.escape(tr('Disponible après l’étape 1 : une adresse Lightning se rattache à votre profil Nostr.', 'Available after step 1: a Lightning address is linked to your Nostr profile.'))}</p>"
+            step2_badge = f"<span class='badge'>{html.escape(tr('plus tard', 'later'))}</span>"
+        else:
+            lud16 = (getattr(ident, "lud16", "") or "").strip()
+            ready = bool(lud16)
+            step2_badge = (f"<span class='badge ok'>{html.escape(tr('fait', 'done'))}</span>" if ready
+                           else f"<span class='badge warn'>{html.escape(tr('à faire', 'to do'))}</span>")
+            step2_body = f"""
+              <p class='muted'>{html.escape(tr(
+                "Pour recevoir des zaps (pourboires) et être payé en Lightning, il faut une adresse de type nom@blink.sv. Blink est le plus simple pour débuter : créez un compte, choisissez une adresse Lightning (Réglages → Adresse Lightning), puis collez-la ici.",
+                "To receive zaps (tips) and get paid over Lightning, you need an address like name@blink.sv. Blink is the simplest to start: create an account, choose a Lightning address (Settings → Lightning address), then paste it here."
+              ))}</p>
+              <div class='row'>
+                <a class='btn' href='https://www.blink.sv/' target='_blank' rel='noopener noreferrer'>⚡ {html.escape(tr("Ouvrir Blink (blink.sv)", "Open Blink (blink.sv)"))}</a>
+                <a class='btn' href='pb://zaps'>{html.escape(tr("Guide détaillé Zaps", "Detailed Zaps guide"))}</a>
+              </div>
+              <form method='GET' action='pb://action/zaps-save-publish' style='margin-top:10px'>
+                <input type='hidden' name='next' value='pb://welcome'>
+                <label for='welcome-lud16'>{html.escape(tr("Votre adresse Lightning", "Your Lightning address"))}</label>
+                <input type='text' id='welcome-lud16' name='lud16' value="{html.escape(lud16, quote=True)}" placeholder='prenom@blink.sv' inputmode='email' autocomplete='off' spellcheck='false'>
+                <div class='row'>
+                  <button class='btn primary' type='submit'>{html.escape(tr("Enregistrer et publier sur mon profil", "Save and publish on my profile"))}</button>
+                  <span class='small muted'>{html.escape(tr("L’adresse est publique : c’est normal, elle sert à recevoir.", "The address is public: that is normal, it is used to receive."))}</span>
+                </div>
+              </form>"""
+
+        # ---- Étape 3 : e-mail
+        step3_body = f"""
+          <p class='muted'>{html.escape(tr(
+            "Private Browser peut relever et envoyer vos e-mails (IMAP/SMTP) depuis la page Messagerie, sans les confier à un troisième service. L’assistant reconnaît les principaux fournisseurs (Gmail, Outlook, Free, Orange, OVH, etc.) et règle les serveurs à votre place.",
+            "Private Browser can fetch and send your email (IMAP/SMTP) from the Mail page, without handing it to a third service. The assistant knows the main providers (Gmail, Outlook, Free, Orange, OVH, etc.) and fills in the servers for you."
+          ))}</p>
+          <div class='row'>
+            <a class='btn primary' href='pb://action/mail-config'>{html.escape(tr("Configurer un compte e-mail", "Configure an email account"))}</a>
+            <a class='btn' href='pb://mail'>{html.escape(tr("Ouvrir la messagerie", "Open mail"))}</a>
+          </div>
+          <p class='small muted'>{html.escape(tr("Facultatif : vous pouvez passer cette étape et la reprendre plus tard.", "Optional: you can skip this step and do it later."))}</p>"""
+
+        done_btn = html.escape(tr("Terminer et commencer à naviguer", "Finish and start browsing"))
+        skip_btn = html.escape(tr("Plus tard", "Later"))
+
+        return f"""<!doctype html>
+<html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(tr("Bienvenue dans Private Browser", "Welcome to Private Browser"))}</title>
+<style>
+  :root{{--bg:#f6f8fc;--card:#ffffff;--text:#1f2937;--muted:#5b6472;--accent:#2563eb}}
+  body{{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.5}}
+  .wrap{{max-width:860px;margin:0 auto;padding:20px 16px 48px}}
+  .card{{background:var(--card);border:1px solid #e5e7eb;border-radius:14px;padding:18px 20px;margin:14px 0}}
+  h1{{margin:0 0 6px;font-size:26px}} h2{{margin:0;font-size:18px}}
+  .muted{{color:var(--muted)}} .small{{font-size:13px;color:var(--muted)}}
+  label{{display:block;font-weight:600;margin:10px 0 6px}}
+  input[type=text]{{width:100%;max-width:520px;padding:12px 14px;border:1px solid #cfd6e4;border-radius:10px;font-size:16px}}
+  .row{{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}}
+  .btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid #cfd6e4;background:#f8fafc;color:#1f2937;text-decoration:none;font-weight:600}}
+  .btn.primary{{background:#2563eb;border-color:#2563eb;color:#fff}}
+  .step{{display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-bottom:1px solid #eef0f4}}
+  .step:last-child{{border-bottom:0}}
+  .stepn{{width:32px;height:32px;border-radius:999px;background:#2563eb;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:0 0 auto}}
+  .stepb{{flex:1;min-width:0}} .stept{{font-weight:700;font-size:17px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}}
+  .idcard{{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid #93c5fd;border-radius:12px;margin:8px 0;background:#f0f7ff}}
+  .idmeta{{flex:1;min-width:0}} .idname{{font-weight:700}}
+  .badge{{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid #d9deea;background:#f8fafc;color:#374151}}
+  .badge.ok{{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}} .badge.warn{{background:#fff7ed;border-color:#fed7aa;color:#9a3412}}
+  .notice{{padding:10px 12px;border-radius:10px;margin:10px 0;font-size:14px}}
+  code{{background:#f3f4f6;padding:2px 6px;border-radius:6px;word-break:break-all;font-size:13px}}
+  .nav, .footer{{font-size:13px;color:var(--muted)}}
+  .footer{{margin-top:20px;text-align:center}}
+</style></head>
+<body><div class="wrap">
+  <div class="card">
+    <h1>👋 {html.escape(tr("Bienvenue dans Private Browser", "Welcome to Private Browser"))}</h1>
+    <p class="muted">{html.escape(tr(
+      "Trois étapes faciles, toutes facultatives, pour débloquer toutes les fonctions. Vous pouvez tout laisser de côté et y revenir quand vous voulez (menu Aide → Assistant de démarrage).",
+      "Three easy steps, all optional, to unlock every feature. You can skip everything and come back any time (Help menu → Setup assistant)."
+    ))}</p>
+    {msg_html}
+  </div>
+  <div class="card">
+    <div class="step">
+      <div class="stepn">1</div>
+      <div class="stepb">
+        <div class="stept">{html.escape(tr("Profil Nostr", "Nostr profile"))} {step1_badge}</div>
+        {step1_body}
+      </div>
+    </div>
+    <div class="step">
+      <div class="stepn">2</div>
+      <div class="stepb">
+        <div class="stept">{html.escape(tr("Adresse Lightning (Blink)", "Lightning address (Blink)"))} {step2_badge}</div>
+        {step2_body}
+      </div>
+    </div>
+    <div class="step">
+      <div class="stepn">3</div>
+      <div class="stepb">
+        <div class="stept">{html.escape(tr("Adresses e-mail", "Email addresses"))}</div>
+        {step3_body}
+      </div>
+    </div>
+  </div>
+  <div class="row" style="justify-content:center">
+    <a class="btn primary" href="pb://action/welcome-done">{done_btn}</a>
+    <a class="btn" href="pb://action/welcome-done">{skip_btn}</a>
+  </div>
+  {self._local_footer(lang)}
+</div></body></html>"""
 
     def render_videos_page(self, lang: str = "fr", query=None, loading_subs: bool = False) -> str:
         from core import video_subscriptions as vsub
@@ -8719,53 +8910,71 @@ document.addEventListener('play', function(e){
             else:
                 self.open_url('pb://home')
             return
+        if action == 'welcome-done':
+            try:
+                self.settings.onboarding_done = True
+                self._save_settings_quiet()
+            except Exception:
+                pass
+            self.open_url(self.settings.home_url or 'pb://home')
+            return
         if action in ('zaps-save-lud16', 'zaps-save-publish'):
+            nxt = (qs.get('next', [''])[0] or '').strip()
+            if not nxt.startswith('pb://'):
+                nxt = 'pb://zaps'
+            def _zback(ok_flag, message):
+                self.open_url(nxt + ('?ok=1' if ok_flag else '?ok=0') + '&msg=' + quote(message))
             lud16 = (qs.get('lud16', [''])[0] or '').strip()
             ident = self._active_identity()
             if ident is None:
-                self.open_url('pb://zaps?ok=0&msg=' + quote('Aucune identité Nostr active.'))
+                _zback(False, 'Aucune identité Nostr active.')
                 return
             if action == 'zaps-save-publish' and not lud16:
-                self.open_url('pb://zaps?ok=0&msg=' + quote("Saisissez votre adresse Lightning (exemple : prenom@blink.sv)."))
+                _zback(False, "Saisissez votre adresse Lightning (exemple : prenom@blink.sv).")
                 return
-            # basic validation: allow empty (clear) or a lightning address like name@domain
             if lud16 and (('@' not in lud16) or (' ' in lud16) or ('/' in lud16) or len(lud16) > 200 or lud16.count('@') != 1):
-                self.open_url('pb://zaps?ok=0&msg=' + quote("Cette adresse Lightning ne semble pas valide. Exemple : prenom@blink.sv"))
+                _zback(False, "Cette adresse Lightning ne semble pas valide. Exemple : prenom@blink.sv")
                 return
             if lud16:
                 local, domain = lud16.split('@', 1)
                 if not local or not domain or '.' not in domain:
-                    self.open_url('pb://zaps?ok=0&msg=' + quote("Cette adresse Lightning ne semble pas valide. Exemple : prenom@blink.sv"))
+                    _zback(False, "Cette adresse Lightning ne semble pas valide. Exemple : prenom@blink.sv")
                     return
             ident.lud16 = lud16
             try:
                 upsert_identity(self.identity_store, ident)
                 save_identity_store(self.base_dir, self.identity_store)
                 if action == 'zaps-save-publish':
-                    self.open_url('pb://zaps?ok=1&msg=' + quote('Adresse enregistrée. Publication sur Nostr…'))
+                    _zback(True, 'Adresse enregistrée. Publication sur Nostr…')
                     self._nostr_publish_profile_async()
                 else:
                     msg = 'Adresse Lightning enregistrée localement.' if lud16 else 'Adresse Lightning supprimée localement.'
-                    self.open_url('pb://zaps?ok=1&msg=' + quote(msg))
+                    _zback(True, msg)
             except Exception as e:
-                self.open_url('pb://zaps?ok=0&msg=' + quote(str(e)))
+                _zback(False, str(e))
             return
         if action == 'zaps-publish-profile':
             self._nostr_publish_profile_async()
             return
         if action == 'zaps-open-identities':
+            nxt = (qs.get('next', [''])[0] or '').strip()
+            if not nxt.startswith('pb://'):
+                nxt = 'pb://zaps'
             try:
                 self._show_identities_dialog()
             except Exception as e:
                 self._message('Nostr', str(e))
-            self.open_url('pb://zaps')
+            self.open_url(nxt)
             return
         if action == 'zaps-create-identity':
+            nxt = (qs.get('next', [''])[0] or '').strip()
+            if not nxt.startswith('pb://'):
+                nxt = 'pb://zaps'
             try:
                 self._create_identity_dialog()
             except Exception as e:
                 self._message('Nostr', str(e))
-            self.open_url('pb://zaps')
+            self.open_url(nxt)
             return
         if action == 'zaps-switch-identity':
             ident_id = (qs.get('id', [''])[0] or '').strip()

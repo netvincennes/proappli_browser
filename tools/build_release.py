@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Construit et vérifie les paquets de Private Browser (Linux .deb, Windows zip + setup.exe).
+
+    python3 tools/build_release.py [--version 0.1.4]
+
+Sécurités :
+  - liste blanche stricte des fichiers copiés (jamais profiles/, .git, dist/, build/, caches) ;
+  - refus si un fichier contient une clé privée Nostr (nsec1...) ou un fichier identities.json ;
+  - vérification aussi sur les artefacts produits.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DIST = ROOT / 'dist'
+DEBROOT = ROOT / 'build/pkg/debroot'
+DEBSHARE = DEBROOT / 'usr/share/private-browser'
+WINDOWS = ROOT / 'build/windows'
+PAYLOAD = WINDOWS / 'payload/private-browser'
+DOCS = ['README.md', 'browser_technicaldoc.md', 'videos_technicaldoc.md']
+DIRS = ['core', 'ui_linux', 'data']
+FILES = ['run.sh']
+NSEC_RE = re.compile(rb'nsec1[0-9a-z]{30,}')
+
+
+def profile_secrets() -> list[bytes]:
+    """Clés privées présentes dans le profil local (pour s'assurer qu'elles ne partent pas)."""
+    out: list[bytes] = []
+    p = ROOT / 'profiles/default/identities.json'
+    if p.exists():
+        try:
+            data = json.loads(p.read_text(encoding='utf-8'))
+            for it in data.get('identities', []):
+                for k in ('nsec',):
+                    v = (it.get(k) or '').strip()
+                    if v:
+                        out.append(v.encode())
+        except Exception:
+            pass
+    return out
+
+
+def clean_dir(dst: Path) -> None:
+    if dst.exists():
+        for child in dst.iterdir():
+            if child.name == 'bin':
+                continue
+            if child.is_dir():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+
+
+def copy_payload(dst: Path, windows: bool) -> None:
+    dst.mkdir(parents=True, exist_ok=True)
+    for d in DIRS:
+        src = ROOT / d
+        if src.exists():
+            shutil.copytree(src, dst / d, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.log'))
+    for f in FILES + DOCS:
+        src = ROOT / f
+        if src.exists():
+            shutil.copy2(src, dst / f)
+    if windows:
+        (dst / 'run-private-browser.bat').write_text(
+            '@echo off\r\ncd /d %~dp0\r\npython -m ui_linux.app\r\n', encoding='ascii')
+
+
+def scan_tree(root: Path, secrets: list[bytes]) -> list[str]:
+    problems = []
+    for p in root.rglob('*'):
+        if not p.is_file():
+            continue
+        if p.name == 'identities.json' or 'profiles' in p.parts:
+            problems.append(f'fichier de profil interdit : {p}')
+            continue
+        try:
+            data = p.read_bytes()
+        except Exception:
+            continue
+        if NSEC_RE.search(data):
+            problems.append(f'clé privée trouvée dans {p}')
+        for s in secrets:
+            if s and s in data:
+                problems.append(f'clé privée du profil trouvée dans {p}')
+    return problems
+
+
+def bump_version(version: str) -> None:
+    ctl = DEBROOT / 'DEBIAN/control'
+    if ctl.exists():
+        txt = ctl.read_text(encoding='utf-8')
+        txt = re.sub(r'(?m)^Version: .*$', f'Version: {version}', txt)
+        ctl.write_text(txt, encoding='utf-8')
+    nsi = WINDOWS / 'installer.nsi'
+    if nsi.exists():
+        txt = nsi.read_text(encoding='utf-8')
+        txt = re.sub(r'OutFile "[^"]*"', f'OutFile "{DIST}/private-browser_{version}-setup.exe"', txt)
+        nsi.write_text(txt, encoding='utf-8')
+
+
+def run(cmd: list[str], cwd: Path | None = None) -> None:
+    print('$', ' '.join(cmd))
+    subprocess.run(cmd, cwd=str(cwd) if cwd else None, check=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--version', default='0.1.4')
+    args = ap.parse_args()
+    v = args.version
+    secrets = profile_secrets()
+    DIST.mkdir(exist_ok=True)
+    bump_version(v)
+
+    clean_dir(DEBSHARE)
+    copy_payload(DEBSHARE, windows=False)
+    clean_dir(PAYLOAD)
+    copy_payload(PAYLOAD, windows=True)
+
+    problems = scan_tree(DEBSHARE, secrets) + scan_tree(PAYLOAD, secrets)
+    if problems:
+        for p in problems:
+            print('ERREUR:', p)
+        return 1
+    print('Contrôle secrets : OK (aucune clé, aucun profil dans les contenus)')
+
+    deb = DIST / f'private-browser_{v}_all.deb'
+    run(['dpkg-deb', '--build', str(DEBROOT), str(deb)])
+    exe = DIST / f'private-browser_{v}-setup.exe'
+    if exe.exists():
+        exe.unlink()
+    run(['makensis', 'installer.nsi'], cwd=WINDOWS)
+    zip_path = DIST / f'private-browser_{v}-windows-source.zip'
+    if zip_path.exists():
+        zip_path.unlink()
+    run(['zip', '-rq', str(zip_path), 'private-browser', '-x', '*__pycache__*', '*.pyc'], cwd=WINDOWS / 'payload')
+
+    for art in (deb, exe, zip_path):
+        data = art.read_bytes()
+        if NSEC_RE.search(data):
+            print('ERREUR: clé privée dans', art)
+            return 1
+        print(f'OK {art.relative_to(ROOT)} ({art.stat().st_size} octets)')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

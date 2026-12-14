@@ -55,6 +55,7 @@ class Settings:
     donation_lud16: str = "proappli@blink.sv"
     donation_npub: str = ""
     language: str = "auto"  # auto|fr|en (extensible)
+    onboarding_done: bool = False  # assistant de démarrage affiché ?
     whitelist: List[str] = field(default_factory=list)
     blacklist: List[str] = field(default_factory=list)
     blocked_count: int = 0
