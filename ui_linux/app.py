@@ -1562,28 +1562,36 @@ class PrivateBrowser(Gtk.Window):
             GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
 
-    def _ads_locate_async(self, next_url: str):
-        """Géolocalisation native (GeoClue2) depuis un thread, puis retour à next_url."""
+    def _ads_locate_async(self, next_url: str, mode: str = 'geoclue'):
+        """Géolocalisation (GeoClue, ou IP en repli explicite) puis retour à next_url."""
         def work():
             ok = False
             msg = ''
             try:
-                from core import geolocation
-                pos = geolocation.locate(timeout_sec=15.0)
+                from core import place
+                pos = place.resolve(self.base_dir, mode=mode)
+                prefs = place.apply(self.base_dir, pos, mode=mode)
                 from core import nostr_listings as nl
-                prefs = nl.load_ads_prefs(self.base_dir)
-                prefs.update({
-                    'my_lat': pos.get('lat'),
-                    'my_lon': pos.get('lon'),
-                    'my_accuracy': pos.get('accuracy') or 0,
-                    'my_at': int(pos.get('at') or time.time()),
-                })
                 nl.save_ads_prefs(self.base_dir, prefs)
                 ok = True
-                acc = int(round(float(pos.get('accuracy') or 0)))
-                msg = f"Position enregistrée localement (précision ~{acc} m)."
+                acc = float(pos.get('accuracy') or 0)
+                if acc >= 1000:
+                    acc_txt = f"±{int(round(acc / 1000))} km"
+                else:
+                    acc_txt = f"±{int(round(acc))} m"
+                place_txt = str(pos.get('place') or '')
+                if mode == 'weather':
+                    msg = f"Position basée sur votre ville météo ({place_txt or 'ville'}, {acc_txt})."
+                elif mode == 'ip':
+                    msg = f"Position approximative enregistrée ({place_txt or 'via IP'}, {acc_txt}, service IP)."
+                else:
+                    msg = f"Position enregistrée localement ({acc_txt})."
             except Exception as e:
                 msg = str(e)
+                if mode == 'geoclue':
+                    msg += " Essayez « Ma ville météo », « Pays via IP » ou la saisie manuelle."
+                elif mode == 'ip':
+                    msg += " Vous pouvez utiliser votre ville météo ou la saisie manuelle."
 
             def done():
                 self._nostr_set_status('ads', ok, msg)
@@ -1758,6 +1766,24 @@ class PrivateBrowser(Gtk.Window):
                 return False
             GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
+
+    def _confirm_ip_locate(self) -> bool:
+        """Consentement explicite avant d'envoyer l'IP à un service tiers."""
+        dlg = Gtk.MessageDialog(
+            transient_for=self, flags=0,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.OK_CANCEL,
+            text="Localiser approximativement par adresse IP ?",
+        )
+        dlg.format_secondary_text(
+            "Votre adresse IP sera envoyée à un service tiers (ipwho.is, puis ipinfo.io en secours) "
+            "pour obtenir une position approximative (pays / région).\n\n"
+            "Vous pouvez aussi utiliser votre ville météo (pb://weather), la géolocalisation système, "
+            "ou saisir des coordonnées vous-même. La position obtenue reste stockée localement."
+        )
+        resp = dlg.run()
+        dlg.destroy()
+        return resp == Gtk.ResponseType.OK
 
     def _nostr_post_forum_async(self, text, channel='public', reply_to='', root_id='', reply_pubkey=''):
         tab = self.current_tab()
@@ -5550,8 +5576,21 @@ if (qEl.value.trim()) {{ doSearch(); }}
             radius = float(q.get('radius') or prefs.get('radius_km') or 10)
         except (TypeError, ValueError):
             radius = 10.0
-        if radius not in (2.0, 5.0, 10.0, 25.0, 50.0):
+        if radius not in (2.0, 5.0, 10.0, 25.0, 50.0, 100.0, 300.0):
             radius = 10.0
+        my_mode = str(prefs.get('my_mode') or '').strip().lower()
+        my_place = str(prefs.get('my_place') or '').strip()
+        if not my_place:
+            my_place = ', '.join([x for x in (str(prefs.get('my_city') or ''), str(prefs.get('my_country') or '')) if x])
+        weather_city = ''
+        try:
+            from core import weather as _weather
+            _wp = _weather.load_prefs(self.base_dir)
+            if _wp.get('latitude') is not None and _wp.get('longitude') is not None:
+                weather_city = str(_wp.get('label') or _wp.get('query') or '').strip()
+        except Exception:
+            weather_city = ''
+        weather_city_short = weather_city.split(',')[0].strip() if weather_city else ''
         near_wanted = str(q.get('near') or '') in ('1', 'true', 'yes')
         near = bool(near_wanted and my_lat is not None and my_lon is not None)
         if not sort:
@@ -5561,16 +5600,18 @@ if (qEl.value.trim()) {{ doSearch(); }}
         if sort == 'distance' and not near:
             sort = 'recent'
         try:
-            geo_precision = int(q.get('geo_precision') or prefs.get('geo_precision') or 5)
+            geo_precision = int(q.get('geo_precision') or prefs.get('geo_precision') or (3 if my_mode == 'ip' else 5))
         except (TypeError, ValueError):
             geo_precision = 5
-        if geo_precision not in (4, 5, 6):
+        if geo_precision not in (2, 3, 4, 5, 6):
             geo_precision = 5
         compose_open = str(q.get('compose') or '') in ('1', 'true', 'yes') or str(q.get('located') or '') in ('1', 'true', 'yes')
         coords_value = ''
         if my_lat is not None and my_lon is not None:
             coords_value = ("%.5f, %.5f" % (my_lat, my_lon)).replace('.', '.')
         geo_choices = (
+            (2, tr('~1 000 km (pays)', '~1,000 km (country)')),
+            (3, tr('~150 km (région)', '~150 km (region)')),
             (4, tr('~40 km (zone)', '~40 km (area)')),
             (5, tr('~5 km (ville)', '~5 km (city)')),
             (6, tr('~1 km (quartier)', '~1 km (neighbourhood)')),
@@ -5586,6 +5627,29 @@ if (qEl.value.trim()) {{ doSearch(); }}
                 + html.escape(tr('Oublier la position enregistrée', 'Forget saved position'))
                 + "</a>"
             )
+        weather_near_chip = ''
+        weather_compose_chip = ''
+        if weather_city_short:
+            weather_near_chip = (
+                f"<a class='chip' href='pb://action/ads-locate?target=near&mode=weather&radius={radius:g}' "
+                f"title='{html.escape(tr('Utiliser votre ville météo', 'Use your weather city'), quote=True)}'>"
+                f"🏙️ {html.escape(weather_city_short)}</a>"
+            )
+            weather_compose_chip = (
+                f"<a class='chip' href='pb://action/ads-locate?target=compose&mode=weather&radius={radius:g}' "
+                f"title='{html.escape(tr('Utiliser votre ville météo', 'Use your weather city'), quote=True)}'>"
+                f"🏙️ {html.escape(weather_city_short)}</a>"
+            )
+        ip_near_chip = (
+            f"<a class='chip' href='pb://action/ads-locate?target=near&mode=ip&radius={radius:g}' "
+            f"title='{html.escape(tr('Pays approximatif via adresse IP (service tiers)', 'Approximate country via IP (third party)'), quote=True)}'>"
+            f"🌍 {html.escape(tr('Pays via IP', 'Country via IP'))}</a>"
+        )
+        ip_compose_chip = (
+            f"<a class='chip' href='pb://action/ads-locate?target=compose&mode=ip&radius={radius:g}' "
+            f"title='{html.escape(tr('Pays approximatif via adresse IP (service tiers)', 'Approximate country via IP (third party)'), quote=True)}'>"
+            f"🌍 {html.escape(tr('Pays via IP', 'Country via IP'))}</a>"
+        )
 
         items = []
         cats = []
@@ -5689,18 +5753,37 @@ if (qEl.value.trim()) {{ doSearch(); }}
         if near:
             acc_txt = ''
             try:
-                acc = int(round(float(prefs.get('my_accuracy') or 0)))
-                if acc > 0:
-                    acc_txt = tr(f" · précision ~{acc} m", f" · accuracy ~{acc} m")
+                acc = float(prefs.get('my_accuracy') or 0)
+                if acc >= 1000:
+                    acc_txt = tr(f" · ±{int(round(acc / 1000))} km", f" · ±{int(round(acc / 1000))} km")
+                elif acc > 0:
+                    acc_txt = tr(f" · ±{int(round(acc))} m", f" · ±{int(round(acc))} m")
             except (TypeError, ValueError):
                 acc_txt = ''
+            place_txt = f" ({html.escape(my_place)})" if my_place else ''
+            if my_mode == 'weather':
+                extra_note = tr(
+                    'Position basée sur votre ville météo (centre-ville) : distances approximatives.',
+                    'Position based on your weather city (city centre): distances are approximate.',
+                )
+            elif my_mode == 'ip':
+                extra_note = tr(
+                    'Position approximative via adresse IP : distances indicatives.',
+                    'Approximate position from IP address: distances are indicative.',
+                )
+            else:
+                extra_note = tr(
+                    'Position mémorisée localement, distances calculées hors ligne.',
+                    'Position stored locally, distances computed offline.',
+                )
             near_banner = (
                 "<div class='notice ok'>📍 "
                 + html.escape(tr(
-                    f"Annonces à moins de {nl.format_distance(radius, lang)} de votre position{acc_txt}.",
-                    f"Listings within {nl.format_distance(radius, lang)} of your position{acc_txt}.",
+                    f"Annonces à moins de {nl.format_distance(radius, lang)} de votre position",
+                    f"Listings within {nl.format_distance(radius, lang)} of your position",
                 ))
-                + f" <span class='note'>{html.escape(tr('Position mémorisée localement, distances calculées hors ligne.', 'Position stored locally, distances computed offline.'))}</span>"
+                + place_txt + html.escape(acc_txt) + ". "
+                + f"<span class='note'>{html.escape(extra_note)}</span>"
                 + f" <a class='chip' href='pb://ads?q={quote(search, safe='')}&tag={quote(tag, safe='')}'>"
                 + html.escape(tr('Désactiver', 'Disable')) + "</a>"
                 + " <a class='chip' href='pb://action/ads-forget-position'>"
@@ -5710,8 +5793,8 @@ if (qEl.value.trim()) {{ doSearch(); }}
             near_banner = (
                 "<div class='notice err'>"
                 + html.escape(tr(
-                    "Aucune position enregistrée : cliquez sur « Autour de moi » pour autoriser la géolocalisation.",
-                    "No saved position: click “Near me” to allow geolocation.",
+                    "Aucune position enregistrée : utilisez « Autour de moi » (système), votre ville météo ou « Pays via IP ».",
+                    "No saved position: use “Near me” (system), your weather city or “Country via IP”.",
                 ))
                 + "</div>"
             )
@@ -5751,7 +5834,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
         )
         current_url = f"pb://ads?q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}" + extra_qs
         radius_options = []
-        for r in (2, 5, 10, 25, 50):
+        for r in (2, 5, 10, 25, 50, 100, 300):
             sel = " selected" if float(r) == radius else ""
             radius_options.append(f"<option value='{r}'{sel}>{nl.format_distance(r, lang)}</option>")
 
@@ -5779,7 +5862,10 @@ if (qEl.value.trim()) {{ doSearch(); }}
             meta_bits = []
             dist_km = it.get('_dist_km')
             if dist_km is not None:
-                meta_bits.append("📏 " + html.escape(nl.format_distance(dist_km, lang)))
+                d_txt = nl.format_distance(dist_km, lang)
+                if it.get('_dist_approx'):
+                    d_txt = "≈ " + d_txt
+                meta_bits.append("📏 " + html.escape(d_txt))
             if location:
                 meta_bits.append("📍 " + html.escape(location))
             meta_bits.append("🕒 " + html.escape(fmt_when(it.get('created_at'))))
@@ -5947,6 +6033,8 @@ if (qEl.value.trim()) {{ doSearch(); }}
         <select name='radius' onchange='this.form.submit()' style='width:auto;margin:0' title='{html.escape(tr('Rayon de recherche', 'Search radius'), quote=True)}'>{''.join(radius_options)}</select>
         <button class='chip' type='submit' style='cursor:pointer'>📍 {html.escape(tr('Autour de moi', 'Near me'))}</button>
       </form>
+      {weather_near_chip}
+      {ip_near_chip}
       <a class='chip' href='pb://ads?refresh=1&q={quote(search, safe='')}&tag={quote(tag, safe='')}&sort={quote(sort, safe='')}{extra_qs}'>↻ {html.escape(tr('Rafraîchir', 'Refresh'))}</a>
     </div>
   </div>
@@ -5978,13 +6066,15 @@ if (qEl.value.trim()) {{ doSearch(); }}
         <label for='ads-geoprec'>{html.escape(tr('Précision publiée', 'Published precision'))}</label>
         <select id='ads-geoprec' name='geo_precision'>{geo_prec_opts}</select>
       </div>
-      <div style='flex:0 0 auto'>
-        <a class='chip' href='pb://action/ads-locate?target=compose&radius={radius:g}' title='{html.escape(tr('Utiliser la géolocalisation du système', 'Use system geolocation'), quote=True)}'>📍 {html.escape(tr('Ma position', 'My position'))}</a>
+      <div style='flex:0 0 auto;display:flex;gap:6px;flex-wrap:wrap'>
+        <a class='chip' href='pb://action/ads-locate?target=compose&mode=geoclue&radius={radius:g}' title='{html.escape(tr('Utiliser la géolocalisation du système', 'Use system geolocation'), quote=True)}'>📍 {html.escape(tr('Ma position', 'My position'))}</a>
+        {weather_compose_chip}
+        {ip_compose_chip}
       </div>
     </div>
     <p class='note'>{html.escape(tr(
-        'La position est arrondie en geohash avant publication : elle n’est jamais envoyée en clair par le navigateur. Choisissez une précision large si vous vendez depuis chez vous.',
-        'Your position is rounded to a geohash before publishing: the browser never sends it raw. Choose a coarse precision if you sell from home.'))}
+        'La position est arrondie en geohash avant publication : elle n’est jamais envoyée en clair par le navigateur. Choisissez une précision large si vous vendez depuis chez vous. Sources possibles : ville météo (pb://weather), géolocalisation système, ou pays approximatif via IP (service tiers).',
+        'Your position is rounded to a geohash before publishing: the browser never sends it raw. Choose a coarse precision if you sell from home. Possible sources: weather city (pb://weather), system geolocation, or approximate country via IP (third party).'))}
       {forget_link}</p>
     <label>{html.escape(tr('Image (URL https, optionnel)', 'Image (https URL, optional)'))}</label>
     <input type='text' name='image' placeholder='https://…'>
@@ -6261,7 +6351,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <p>Planned / possible integrations (progressive, optional): <strong>Nostr</strong> (full NIP-07), <strong>KeePassXC</strong>, independent <strong>ProAppli Search</strong> engine (<code>proappli.com/websearch.php</code>), Franco-Swiss sovereign cloud, <strong>ProAppli Talk</strong> (assistant with local AI), <strong>ProAppli Office</strong> (Markdown + AI office suite), privacy alternative frontends, local RSS/music pages, and later optional <strong>I2P</strong> access in an isolated profile, etc.</p>
 <p class='note'>The project favors local control, open formats, and features that a solo developer can maintain safely.</p>
 </div>
-{self._local_footer(lang)}
+""" + self._local_footer(lang) + """
 </div></body></html>"""
         else:
             body = f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
@@ -6308,6 +6398,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <p>Intégrations prévues / possibles (progressives, en option) : <strong>Nostr</strong> (NIP-07 complet), <strong>KeePassXC</strong>, moteur de recherche indépendant <strong>ProAppli Search</strong> (<code>proappli.com/websearch.php</code>), cloud souverain franco-suisse, <strong>ProAppli Talk</strong> (assistant avec IA locale), <strong>ProAppli Office</strong> (suite bureautique en Markdown et IA), frontends alternatifs respectueux de la vie privée, pages locales RSS/musique, et plus tard accès <strong>I2P</strong> optionnel dans un profil isolé, etc.</p>
 <p class='note'>Le projet privilégie le contrôle local, les formats ouverts, et des fonctions qu'un développeur solo peut maintenir de façon sûre.</p>
 </div>
+""" + self._local_footer(lang) + """
 </div></body></html>"""
         return body
 
@@ -6551,7 +6642,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 """ + catalog_html + """
 
 <p class='note' style='margin-top:18px'>""" + html.escape(i18n_t(lang,'news.intro', path=path)) + """</p>
-</div>{self._local_footer(lang)}
+</div>""" + self._local_footer(lang) + """
 </body></html>"""
 
     def _subscribe_feed_async(self, url: str, back: str = 'news', channel: str = '', peer: str = ''):
@@ -6965,7 +7056,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
   <p class='note'>La requête météo contacte Open-Meteo (IP visible par ce service, comme tout site web). Pas de compte, pas de clé API, pas de géolocalisation automatique, pas de traqueur ajouté par le navigateur. La ville choisie et le cache restent dans votre profil local.</p>
 </div>
 
-{self._local_footer(self._effective_lang())}
+""" + self._local_footer(self._effective_lang()) + """
 </div></body></html>"""
 
     def load_weather_async(self, tab):
@@ -7565,7 +7656,7 @@ button.game-card{width:170px;padding:0;text-align:left;font:inherit}
 """ + crosswords_html + """
   </div>
 </div>
-{self._local_footer(self._effective_lang())}
+""" + self._local_footer(self._effective_lang()) + """
 </div></body></html>"""
 
     def render_music_page(self) -> str:
@@ -8370,6 +8461,18 @@ document.addEventListener('play', function(e){
         if action == 'ads-locate':
             target = (qs.get('target', [''])[0] or 'near').strip()
             radius_q = (qs.get('radius', [''])[0] or '').strip()
+            mode = (qs.get('mode', [''])[0] or 'geoclue').strip().lower()
+            if mode not in ('ip', 'geoclue', 'weather'):
+                mode = 'geoclue'
+            if mode == 'ip':
+                from core import nostr_listings as _nl
+                _prefs = _nl.load_ads_prefs(self.base_dir)
+                if not bool(_prefs.get('ip_consent')):
+                    if not self._confirm_ip_locate():
+                        self.open_url('pb://ads')
+                        return
+                    _prefs['ip_consent'] = True
+                    _nl.save_ads_prefs(self.base_dir, _prefs)
             if target == 'compose':
                 nxt = 'pb://ads?located=1&compose=1'
                 if radius_q:
@@ -8381,11 +8484,14 @@ document.addEventListener('play', function(e){
             tab = self.current_tab()
             if tab:
                 tab._internal_uri = 'pb://ads'
+                label = 'Recherche de votre position (IP)…' if mode == 'ip' else (
+                    'Utilisation de votre ville météo…' if mode == 'weather' else 'Recherche de votre position…'
+                )
                 tab.webview.load_html(
-                    self.render_ads_page(query={'ok': '1', 'msg': 'Recherche de votre position…'}, loading=True),
+                    self.render_ads_page(query={'ok': '1', 'msg': label}, loading=True),
                     None,
                 )
-            self._ads_locate_async(nxt)
+            self._ads_locate_async(nxt, mode=mode)
             return
         if action == 'ads-near':
             radius_q = (qs.get('radius', [''])[0] or '').strip()
@@ -8414,7 +8520,7 @@ document.addEventListener('play', function(e){
         if action == 'ads-forget-position':
             from core import nostr_listings as nl
             prefs = nl.load_ads_prefs(self.base_dir)
-            for k in ('my_lat', 'my_lon', 'my_accuracy', 'my_at'):
+            for k in ('my_lat', 'my_lon', 'my_accuracy', 'my_at', 'my_mode', 'my_place', 'my_city', 'my_country', 'my_country_code', 'my_region'):
                 prefs.pop(k, None)
             nl.save_ads_prefs(self.base_dir, prefs)
             self.open_url('pb://ads?ok=1&msg=' + quote('Position oubliée (elle reste dans les annonces déjà publiées).', safe=''))
@@ -8429,7 +8535,7 @@ document.addEventListener('play', function(e){
                 geo_precision = int(ads_field('geo_precision') or 5)
             except ValueError:
                 geo_precision = 5
-            if geo_precision not in (4, 5, 6):
+            if geo_precision not in (2, 3, 4, 5, 6):
                 geo_precision = 5
             lat = lon = None
             if coords:

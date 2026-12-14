@@ -86,9 +86,14 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
   - Filtres locaux : recherche texte, catégorie, tri (date, prix), « mes annonces ».
   - Les images distantes sont chargées en `loading=lazy` depuis leur hébergeur (mention affichée).
   - **Géolocalisation / proximité** :
-    - tag `g` (geohash) publié à la précision choisie (4 ≈ 40 km, 5 ≈ 5 km, 6 ≈ 1,2 km), plus les préfixes plus grossiers pour rester trouvable par les filtres `#g` (correspondance exacte).
-    - position obtenue via GeoClue2 (D-Bus système, `core/geolocation.py`) ou saisie manuelle `lat, lon` ; jamais de service distant propre.
-    - recherche « Autour de moi » : rayon 2/5/10/25/50 km, cellules geohash 4/5/6 envoyées en `#g` + flux récent global, puis filtre par distance **en local** (haversine) et tri par distance.
+    - tag `g` (geohash) publié à la précision choisie (2 ≈ 1 000 km/pays, 3 ≈ 150 km/région, 4 ≈ 40 km, 5 ≈ 5 km, 6 ≈ 1,2 km), plus les préfixes plus grossiers pour rester trouvable par les filtres `#g` (correspondance exacte).
+    - quatre sources de position, toutes sur action explicite :
+      - **ville météo** (`pb://weather`, déjà géocodée, aucun appel réseau) — bouton 🏙️ ;
+      - **GeoClue2** (D-Bus système, `core/geolocation.py`) — bouton 📍 ;
+      - **pays/région via IP** (`core/ipgeo.py`, ipwho.is puis ipinfo.io) — consentement explicite mémorisé (`ip_consent`), avertissement dans l'UI ;
+      - saisie manuelle `lat, lon` ou geohash.
+    - après une position IP : précision plafonnée à 3 (région) et rayon élargi à 100 km ; après la ville météo : précision plafonnée à 4 et rayon 25 km.
+    - recherche « Autour de moi » : rayon 2/5/10/25/50/100/300 km, cellules geohash 2/3/4/5/6 envoyées en `#g` + flux récent global, puis filtre par distance **en local** (haversine, distance au plus proche point de la cellule) et tri par distance ; distances « ≈ » pour les annonces pays/région.
     - position mémorisée dans `profiles/default/ads.json` (fichier local, 0600), oubliable à tout moment ; distances calculées hors ligne.
 - `pb://contacts` : liste de contacts locale.
   - Fusion avec les contacts collectés par le mail/DM (`_contacts`), enrichissement par les profils Nostr kind 0 (`_nostr_profiles`).
@@ -126,6 +131,8 @@ private-browser/
 │   ├── nostr_listings.py  # Petites annonces NIP-99 (kind 30402) : cache, sync, publication, suppression, geohash
 │   ├── geohash.py         # Encodage/décodage geohash + cellules pour recherche de proximité
 │   ├── geolocation.py     # Géolocalisation système via GeoClue2 (D-Bus), sans service distant
+│   ├── ipgeo.py           # Position approximative par IP (pays/région), sur action explicite
+│   ├── place.py           # Résolution « ma position » : ville météo / IP / GeoClue + préfs annonces
 │   ├── trust.py           # Score de confiance local (profil, notes, réactions, annonces, follows)
 │   ├── privacy.py         # Nettoyage paramètres tracking URL
 │   ├── radios.py          # Radios/presets JSON
@@ -163,7 +170,7 @@ private-browser/
 - `profiles/default/mail.json` / secrets mail locaux (profil utilisateur, permissions restreintes).
 - `profiles/default/browser.db` : SQLite (`_history`, `_blocked_events`, `_contacts`, tables mail cache `_mail_*`).
 - `profiles/default/nostr.db` : cache Nostr local (`_nostr_relays`, `_nostr_dms`, `_nostr_forum_posts`, `_nostr_profiles`, `_nostr_listings`, `_nostr_trust`).
-- `profiles/default/ads.json` : préférences annonces (position mémorisée, rayon, précision geohash) — fichier local `0600`.
+- `profiles/default/ads.json` : préférences annonces (position mémorisée `my_lat/my_lon/my_mode/my_place`, `my_accuracy`, `radius_km`, `geo_precision`, consentement `ip_consent`) — fichier local `0600`.
 - `data/themes/*.theme.json` + `profiles/default/themes/*.theme.json` : thèmes.
 - `data/lists/` : caches/listes de blocage.
 
@@ -187,7 +194,9 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - **`core/nostr_nip04.py` / `core/nostr_nip44.py` / `core/nostr_nip17.py`** : chiffrement DM Nostr (NIP-04, NIP-44 v2, NIP-17).
 - **`core/nostr_client.py`** : client relais Nostr (websockets, requêtes à la demande), cache DM/forums/profils, sync profils kind 0.
 - **`core/nostr_listings.py`** : petites annonces NIP-99 (kind 30402) — cache `_nostr_listings`, sync relais, publication signée, statut vendu/actif, suppression kind 5, `g` geohash.
-- **`core/geohash.py`** : geohash sans dépendance ; cellules pour interroger `#g` et calcul de distance (haversine).
+- **`core/geohash.py`** : geohash sans dépendance ; cellules pour interroger `#g`, bornes de cellule et calcul de distance (haversine).
+- **`core/ipgeo.py`** : position approximative par IP (pays/région) via ipwho.is puis ipinfo.io, uniquement après consentement explicite.
+- **`core/place.py`** : résolution « ma position » (ville météo, IP, GeoClue) et mise à jour des préférences annonces (précision/rayon adaptés à la source).
 - **`core/geolocation.py`** : GeoClue2 via D-Bus système, niveau de précision « rue », erreurs explicites, aucun appel réseau applicatif.
 - **`core/trust.py`** : score de confiance local 0-100 et cache `_nostr_trust`, calcul hors ligne ou via relais.
 - **`core/avatars.py`** : avatars SVG locaux (pas de réseau).
@@ -203,6 +212,7 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - Nettoyage tracking URL, nettoyage données global/par site.
 - Blocage domaines + allow/deny lists.
 - Mail : connexion explicite uniquement ; cache local limité ; corps/PJ non cachés sur disque ; images distantes mail bloquées par défaut.
+- Annonces : position issue de la ville météo (locale, sans réseau), de GeoClue2, ou d'un service IP (ipwho.is/ipinfo.io) **uniquement après consentement explicite** ; publication arrondie en geohash, distances calculées localement.
 
 ### Limites importantes (à documenter honnêtement)
 - **Pas d’anonymat** (pas un Tor Browser).

@@ -39,7 +39,7 @@ python3 -m ui_linux.app
 - Option d’effacement des données à la fermeture.
 - Nostr: identité locale placeholder + stub NIP-07 injecté (`window.nostr`).
 - Petites annonces Nostr (NIP-99, kind 30402) : page `pb://ads`, publication signée, filtres locaux, statut vendu, suppression (kind 5).
-- Géolocalisation des annonces : geohash `g` (précision au choix), « Autour de moi » (2–50 km) via GeoClue2 ou coordonnées manuelles, distances calculées hors ligne.
+- Géolocalisation des annonces : geohash `g` (précision pays → quartier), « Autour de moi » (2–300 km) via votre ville météo, GeoClue2, pays approximatif par IP (avec consentement) ou coordonnées manuelles ; distances calculées hors ligne.
 - Contacts locaux (`pb://contacts`) : surnom + note libre, score de confiance local détaillé (profil, ancienneté, activité, engagement, réseau).
 
 ## Notes MVP

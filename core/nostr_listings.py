@@ -353,8 +353,14 @@ def list_listings(
     if near_lat is not None:
         for x in items:
             ilat, ilon = x.get("lat"), x.get("lon")
+            gh = str(x.get("geohash") or "")
+            x["_dist_approx"] = bool(gh) and len(gh) <= 3
             try:
-                x["_dist_km"] = gh_mod.haversine_km(near_lat, near_lon, float(ilat), float(ilon))
+                if gh:
+                    plat, plon = gh_mod.nearest_point_in_cell(gh, near_lat, near_lon)
+                else:
+                    plat, plon = float(ilat), float(ilon)
+                x["_dist_km"] = gh_mod.haversine_km(near_lat, near_lon, plat, plon)
             except (TypeError, ValueError):
                 x["_dist_km"] = None
         if radius_km:
@@ -444,16 +450,35 @@ def sync_near(
     les cellules aux précisions 4 (~40 km) et 5 (~5 km). Les annonces publiées
     avec une précision plus fine ajoutent aussi les `g` plus grossiers.
     """
-    cells4 = gh_mod.cells_for_radius(lat, lon, radius_km, precisions=(4,), max_cells=120)
-    cells5 = gh_mod.cells_for_radius(lat, lon, radius_km, precisions=(5,), max_cells=200)
-    cells6 = gh_mod.cells_for_radius(lat, lon, radius_km, precisions=(6,), max_cells=200) if radius_km <= 3 else []
+    r = float(radius_km or 10)
     filters = []
-    if cells4:
-        filters.append({"kinds": [KIND_LISTING], "#g": cells4, "limit": int(limit or 200)})
-    if cells5 and radius_km <= 15:
-        filters.append({"kinds": [KIND_LISTING], "#g": cells5, "limit": int(limit or 200)})
-    if cells6:
-        filters.append({"kinds": [KIND_LISTING], "#g": cells6, "limit": int(limit or 200)})
+    if r <= 20:
+        cells4 = gh_mod.cells_for_radius(lat, lon, r, precisions=(4,), max_cells=120)
+        cells5 = gh_mod.cells_for_radius(lat, lon, r, precisions=(5,), max_cells=200)
+        cells6 = gh_mod.cells_for_radius(lat, lon, r, precisions=(6,), max_cells=200) if r <= 3 else []
+        if cells4:
+            filters.append({"kinds": [KIND_LISTING], "#g": cells4, "limit": int(limit or 200)})
+        if cells5:
+            filters.append({"kinds": [KIND_LISTING], "#g": cells5, "limit": int(limit or 200)})
+        if cells6:
+            filters.append({"kinds": [KIND_LISTING], "#g": cells6, "limit": int(limit or 200)})
+        n_cells = len(cells4) + len(cells5) + len(cells6)
+    elif r <= 100:
+        cells3 = gh_mod.cells_for_radius(lat, lon, r, precisions=(3,), max_cells=80)
+        cells4 = gh_mod.cells_for_radius(lat, lon, r, precisions=(4,), max_cells=200)
+        if cells4:
+            filters.append({"kinds": [KIND_LISTING], "#g": cells4, "limit": int(limit or 200)})
+        if cells3:
+            filters.append({"kinds": [KIND_LISTING], "#g": cells3, "limit": int(limit or 200)})
+        n_cells = len(cells3) + len(cells4)
+    else:
+        cells2 = gh_mod.cells_for_radius(lat, lon, r, precisions=(2,), max_cells=60)
+        cells3 = gh_mod.cells_for_radius(lat, lon, r, precisions=(3,), max_cells=200)
+        if cells3:
+            filters.append({"kinds": [KIND_LISTING], "#g": cells3, "limit": int(limit or 200)})
+        if cells2:
+            filters.append({"kinds": [KIND_LISTING], "#g": cells2, "limit": int(limit or 200)})
+        n_cells = len(cells2) + len(cells3)
     # Les autres clients publient souvent un geohash très précis (7+ caractères) :
     # les filtres `#g` exacts ne peuvent pas les cibler. On complète donc avec un
     # flux récent global, filtré par distance en local.
@@ -461,7 +486,7 @@ def sync_near(
     if not filters:
         return {"count": 0, "stored": 0, "profiles": 0, "cells": 0}
     res = _sync_with_filters(base_dir, filters, timeout=timeout)
-    res["cells"] = len(cells4) + len(cells5) + len(cells6)
+    res["cells"] = n_cells
     return res
 
 
@@ -525,18 +550,16 @@ def build_listing_event(
         except (TypeError, ValueError):
             flat = flon = None
         if flat is not None and flon is not None and -90.0 <= flat <= 90.0 and -180.0 <= flon <= 180.0:
-            prec = max(4, min(7, _int_or(fields.get("geo_precision"), 5)))
+            prec = max(2, min(7, _int_or(fields.get("geo_precision"), 5)))
             geo = gh_mod.encode(flat, flon, prec)
         else:
             geo = ""
     if geo:
         # Précision choisie + préfixes plus grossiers : les recherches `#g`
         # (correspondance exacte) trouvent l'annonce à plusieurs rayons.
-        if len(geo) <= 4:
-            tags.append(["g", geo])
-        else:
-            for p in range(4, len(geo) + 1):
-                tags.append(["g", geo[:p]])
+        top = max(2, min(7, len(geo)))
+        for p in range(min(4, top), top + 1):
+            tags.append(["g", geo[:p]])
     if price:
         pt = ["price", price]
         if currency:

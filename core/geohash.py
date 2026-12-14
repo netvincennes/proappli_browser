@@ -14,7 +14,8 @@ _DECODE_MAP = {c: i for i, c in enumerate(_BASE32)}
 
 # Tailles approximatives de cellule par précision (documentation / UI).
 PRECISION_HINTS = {
-    3: "~150 km",
+    2: "~1 000 km (pays)",
+    3: "~150 km (région)",
     4: "~40 km",
     5: "~5 km",
     6: "~1,2 km",
@@ -97,6 +98,18 @@ def cell_size_km(gh: str) -> Tuple[float, float]:
     height = 2 * lat_err * 111.32
     width = 2 * lon_err * 111.32 * max(0.01, math.cos(math.radians(lat)))
     return width, height
+
+
+def cell_bounds(gh: str) -> Tuple[float, float, float, float]:
+    """(lat_min, lat_max, lon_min, lon_max) de la cellule geohash."""
+    lat, lon, lat_err, lon_err = decode(gh)
+    return lat - lat_err, lat + lat_err, lon - lon_err, lon + lon_err
+
+
+def nearest_point_in_cell(gh: str, lat: float, lon: float) -> Tuple[float, float]:
+    """Point de la cellule le plus proche de (lat, lon) ; le point lui-même s'il est dedans."""
+    la1, la2, lo1, lo2 = cell_bounds(gh)
+    return min(max(float(lat), la1), la2), min(max(float(lon), lo1), lo2)
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
