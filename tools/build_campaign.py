@@ -21,7 +21,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'data/games/play-minitanks.html'
-LEVELS = ROOT / 'data/games/levels/world1.json'
+LEVELS = ROOT / 'data/games/levels/tank_levels.fixed.json'
+WORLD1_FALLBACK = ROOT / 'data/games/levels/world1.json'
 OUT = ROOT / 'packaging/proappli/_play/minitanks/campaign.html'
 
 THEMES = {
@@ -186,8 +187,10 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
 
 def main() -> int:
     html = SRC.read_text(encoding='utf-8')
-    data = json.loads(LEVELS.read_text(encoding='utf-8'))
-    levels = data['niveaux']
+    src_levels = LEVELS if LEVELS.exists() else WORLD1_FALLBACK
+    data = json.loads(src_levels.read_text(encoding='utf-8'))
+    levels = [l for l in data['niveaux'] if l.get('mode') == 'Campagne']
+    levels.sort(key=lambda l: l.get('id', ''))
 
     html = replace_once(
         html,

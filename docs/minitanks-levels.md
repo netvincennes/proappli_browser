@@ -40,8 +40,9 @@ Il vérifie :
 - accès uniquement via un bloc destructible (signalé `INFO` : c'est une « brèche »).
 
 Un échantillon de 10 niveaux est fourni (`data/games/levels/sample.json`) et passe sans
-erreur ni avertissement. Le pack complet n'est pas encore sur le disque : le déposer dans
-`data/games/levels/` suffit pour lancer le contrôle.
+erreur ni avertissement. Le pack complet est sur le disque : `data/games/levels/tank_levels.json` (158 niveaux, extrait
+de la conversation) et `tank_levels.fixed.json` (corrigé). Contrôle : **0 erreur**, 13
+avertissements (doublons de grille).
 
 ## 3. Ce que la lecture du pack révèle déjà
 
@@ -137,15 +138,27 @@ Ajouté pour le pack :
   `L` (lave, dégâts continus), `P` (pont fragile → eau), `D` (porte) ;
 - entités : mines `O`, émetteurs de feu `F`, clôtures `R`, clés `K`, interrupteurs `S` ;
 - progression sauvegardée localement (`localStorage`, clé `minitanks.campaign`) ;
-- 12 niveaux du monde 1 (tous les gabarits), écran de fin de série.
+- **120 niveaux de campagne** (3 mondes), écran de fin de série.
 
 Vérifié dans Private Browser : chargement, 12 niveaux, apparition des ennemis, déplacement,
 tir et particules, mine (−24 PV), lave (−16 PV/s), clé qui ouvre la porte, pont qui cède.
 
-## 7. Prochaine étape
+## 7. Corrections automatiques du pack
 
-1. Déposer le pack (`tank_levels.json`) dans `data/games/levels/`.
-2. Lancer le validateur, corriger les erreurs bloquantes, produire `tank_levels.fixed.json`
-   avec les doublons variés et les `P` ajoutés.
-3. Coder le moteur de campagne : tuiles + collisions + 3 ennemis + sauvegarde locale,
-   sur les 10 premiers niveaux du monde 1 (voir `docs/minitanks-game-design.md`, lot 1).
+`tools/fix_levels.py` : pour chaque niveau dont l'arrivée ou un point de passage est
+inaccessible, cherche le chemin qui traverse le moins de murs (0-1 BFS) et ouvre ces murs.
+
+| Niveau | Ouvertures | Raison |
+|---|---|---|
+| T06 | (2,5) et (2,3) | arrivée inaccessible |
+| T07–T10 | (10,3) | arrivée inaccessible |
+
+Résultat : **0 erreur** de validation sur les 158 niveaux. L'original n'est pas modifié.
+
+## 8. Prochaine étape
+
+1. **Multijoueur** : charger les mêmes cartes (duel D01–D05, puis campagne), blocs
+   destructibles et bonus, sans ennemis IA au départ (voir la réponse sur les performances).
+2. **Survie et défense** : vagues, base `H`.
+3. **Contre-la-montre** : points `C`, arrivée `N`, médailles, fantôme.
+4. **Modes restants** : puzzles (tirs limités), duels symétriques comme mode à part.
