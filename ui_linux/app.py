@@ -6415,45 +6415,83 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <p class='lang'><a href='pb://about?lang=fr'>Français</a> <a href='pb://about?lang=en'>English</a></p>
 """ + self._local_nav(lang, 'about') + """
 <h1>Private Browser</h1>
-<p class='note'>A simple, local-first, privacy-oriented web browser project.</p>
+<p class='note'>A simple, local-first, privacy-oriented web browser — no account, no telemetry.</p>
 
 <div class='box'><h2>Spirit</h2>
 <ul>
 <li><strong>Privacy by default</strong>: no account, no telemetry, no tracking by the browser itself.</li>
-<li><strong>Local-first</strong>: settings, favorites, history and stats stay on your device.</li>
-<li><strong>Simple and understandable</strong>: clear controls, no dark patterns, user stays in control.</li>
-<li><strong>Pragmatic</strong>: use the system web engine (WebView) and focus on protection layers around it.</li>
+<li><strong>Local-first</strong>: settings, favorites, history, contacts and caches stay on your device.</li>
+<li><strong>Simple and understandable</strong>: clear controls, no dark patterns, the user stays in control.</li>
+<li><strong>Pragmatic</strong>: the system web engine (WebKitGTK) plus protection and tooling layers around it.</li>
 </ul></div>
 
-<div class='box'><h2>Main features (current MVP)</h2>
+<div class='box'><h2>Current features</h2>
+<h3>Browsing and protection</h3>
 <ul>
-<li>Tabbed browsing and private tabs (ephemeral context).</li>
-<li>Ad/tracker blocking with local blacklists/whitelists and WebKit content filters.</li>
-<li>AdGuard DNS-over-HTTPS resolver option/test (core side) and configurable DNS endpoint.</li>
-<li>HTTPS-only mode and cleaning of common tracking URL parameters (utm, fbclid, gclid...).</li>
-<li>Local home page (<code>pb://home</code>) with editable favorites.</li>
-<li>Local news page (<code>pb://news</code>) with user-selected RSS feeds (local JSON file).</li>
-<li>Local music page (<code>pb://music</code>) with editable web radios.</li>
-<li>Optional redirects to alternative frontends (YouTube/Piped, Reddit/Redlib, X/Nitter, etc.).</li>
-<li>Local export/import (settings, bookmarks, history JSON) and easy data cleanup.</li>
-<li>Nostr preparation: local identity placeholder and NIP-07 <code>window.nostr</code> stub.</li>
+<li>Tabs and private tabs; Tabs/Favorites sidebar with a close cross per tab and a larger + button.</li>
+<li>Ad/tracker blocking: local block/allow lists, WebKit content filters, Standard/Strict/Off levels.</li>
+<li>HTTPS-only, tracking-parameter cleaning (utm, fbclid, gclid…), configurable AdGuard DoH resolver.</li>
+<li>Favorites, local history, JSON export/import, global or per-site cleanup, clear on exit.</li>
+<li>Optional alternative frontends (YouTube/Piped, Reddit/Redlib, X/Nitter…).</li>
+</ul>
+<h3>Local pages (pb://)</h3>
+<ul>
+<li><code>pb://home</code> home and favorites; <code>pb://news</code> RSS feeds and public Telegram channels.</li>
+<li><code>pb://weather</code> Open-Meteo weather on demand (chosen city, local cache).</li>
+<li><code>pb://music</code> web radios; <code>pb://play</code> local and web games.</li>
+<li><code>pb://mail</code> local-first IMAP/SMTP client, connection on demand, sanitized HTML.</li>
+<li><code>pb://videos</code> multi-source search (YouTube, CrowdBunker, Odysee, PeerTube) and channel subscriptions.</li>
+</ul>
+<h3>Nostr and Lightning</h3>
+<ul>
+<li>Local identities, NIP-07 (<code>window.nostr</code>), private messages NIP-04 / NIP-44 / NIP-17.</li>
+<li>Public forums (kind 1), saved channels and followed accounts.</li>
+<li><strong>NIP-99</strong> classified listings (kind 30402): price, categories, sold status, images, deletion.</li>
+<li>Proximity search: position from your weather city, GeoClue, or approximate country via IP (with consent); distances computed offline.</li>
+<li>Lightning zaps via a <code>lud16</code> address (e.g. Blink) and kind 0 profile publishing.</li>
+<li>Local contacts with free-form notes and a local trust score computed from public data.</li>
+</ul>
+</div>
+
+<div class='box'><h2>Recent additions</h2>
+<ul>
+<li>Nostr listings with geolocation and “Near me” search (2–300 km).</li>
+<li>Contacts: free-form “who is this” note + detailed local trust score (profile, age, activity, engagement, network).</li>
+<li>Videos: channel subscriptions and multi-source player.</li>
+<li>Sidebar: close a tab from its cross, Delete key, larger + button.</li>
+</ul></div>
+
+<div class='box'><h2>What can leave your device</h2>
+<p class='note'>The browser sends nothing “on its own”: each network call matches an action or a page you open.</p>
+<ul>
+<li><strong>Weather</strong>: Open-Meteo, only when you display a city.</li>
+<li><strong>Feeds and radios</strong>: the addresses you added.</li>
+<li><strong>Nostr</strong>: the configured relays, to read and publish (notes, messages, listings).</li>
+<li><strong>IP geolocation</strong>: ipwho.is then ipinfo.io, only after your explicit consent.</li>
+<li><strong>Mail</strong>: your IMAP/SMTP server, on demand.</li>
+<li><strong>Videos</strong>: the platforms queried when you search or play.</li>
+<li><strong>GeoClue</strong>: the system’s local geolocation service, with no network call of its own.</li>
 </ul></div>
 
 <div class='box warn'><h2>Limits (important)</h2>
 <ul>
-<li><strong>Not anonymity</strong>: this browser aims to block, clean and compartmentalize; it does not make you anonymous against advanced tracking or fingerprinting.</li>
-<li><strong>System WebView engine</strong>: security and behavior depend on the installed WebKit/WebView version.</li>
-<li><strong>DNS</strong>: DoH resolver is available in core/tests, but WebKit may still use the system DNS in this MVP. Full network-level enforcement is a next step.</li>
-<li><strong>Blocking</strong>: domain-based rules for now (not full EasyList/cosmetic filtering yet).</li>
-<li><strong>Nostr</strong>: NIP-07 is a stub for now (no real key signing yet).</li>
-<li><strong>Local features</strong>: RSS/music are simple local tools; no cloud account, no sync server.</li>
+<li><strong>Not anonymity</strong>: this browser blocks, cleans and compartmentalizes; it does not make you anonymous against advanced tracking or fingerprinting.</li>
+<li><strong>System engine</strong>: security depends on the installed WebKitGTK version.</li>
+<li><strong>DNS</strong>: the DoH resolver exists in the core, but WebKit may still use the system DNS.</li>
+<li><strong>Blocking</strong>: domain rules for now, not full cosmetic filtering (EasyList).</li>
+<li><strong>Nostr</strong>: local NIP-07 without fine per-site permissions; no background sync.</li>
+<li><strong>Geolocation</strong>: GeoClue needs a position provider; IP-based position is approximate (country/region).</li>
+<li><strong>Trust score</strong>: a local, indicative heuristic — not a global reputation or a guarantee.</li>
+<li><strong>I2P</strong>: local preparation only, no router/proxy wired into WebKit.</li>
 </ul></div>
 
 <div class='box'><h2>Project / integrations</h2>
 <p>Developed by <strong>ProAppli</strong> from <strong>Espace Informatique de Vincennes</strong>, within the <strong>proappli.com</strong> ecosystem (local, simple, privacy-respecting tools).</p>
-<p>Planned / possible integrations (progressive, optional): <strong>Nostr</strong> (full NIP-07), <strong>KeePassXC</strong>, independent <strong>ProAppli Search</strong> engine (<code>proappli.com/websearch.php</code>), Franco-Swiss sovereign cloud, <strong>ProAppli Talk</strong> (assistant with local AI), <strong>ProAppli Office</strong> (Markdown + AI office suite), privacy alternative frontends, local RSS/music pages, and later optional <strong>I2P</strong> access in an isolated profile, etc.</p>
-<p class='note'>The project favors local control, open formats, and features that a solo developer can maintain safely.</p>
+<p>Planned or possible integrations: <strong>KeePassXC</strong>, independent <strong>ProAppli Search</strong> engine (<code>proappli.com/websearch.php</code>), Franco-Swiss sovereign cloud, <strong>ProAppli Talk</strong> (local-AI assistant), <strong>ProAppli Office</strong>, and later optional <strong>I2P</strong> access in an isolated profile.</p>
+<p>Source code: <a href='https://github.com/netvincennes/proappli_browser'>github.com/netvincennes/proappli_browser</a> · Ecosystem: <a href='https://proappli.com'>proappli.com</a> · <a href='pb://donate'>Support the project</a></p>
+<p class='note'>Page updated in December 2026. The project favors local control, open formats, and features a solo developer can maintain safely.</p>
 </div>
+
 """ + self._local_footer(lang) + """
 </div></body></html>"""
         else:
@@ -6462,45 +6500,83 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <p class='lang'><a href='pb://about?lang=fr'>Français</a> <a href='pb://about?lang=en'>English</a></p>
 """ + self._local_nav(lang, 'about') + """
 <h1>Private Browser</h1>
-<p class='note'>Un projet de navigateur web simple, local d'abord, orienté vie privée.</p>
+<p class='note'>Un navigateur web simple, local d’abord, orienté vie privée — sans compte, sans télémétrie.</p>
 
 <div class='box'><h2>Esprit</h2>
 <ul>
-<li><strong>Vie privée par défaut</strong> : pas de compte, pas de télémétrie, pas d'espionnage par le navigateur.</li>
-<li><strong>Local d'abord</strong> : réglages, favoris, historique et statistiques restent sur votre appareil.</li>
-<li><strong>Simple et compréhensible</strong> : des contrôles clairs, pas de pièges, l'utilisateur garde la main.</li>
-<li><strong>Pragmatique</strong> : utiliser le moteur web du système (WebView) et ajouter des couches de protection autour.</li>
+<li><strong>Vie privée par défaut</strong> : pas de compte, pas de télémétrie, pas de pistage par le navigateur.</li>
+<li><strong>Local d’abord</strong> : réglages, favoris, historique, contacts et caches restent sur votre appareil.</li>
+<li><strong>Simple et compréhensible</strong> : contrôles clairs, pas de pièges, l’utilisateur garde la main.</li>
+<li><strong>Pragmatique</strong> : moteur web du système (WebKitGTK) + couches de protection et d’outils autour.</li>
 </ul></div>
 
-<div class='box'><h2>Fonctionnalités principales (MVP actuel)</h2>
+<div class='box'><h2>Fonctionnalités actuelles</h2>
+<h3>Navigation et protection</h3>
 <ul>
-<li>Navigation par onglets et onglets privés (contexte éphémère).</li>
-<li>Blocage pubs/traceurs avec listes noires/blanches locales et filtres de contenu WebKit.</li>
-<li>Résolveur DNS-over-HTTPS AdGuard (côté cœur/test) et endpoint DNS configurable.</li>
-<li>Mode HTTPS-only et nettoyage des paramètres de pistage courants dans les URL (utm, fbclid, gclid...).</li>
-<li>Page d'accueil locale (<code>pb://home</code>) avec favoris modifiables.</li>
-<li>Page actualités locale (<code>pb://news</code>) avec flux RSS choisis par l'utilisateur (fichier JSON local).</li>
-<li>Page musique locale (<code>pb://music</code>) avec webradios modifiables.</li>
-<li>Redirections optionnelles vers des frontends alternatifs (YouTube/Piped, Reddit/Redlib, X/Nitter, etc.).</li>
-<li>Export/import local (réglages, favoris, historique JSON) et nettoyage facile des données.</li>
-<li>Préparation Nostr : identité locale (placeholder) et stub NIP-07 <code>window.nostr</code>.</li>
+<li>Onglets et onglets privés ; barre latérale Onglets/Favoris avec croix de fermeture par onglet et bouton + agrandi.</li>
+<li>Blocage pubs/traceurs : listes noires/blanches locales, filtres de contenu WebKit, niveaux Standard/Strict/Off.</li>
+<li>HTTPS-only, nettoyage des paramètres de pistage (utm, fbclid, gclid…), résolveur DoH AdGuard configurable.</li>
+<li>Favoris, historique local, export/import JSON, nettoyage global ou par site, effacement à la fermeture.</li>
+<li>Frontends alternatifs optionnels (YouTube/Piped, Reddit/Redlib, X/Nitter…).</li>
+</ul>
+<h3>Pages locales (pb://)</h3>
+<ul>
+<li><code>pb://home</code> accueil et favoris ; <code>pb://news</code> flux RSS et chaînes Telegram publiques.</li>
+<li><code>pb://weather</code> météo Open-Meteo à la demande (ville choisie, cache local).</li>
+<li><code>pb://music</code> webradios ; <code>pb://play</code> jeux locaux et web.</li>
+<li><code>pb://mail</code> client IMAP/SMTP local-first, connexion à la demande, HTML assaini.</li>
+<li><code>pb://videos</code> recherche multi-sources (YouTube, CrowdBunker, Odysee, PeerTube) et abonnements de chaînes.</li>
+</ul>
+<h3>Nostr et Lightning</h3>
+<ul>
+<li>Identités locales, NIP-07 (<code>window.nostr</code>), messages privés NIP-04 / NIP-44 / NIP-17.</li>
+<li>Forums publics (kind 1), canaux enregistrés et comptes suivis.</li>
+<li>Petites annonces <strong>NIP-99</strong> (kind 30402) : prix, catégories, statut vendu, images, suppression.</li>
+<li>Recherche par proximité : position issue de votre ville météo, de GeoClue, ou du pays approximatif par IP (avec consentement) ; distances calculées hors ligne.</li>
+<li>Zaps Lightning via une adresse <code>lud16</code> (ex. Blink) et publication du profil kind 0.</li>
+<li>Contacts locaux avec surnom et note libre, plus un score de confiance local calculé depuis les données publiques.</li>
+</ul>
+</div>
+
+<div class='box'><h2>Nouveautés récentes</h2>
+<ul>
+<li>Annonces Nostr avec géolocalisation et recherche « Autour de moi » (2–300 km).</li>
+<li>Contacts : note libre « qui c’est » + score de confiance détaillé (profil, ancienneté, activité, engagement, réseau).</li>
+<li>Vidéos : abonnements de chaînes et lecteur multi-sources.</li>
+<li>Barre latérale : fermeture d’un onglet par sa croix, touche Suppr, bouton + agrandi.</li>
 </ul></div>
 
-<div class='box warn'><h2>Limites (important)</h2>
+<div class='box'><h2>Ce qui peut sortir de l’appareil</h2>
+<p class='note'>Le navigateur n’envoie rien « pour lui-même » : chaque appel réseau correspond à une action ou à une page que vous ouvrez.</p>
 <ul>
-<li><strong>Pas d'anonymat</strong> : le but est de bloquer, nettoyer et cloisonner ; cela ne rend pas anonyme face au pistage avancé ou au fingerprinting.</li>
-<li><strong>Moteur WebView système</strong> : la sécurité et le comportement dépendent de la version de WebKit/WebView installée.</li>
-<li><strong>DNS</strong> : le résolveur DoH existe dans le cœur/tests, mais WebKit peut encore utiliser le DNS système dans ce MVP. L'imposition réseau complète reste à faire.</li>
-<li><strong>Blocage</strong> : règles basées sur les domaines pour l'instant (pas encore EasyList complet/filtrage cosmétique).</li>
-<li><strong>Nostr</strong> : NIP-07 est un stub pour l'instant (pas encore de signature réelle avec clé).</li>
-<li><strong>Fonctions locales</strong> : RSS/musique sont des outils locaux simples ; pas de compte cloud, pas de serveur de synchro.</li>
+<li><strong>Météo</strong> : Open-Meteo, uniquement quand vous affichez une ville.</li>
+<li><strong>Flux et radios</strong> : les adresses que vous avez ajoutées.</li>
+<li><strong>Nostr</strong> : les relais configurés, pour lire et publier (notes, messages, annonces).</li>
+<li><strong>Géolocalisation par IP</strong> : ipwho.is puis ipinfo.io, uniquement après votre accord explicite.</li>
+<li><strong>Mail</strong> : votre serveur IMAP/SMTP, à la demande.</li>
+<li><strong>Vidéos</strong> : les plateformes interrogées quand vous lancez une recherche ou une lecture.</li>
+<li><strong>GeoClue</strong> : service de géolocalisation local du système, sans appel réseau propre au navigateur.</li>
+</ul></div>
+
+<div class='box warn'><h2>Limites (importantes)</h2>
+<ul>
+<li><strong>Pas d’anonymat</strong> : ce navigateur bloque, nettoie et cloisonne ; il ne rend pas anonyme face au pistage avancé ou au fingerprinting.</li>
+<li><strong>Moteur système</strong> : la sécurité dépend de la version de WebKitGTK installée.</li>
+<li><strong>DNS</strong> : le résolveur DoH existe côté cœur, mais WebKit peut encore utiliser le DNS du système.</li>
+<li><strong>Blocage</strong> : règles par domaine, pas encore de filtrage cosmétique complet (EasyList).</li>
+<li><strong>Nostr</strong> : NIP-07 local sans politique fine de permissions par site ; pas de synchronisation en arrière-plan.</li>
+<li><strong>Géolocalisation</strong> : GeoClue dépend d’un fournisseur de position ; la position par IP est approximative (pays/région).</li>
+<li><strong>Score de confiance</strong> : heuristique locale et indicative, pas une réputation globale ni une garantie.</li>
+<li><strong>I2P</strong> : préparation locale uniquement, pas de routeur/proxy intégré à WebKit.</li>
 </ul></div>
 
 <div class='box'><h2>Projet / intégrations</h2>
-<p>Développé par <strong>ProAppli</strong> de <strong>l'Espace Informatique de Vincennes</strong>, dans l'écosystème <strong>proappli.com</strong> (outils locaux, simples, respectueux de la vie privée).</p>
-<p>Intégrations prévues / possibles (progressives, en option) : <strong>Nostr</strong> (NIP-07 complet), <strong>KeePassXC</strong>, moteur de recherche indépendant <strong>ProAppli Search</strong> (<code>proappli.com/websearch.php</code>), cloud souverain franco-suisse, <strong>ProAppli Talk</strong> (assistant avec IA locale), <strong>ProAppli Office</strong> (suite bureautique en Markdown et IA), frontends alternatifs respectueux de la vie privée, pages locales RSS/musique, et plus tard accès <strong>I2P</strong> optionnel dans un profil isolé, etc.</p>
-<p class='note'>Le projet privilégie le contrôle local, les formats ouverts, et des fonctions qu'un développeur solo peut maintenir de façon sûre.</p>
+<p>Développé par <strong>ProAppli</strong> de <strong>l’Espace Informatique de Vincennes</strong>, dans l’écosystème <strong>proappli.com</strong> (outils locaux, simples, respectueux de la vie privée).</p>
+<p>Intégrations prévues ou possibles : <strong>KeePassXC</strong>, moteur de recherche indépendant <strong>ProAppli Search</strong> (<code>proappli.com/websearch.php</code>), cloud souverain franco-suisse, <strong>ProAppli Talk</strong> (assistant avec IA locale), <strong>ProAppli Office</strong>, et plus tard accès <strong>I2P</strong> optionnel dans un profil isolé.</p>
+<p>Code source : <a href='https://github.com/netvincennes/proappli_browser'>github.com/netvincennes/proappli_browser</a> · Écosystème : <a href='https://proappli.com'>proappli.com</a> · <a href='pb://donate'>Soutenir le projet</a></p>
+<p class='note'>Page mise à jour en décembre 2026. Le projet privilégie le contrôle local, les formats ouverts, et des fonctions qu’un développeur solo peut maintenir de façon sûre.</p>
 </div>
+
 """ + self._local_footer(lang) + """
 </div></body></html>"""
         return body
