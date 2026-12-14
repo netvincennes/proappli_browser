@@ -2405,6 +2405,12 @@ class PrivateBrowser(Gtk.Window):
         if getattr(self.settings, "search_name", "") == "DuckDuckGo" and "duckduckgo.com" in getattr(self.settings, "search_url", ""):
             self.settings.search_name = "ProAppli Search"
             self.settings.search_url = SEARCH_ENGINES.get("ProAppli Search", self.settings.search_url)
+        # adresse publique du projet (jamais de secret ici : lud16 + npub publics)
+        if not (getattr(self.settings, "donation_npub", "") or "").strip():
+            try:
+                self.settings.donation_npub = "npub1jj9cn042kzz3gczm4k6j9awzl448xzprj6jnmyq9wawxzuyqz5rsh4rp34"
+            except Exception:
+                pass
         self._apply_protection_level_to_flags()
         self._ensure_default_lists()
         self.identity_store = load_identity_store(self.base_dir)
@@ -4304,9 +4310,20 @@ code{{background:#f3f4f6;padding:8px 10px;border-radius:8px;word-break:break-all
                 + "</div>"
             )
 
+        npub_html = ""
+        if npub:
+            npub_html = (
+                f"<div class='addr' style='margin-top:10px'>"
+                f"<span class='note'>{html.escape(tr('Profil public du projet :', 'Project public profile:'))}</span>"
+                f"<code id='donate-npub'>{html.escape(npub)}</code>"
+                f"<button class='btn' type='button' onclick=\"pbDonateCopy('donate-npub')\">{html.escape(tr('Copier le npub', 'Copy npub'))}</button>"
+                f"</div>"
+                f"<p class='note'>{html.escape(tr('Ces informations sont publiques : adresse Lightning et npub. Aucune clé privée, aucun mot de passe, aucun secret n’est affiché ni nécessaire pour donner.', 'This information is public: Lightning address and npub. No private key, password or secret is shown or needed to donate.'))}</p>"
+            )
+
         copy_js = """<script>
-function pbDonateCopy(){
-  var el=document.getElementById('donate-addr');
+function pbDonateCopy(id){
+  var el=document.getElementById(id||'donate-addr');
   if(!el) return;
   var t=el.textContent.trim();
   try{
@@ -4366,7 +4383,7 @@ function pbDonateCopy(){
     </ul>
     <div class="addr">
       <code id="donate-addr">{html.escape(lud16 or '—')}</code>
-      <button class="btn" type="button" onclick="pbDonateCopy()">{html.escape(tr('Copier l’adresse', 'Copy address'))}</button>
+      <button class="btn" type="button" onclick="pbDonateCopy('donate-addr')">{html.escape(tr('Copier l’adresse', 'Copy address'))}</button>
       <span id="donate-copy-status" class="note"></span>
     </div>
     <div class="qr">
@@ -4386,6 +4403,7 @@ function pbDonateCopy(){
       <li>{html.escape(tr('Vous payez ensuite la facture avec votre wallet Lightning.', 'You then pay the invoice with your Lightning wallet.'))}</li>
     </ul>
     {zap_html}
+    {npub_html}
   </div>
 
   <div class="card">

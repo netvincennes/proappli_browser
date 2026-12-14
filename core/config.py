@@ -53,7 +53,7 @@ class Settings:
     # Project donation target (public info, editable in the local donate page later)
     donation_name: str = "Proappli"
     donation_lud16: str = "proappli@blink.sv"
-    donation_npub: str = ""
+    donation_npub: str = "npub1jj9cn042kzz3gczm4k6j9awzl448xzprj6jnmyq9wawxzuyqz5rsh4rp34"
     language: str = "auto"  # auto|fr|en (extensible)
     onboarding_done: bool = False  # assistant de démarrage affiché ?
     whitelist: List[str] = field(default_factory=list)
