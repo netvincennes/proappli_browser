@@ -43,6 +43,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "nav.videos": {"fr": "Vidéos", "en": "Videos"},
     "nav.ads": {"fr": "Annonces", "en": "Classifieds"},
     "nav.contacts": {"fr": "Contacts", "en": "Contacts"},
+    "nav.feed": {"fr": "Fil", "en": "Feed"},
     "nav.zaps": {"fr": "Zaps / Lightning", "en": "Zaps / Lightning"},
     "nav.about": {"fr": "À propos", "en": "About"},
     "nav.office": {"fr": "Office", "en": "Office"},

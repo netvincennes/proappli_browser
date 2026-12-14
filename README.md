@@ -41,6 +41,7 @@ python3 -m ui_linux.app
 - Petites annonces Nostr (NIP-99, kind 30402) : page `pb://ads`, publication signée, filtres locaux, statut vendu, suppression (kind 5).
 - Géolocalisation des annonces : geohash `g` (précision pays → quartier), « Autour de moi » (2–300 km) via votre ville météo, GeoClue2, pays approximatif par IP (avec consentement) ou coordonnées manuelles ; distances calculées hors ligne.
 - Contacts locaux (`pb://contacts`) : surnom + note libre, score de confiance local détaillé (profil, ancienneté, activité, engagement, réseau).
+- Fil public Nostr (`pb://feed`) : notes, republications et articles NIP-23, mode Suivis alimenté par vos abonnements, annonces NIP-99 ; suivre un compte en un clic.
 
 ## Notes MVP
 - Le blocage de requêtes s’appuie sur les listes noires/blanches du cœur (`data/blacklist.txt`, `data/whitelist.txt`).

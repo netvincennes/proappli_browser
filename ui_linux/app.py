@@ -761,6 +761,29 @@ class BrowserTab:
             self.webview.load_html(self.app.render_contacts_page(lang=lang, query=q), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul == "pb://feed" or ul.startswith("pb://feed?") or ul == "pb:feed" or ul.startswith("pb:feed?"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://feed"
+            q = {}
+            try:
+                from urllib.parse import urlsplit, parse_qs
+                raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
+                for k in ('mode', 'tag', 'q', 'ok', 'msg', 'refresh'):
+                    if raw.get(k):
+                        q[k] = raw[k][0]
+            except Exception:
+                q = {}
+            filtered = bool(q.get('tag') or q.get('q'))
+            if q.get('refresh') or (not filtered and self.app._feed_needs_sync(q)):
+                self.webview.load_html(
+                    self.app.render_feed_page(lang=lang, query={k: v for k, v in q.items() if k != 'refresh'}, loading=True),
+                    None,
+                )
+                GLib.idle_add(self.app._nostr_refresh_feed_async, dict(q))
+            else:
+                self.webview.load_html(self.app.render_feed_page(lang=lang, query=q), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
         if ul == "pb://videos" or ul.startswith("pb://videos?") or ul.startswith("pb://videos/") or ul == "pb:videos" or ul.startswith("pb:videos?") or ul.startswith("pb:videos/"):
             lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
             self._internal_uri = "pb://videos"
@@ -1093,23 +1116,18 @@ class PrivateBrowser(Gtk.Window):
         if not chans:
             chans = ['nostrfr']
         follows = []
-        seen = set()
-        for f in (data.get('follows') or []):
-            if isinstance(f, str):
-                f = {'pubkey': f, 'label': ''}
-            if not isinstance(f, dict):
-                continue
-            pk = str(f.get('pubkey') or '').strip().lower()
-            if not pk or pk in seen:
-                continue
-            seen.add(pk)
-            follows.append({'pubkey': pk, 'label': str(f.get('label') or '').strip()})
+        try:
+            from core import follows as _follows
+            follows = _follows.list_follows(self.base_dir)
+        except Exception:
+            follows = []
         return {"channels": chans[:100], "follows": follows[:500]}
 
     def _save_forum_prefs(self, prefs: dict) -> None:
         path = self._forum_prefs_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(prefs, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        payload = {"channels": [str(c) for c in (prefs.get('channels') or []) if str(c).strip()]}
+        path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def _forum_add_channel(self, channel: str) -> dict:
         prefs = self._load_forum_prefs()
@@ -1127,24 +1145,27 @@ class PrivateBrowser(Gtk.Window):
         return prefs
 
     def _forum_add_follow(self, pubkey: str, label: str = '') -> dict:
-        prefs = self._load_forum_prefs()
         pk = str(pubkey or '').strip()
         try:
             from core.nostr_client import normalize_pubkey
             pk = normalize_pubkey(pk)
         except Exception:
             pk = pk.lower()
-        if pk and not any(x.get('pubkey') == pk for x in prefs['follows']):
-            prefs['follows'].append({'pubkey': pk, 'label': (label or '').strip()})
-        self._save_forum_prefs(prefs)
-        return prefs
+        try:
+            from core import follows as fl
+            fl.add_follow(self.base_dir, pk, label=label)
+        except Exception:
+            pass
+        return self._load_forum_prefs()
 
     def _forum_remove_follow(self, pubkey: str) -> dict:
-        prefs = self._load_forum_prefs()
         pk = str(pubkey or '').strip().lower()
-        prefs['follows'] = [x for x in prefs['follows'] if str(x.get('pubkey') or '').lower() != pk]
-        self._save_forum_prefs(prefs)
-        return prefs
+        try:
+            from core import follows as fl
+            fl.remove_follow(self.base_dir, pk)
+        except Exception:
+            pass
+        return self._load_forum_prefs()
 
     # --- Nostr DM / Forums (MVP) ---
     NOSTR_QUERY_KEYS = ("peer", "compose", "to", "msg", "text", "channel", "refresh", "sent", "error", "ok", "attach_url", "attach_wait")
@@ -1571,6 +1592,68 @@ class PrivateBrowser(Gtk.Window):
             GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
 
+    def _feed_needs_sync(self, q=None) -> bool:
+        try:
+            from core import nostr_feed as nf
+            from core import follows as fl
+            mode = str((q or {}).get('mode') or '').strip().lower()
+            if mode == 'ads':
+                return False
+            if mode == 'articles':
+                return nf.count_events(self.base_dir, [nf.KIND_ARTICLE]) == 0
+            if mode == 'following' or (not mode and fl.count(self.base_dir)):
+                authors = fl.list_pubkeys(self.base_dir)
+                if not authors:
+                    return False
+                return len(nf.list_events(self.base_dir, authors=authors, limit=1)) == 0
+            return nf.count_events(self.base_dir) == 0
+        except Exception:
+            return False
+
+    def _feed_reload(self, query=None, loading: bool = False):
+        tab = self.current_tab()
+        if not tab:
+            return
+        try:
+            tab._internal_uri = 'pb://feed'
+            tab.webview.load_html(self.render_feed_page(query=dict(query or {}), loading=loading), None)
+        except Exception:
+            pass
+
+    def _nostr_refresh_feed_async(self, query=None):
+        q = {k: v for k, v in dict(query or {}).items() if k != 'refresh'}
+        mode = str(q.get('mode') or '').strip().lower()
+        tag = str(q.get('tag') or '').strip()
+
+        def work():
+            ok = False
+            msg = ''
+            try:
+                from core import nostr_feed as nf
+                from core import follows as fl
+                if mode == 'following' or (not mode and fl.count(self.base_dir)):
+                    authors = fl.list_pubkeys(self.base_dir)
+                    if not authors:
+                        raise RuntimeError('Vous ne suivez aucun compte pour le moment.')
+                    res = nf.sync_following(self.base_dir, authors, limit=200)
+                    msg = f"Fil des abonnements synchronisé ({res.get('count', 0)} événements)."
+                elif mode == 'articles':
+                    res = nf.sync_articles(self.base_dir, limit=60)
+                    msg = f"Articles synchronisés ({res.get('count', 0)} événements)."
+                else:
+                    res = nf.sync_discover(self.base_dir, limit=150, tag=tag)
+                    msg = f"Fil public synchronisé ({res.get('count', 0)} événements)."
+                ok = True
+            except Exception as e:
+                msg = str(e)
+
+            def done():
+                self._nostr_set_status('feed', ok, msg)
+                self._feed_reload(q)
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+
     def _ads_locate_async(self, next_url: str, mode: str = 'geoclue'):
         """Géolocalisation (GeoClue, ou IP en repli explicite) puis retour à next_url."""
         def work():
@@ -1842,6 +1925,8 @@ class PrivateBrowser(Gtk.Window):
                 try:
                     if tab and getattr(tab, '_internal_uri','').startswith('pb://forums'):
                         tab.webview.load_html(self.render_forums_page(query={'channel':channel or 'public'}), None)
+                    if tab and getattr(tab, '_internal_uri','').startswith('pb://feed'):
+                        tab.webview.load_html(self.render_feed_page(), None)
                 except Exception:
                     pass
                 return False
@@ -2218,6 +2303,13 @@ class PrivateBrowser(Gtk.Window):
             pass
         # Escape for text nodes (keep UTF-8 apostrophes readable; attrs use quote=True below).
         s = raw.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
+        # Références Nostr (nostr:npub1…, nostr:nevent1…) : tronquées pour rester lisibles.
+        def repl_nostr(m):
+            full = m.group(0)
+            if len(full) <= 26:
+                return full
+            return f"<span title='{full}'>nostr:{full[6:12]}…{full[-4:]}</span>"
+        s = re.sub(r'nostr:[a-z0-9]{20,}', repl_nostr, s)
         # URLs (match on escaped text, then unescape once for href/label)
         def repl(m):
             url = _html.unescape(m.group(0))
@@ -2274,6 +2366,7 @@ class PrivateBrowser(Gtk.Window):
                 + link('mail', 'pb://mail')
                 + link('dm', 'pb://dm')
                 + link('forums', 'pb://forums')
+                + link('feed', 'pb://feed')
                 + link('ads', 'pb://ads')
                 + link('contacts', 'pb://contacts')
                 + link('videos', 'pb://videos')
@@ -3317,6 +3410,7 @@ class PrivateBrowser(Gtk.Window):
         add_item(m_view, "Page messagerie (Mail)", lambda: self.open_url('pb://mail'))
         add_item(m_view, "DM Nostr (messages privés)", lambda: self.open_url('pb://dm'))
         add_item(m_view, "Forums Nostr (publics)", lambda: self.open_url('pb://forums'))
+        add_item(m_view, "Fil public Nostr (notes, articles, abonnements)", lambda: self.open_url('pb://feed'))
         add_item(m_view, "Petites annonces Nostr (NIP-99)", lambda: self.open_url('pb://ads'))
         add_item(m_view, "Contacts (notes + score de confiance)", lambda: self.open_url('pb://contacts'))
         add_item(m_view, "Soutenir le projet (don Lightning)", lambda: self.open_url('pb://donate'))
@@ -5585,6 +5679,352 @@ if (qEl.value.trim()) {{ doSearch(); }}
 </div>
 {self._local_footer(lang)}
 </div></body></html>"""
+    def render_feed_page(self, lang: str = "fr", query=None, loading: bool = False) -> str:
+        """Fil public Nostr : notes, republications, articles NIP-23, annonces, abonnements."""
+        lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
+        q = dict(query or {})
+        from core import nostr_client as nc
+        from core import nostr_feed as nf
+        from core import follows as fl
+
+        def tr(fr, en):
+            return fr if lang != "en" else en
+
+        def short(v, n=18):
+            v = str(v or '')
+            return v if len(v) <= n else v[:n] + '…'
+
+        try:
+            _nc, _ident, keys = self._nostr_ctx()
+        except Exception:
+            keys = {"npub": "", "pubhex": ""}
+        my_pub = str(keys.get("pubhex") or "").strip().lower()
+
+        followed = fl.list_follows(self.base_dir)
+        follow_set = {f["pubkey"] for f in followed}
+        mode = str(q.get("mode") or "").strip().lower()
+        if mode not in ("discover", "following", "articles", "ads"):
+            mode = "following" if followed else "discover"
+        tag = str(q.get("tag") or "").strip().lstrip("#").lower()
+        search = str(q.get("q") or "").strip()
+
+        items = []
+        if mode == "ads":
+            from core import nostr_listings as nl
+            try:
+                items = nl.list_listings(self.base_dir, search=search, category=tag, limit=60)
+            except Exception:
+                items = []
+        else:
+            kinds = [nf.KIND_ARTICLE] if mode == "articles" else list(nf.FEED_KINDS)
+            authors = [f["pubkey"] for f in followed] if mode == "following" else None
+            if mode == "following" and not authors:
+                items = []
+            else:
+                try:
+                    items = nf.list_events(
+                        self.base_dir, authors=authors, kinds=kinds,
+                        tag=tag, search=search, limit=100,
+                    )
+                except Exception:
+                    items = []
+
+        profiles = {}
+        try:
+            profiles = nc.get_profiles(self.base_dir, [str(x.get("pubkey") or "") for x in items])
+        except Exception:
+            profiles = {}
+        contacts = {}
+        try:
+            from core.storage import get_contacts_by_pubkeys
+            contacts = get_contacts_by_pubkeys(self.base_dir, [str(x.get("pubkey") or "") for x in items])
+        except Exception:
+            contacts = {}
+
+        def author_name(pk):
+            pk = str(pk or '').strip().lower()
+            c = contacts.get(pk) or {}
+            nm = str(c.get('nickname') or c.get('display_name') or '').strip()
+            if nm:
+                return nm
+            p = profiles.get(pk) or {}
+            nm = str(p.get('display_name') or p.get('name') or '').strip()
+            if nm:
+                return nm
+            try:
+                from core.nostr_nip import nip19_encode
+                return short(nip19_encode('npub', bytes.fromhex(pk)), 18)
+            except Exception:
+                return short(pk, 16)
+
+        def fmt_ts(ts):
+            try:
+                return time.strftime('%d/%m %H:%M', time.localtime(int(ts))) if ts else ''
+            except Exception:
+                return ''
+
+        def kind_label(kind):
+            return {
+                1: tr('note', 'note'),
+                6: tr('republication', 'repost'),
+                30023: tr('article', 'article'),
+            }.get(int(kind or 0), tr('message', 'post'))
+
+        def base_qs():
+            parts = ["mode=" + quote(mode, safe='')]
+            if tag:
+                parts.append("tag=" + quote(tag, safe=''))
+            if search:
+                parts.append("q=" + quote(search, safe=''))
+            return "&".join(parts)
+
+        status = (getattr(self, 'nostr_status', {}) or {}).get('feed') or {}
+        msg = str(q.get('msg') or '') or str(status.get('message') or '')
+        ok_flag = q.get('ok')
+        if ok_flag is None:
+            ok_flag = '1' if status.get('ok') else '0'
+        status_html = ''
+        if loading:
+            status_html = f"<div class='notice'>{html.escape(tr('Synchronisation des relais Nostr…', 'Syncing Nostr relays…'))}</div>"
+        elif msg:
+            cls = 'ok' if str(ok_flag) == '1' else 'err'
+            status_html = f"<div class='notice {cls}'>{html.escape(msg)}</div>"
+
+        counts = {}
+        try:
+            counts['discover'] = len(nf.list_events(self.base_dir, limit=500))
+            counts['articles'] = len(nf.list_events(self.base_dir, kinds=[nf.KIND_ARTICLE], limit=500))
+            from core import nostr_listings as _nl
+            counts['ads'] = _nl.count_listings(self.base_dir)
+        except Exception:
+            counts = {'discover': 0, 'articles': 0, 'ads': 0}
+
+        def chip(m, label, n=None):
+            active = ' active' if m == mode else ''
+            extra = (f" <span class='fd-count'>{int(n)}</span>" if n is not None else '')
+            return f"<a class='fd-chip{active}' href='pb://feed?mode={m}'>" + html.escape(label) + extra + "</a>"
+
+        chips_html = (
+            chip('discover', tr('Découvrir', 'Discover'), counts.get('discover', 0))
+            + chip('following', tr('Suivis', 'Following'), len(followed))
+            + chip('articles', tr('Articles', 'Articles'), counts.get('articles', 0))
+            + chip('ads', tr('Annonces', 'Listings'), counts.get('ads', 0))
+        )
+
+        cards = []
+        for it in items:
+            pk = str(it.get('pubkey') or '').strip().lower()
+            kind = int(it.get('kind') or 1)
+            eid = str(it.get('id') or '')
+            created = int(it.get('created_at') or 0)
+            content = str(it.get('content') or '')
+            if mode == 'ads':
+                price = ''
+                try:
+                    from core import nostr_listings as nl2
+                    price = nl2.format_price(it, lang)
+                except Exception:
+                    price = ''
+                location = str(it.get('location') or '')
+                img = ''
+                try:
+                    imgs = [im for im in (it.get('images') or []) if str(im.get('url') or '').startswith(('https://', 'http://'))]
+                    img = str(imgs[0].get('url') or '') if imgs else ''
+                except Exception:
+                    img = ''
+                thumb = (f"<img class='fd-ad-img' src='{html.escape(img, quote=True)}' loading='lazy' alt=''>" if img else '')
+                meta_bits = []
+                if price:
+                    meta_bits.append(f"<span class='fd-price'>{html.escape(price)}</span>")
+                if location:
+                    meta_bits.append('📍 ' + html.escape(location))
+                meta_bits.append(html.escape(author_name(pk)))
+                cards.append(
+                    "<article class='fd-card'>"
+                    f"{thumb}"
+                    "<div class='fd-body'>"
+                    f"<div class='fd-head'><strong>{html.escape(str(it.get('title') or tr('Sans titre', 'Untitled')))}</strong></div>"
+                    f"<div class='fd-meta'>{' · '.join(meta_bits)}</div>"
+                    + (f"<div class='fd-text'>{self._linkify_text(str(it.get('summary') or ''), tag_base='pb://ads?tag=')}</div>" if it.get('summary') else '')
+                    + "<div class='fd-actions'>"
+                    + f"<a class='mini-btn' href='pb://ads?author={quote(pk, safe='')}'>{html.escape(tr('Voir l’annonce', 'View listing'))}</a>"
+                    + f"<a class='mini-btn' href='pb://action/contact-edit?pubkey={quote(pk, safe='')}'>＋👤</a>"
+                    + "</div></div></article>"
+                )
+                continue
+
+            meta = nf.article_meta(it) if kind == nf.KIND_ARTICLE else {}
+            if kind == nf.KIND_REPOST and content.strip().startswith('{'):
+                try:
+                    inner = json.loads(content)
+                    inner_pk = str(inner.get('pubkey') or '').strip().lower()
+                    inner_txt = str(inner.get('content') or '')
+                    who_inner = author_name(inner_pk) if inner_pk else short(inner_pk)
+                    content = f"🔁 {who_inner} : {inner_txt}" if inner_txt else f"🔁 {who_inner}"
+                except Exception:
+                    pass
+            body_html = self._linkify_text(content, tag_base='pb://feed?tag=')
+            if kind == nf.KIND_ARTICLE:
+                art_title = meta.get('title') or tr('Article sans titre', 'Untitled article')
+                art_summary = meta.get('summary') or ''
+                art_img = meta.get('image') or ''
+                img_html = (
+                    f"<img class='fd-art-img' src='{html.escape(art_img, quote=True)}' loading='lazy' alt=''>"
+                    if art_img.startswith(('https://', 'http://')) else ''
+                )
+                body_block = (
+                    f"<h3 class='fd-title'>{html.escape(art_title)}</h3>"
+                    + (f"<p class='fd-summary'>{html.escape(art_summary)}</p>" if art_summary else '')
+                    + img_html
+                    + f"<details class='fd-details'><summary>{html.escape(tr('Lire l’article', 'Read the article'))}</summary>"
+                      f"<div class='fd-text'>{body_html}</div></details>"
+                )
+            else:
+                body_block = f"<div class='fd-text'>{body_html}</div>"
+
+            if pk in follow_set:
+                follow_btn = (
+                    f"<a class='mini-btn' href='pb://action/feed-unfollow?pubkey={quote(pk, safe='')}&{base_qs()}'>"
+                    + html.escape(tr('Ne plus suivre', 'Unfollow')) + "</a>"
+                )
+            else:
+                follow_btn = (
+                    f"<a class='mini-btn' href='pb://action/feed-follow?pubkey={quote(pk, safe='')}&{base_qs()}'>"
+                    + html.escape(tr('Suivre', 'Follow')) + "</a>"
+                )
+            reply_btn = (
+                f"<a class='mini-btn' href='pb://forums?reply_to={quote(eid, safe='')}&reply_pubkey={quote(pk, safe='')}'>"
+                + html.escape(tr('Répondre', 'Reply')) + "</a>"
+                if kind == nf.KIND_NOTE and eid else ''
+            )
+            react_btn = (
+                f"<a class='mini-btn' href='pb://action/forum-react?event_id={quote(eid, safe='')}&pubkey={quote(pk, safe='')}&content=%2B&channel=public&back=feed'>"
+                + html.escape(tr('J’aime', 'Like')) + "</a>"
+                if eid else ''
+            )
+            cards.append(
+                "<article class='fd-card'>"
+                "<div class='fd-avatar'>" + self._nostr_avatar_html(pk, 38) + "</div>"
+                "<div class='fd-body'>"
+                f"<div class='fd-head'><strong>{html.escape(author_name(pk))}</strong>"
+                f"<span class='fd-kind'>{html.escape(kind_label(kind))}</span>"
+                f"<span class='fd-time'>{html.escape(fmt_ts(created))}</span></div>"
+                f"{body_block}"
+                f"<div class='fd-actions'>{follow_btn}{reply_btn}{react_btn}"
+                f"<a class='mini-btn' href='pb://action/contact-edit?pubkey={quote(pk, safe='')}' title='{html.escape(tr('Ajouter aux contacts', 'Add to contacts'), quote=True)}'>＋👤</a></div>"
+                "</div></article>"
+            )
+
+        if cards:
+            list_html = "<div class='fd-list'>" + "".join(cards) + "</div>"
+        else:
+            sync_href = f"pb://feed?{base_qs()}&refresh=1"
+            if mode == 'following' and not followed:
+                empty_txt = tr(
+                    "Vous ne suivez encore aucun compte. Parcourez « Découvrir », puis cliquez sur « Suivre » : votre fil se construit petit à petit.",
+                    "You don’t follow anyone yet. Browse “Discover”, then click “Follow”: your feed grows little by little.",
+                )
+                actions = (
+                    f"<a class='btn primary' href='pb://feed?mode=discover'>{html.escape(tr('Parcourir Découvrir', 'Browse Discover'))}</a>"
+                )
+            elif mode == 'following':
+                empty_txt = tr(
+                    "Aucun message récent de vos abonnements. Synchronisez pour interroger les relais.",
+                    "No recent posts from your follows. Sync to query relays.",
+                )
+                actions = f"<a class='btn primary' href='{sync_href}'>{html.escape(tr('🌐 Synchroniser', '🌐 Sync'))}</a>"
+            elif mode == 'ads':
+                empty_txt = tr(
+                    "Aucune annonce en cache. La page Annonces permet de synchroniser et de chercher par proximité.",
+                    "No listings cached. The Listings page lets you sync and search nearby.",
+                )
+                actions = f"<a class='btn primary' href='pb://ads'>{html.escape(tr('Ouvrir les annonces', 'Open listings'))}</a>"
+            else:
+                empty_txt = tr(
+                    "Rien en cache pour ce mode. Lancez une synchronisation des relais Nostr.",
+                    "Nothing cached for this mode. Sync Nostr relays.",
+                )
+                actions = f"<a class='btn primary' href='{sync_href}'>{html.escape(tr('🌐 Synchroniser', '🌐 Sync'))}</a>"
+            list_html = (
+                "<div class='box fd-empty'>"
+                f"<p class='note'>{html.escape(empty_txt)}</p>"
+                f"<div class='fd-actions'>{actions}</div>"
+                "</div>"
+            )
+
+        css = """
+.fd-chips{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 14px}
+.fd-chip{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:600;font-size:13px}
+.fd-chip:hover{border-color:var(--accent);text-decoration:none}
+.fd-chip.active{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.fd-count{font-size:11px;font-weight:700;opacity:.8}
+.fd-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:8px}
+.fd-toolbar .f{flex:1 1 180px}
+.fd-toolbar input[type=text],.fd-toolbar select{margin:0}
+.fd-list{display:flex;flex-direction:column;gap:10px}
+.fd-card{display:flex;gap:12px;padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
+.fd-avatar{flex:0 0 auto}
+.fd-body{flex:1;min-width:0}
+.fd-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.fd-kind{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);border:1px solid var(--border);border-radius:999px;padding:1px 7px}
+.fd-time{font-size:11px;color:var(--muted);margin-left:auto}
+.fd-text{margin-top:6px;white-space:pre-wrap;word-break:break-word;font-size:14px}
+.fd-text a{color:var(--accent)}
+.fd-title{margin:6px 0 2px;font-size:17px}
+.fd-summary{margin:0 0 6px;color:var(--muted);font-size:13px}
+.fd-art-img{max-width:100%;border-radius:10px;border:1px solid var(--border);margin:6px 0;display:block}
+.fd-details{margin-top:6px;font-size:13px}
+.fd-details summary{cursor:pointer;color:var(--accent)}
+.fd-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.fd-ad-img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--border);flex:0 0 auto}
+.fd-price{font-weight:800;color:var(--accent)}
+.fd-meta{font-size:11px;color:var(--muted);margin-top:4px;word-break:break-word}
+.fd-empty .fd-actions{margin-top:10px}
+.notice{padding:10px 12px;border-radius:10px;margin:10px 0;background:var(--surface2);border:1px solid var(--border)}
+.notice.err{border-color:var(--danger)}
+.notice.ok{border-color:#6a6}
+.mini-btn{display:inline-block;padding:5px 9px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-size:12px}
+.mini-btn:hover{border-color:var(--accent);text-decoration:none}
+.btn{display:inline-block;padding:9px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:600;font-size:13px}
+.btn.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+"""
+
+        title = tr("Fil", "Feed")
+        intro = tr(
+            "Contenu public Nostr : notes, republications, articles et annonces. Lisez librement dans « Découvrir », puis suivez les comptes qui vous intéressent pour construire votre fil.",
+            "Public Nostr content: notes, reposts, articles and listings. Read freely in “Discover”, then follow accounts you like to build your feed.",
+        )
+        following_note = ''
+        if followed:
+            following_note = f"<span class='note'>· {len(followed)} {html.escape(tr('abonnement(s)', 'follow(s)'))}</span>"
+
+        return f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>{html.escape(title)}</title>{self._page_style(css)}</head><body><div class='wrap'>
+{self._local_nav(lang, 'feed')}
+<h1>{html.escape(title)} <span class='note'>Nostr</span> {following_note}</h1>
+<p class='note'>{html.escape(intro)}</p>
+{status_html}
+<div class='fd-chips'>{chips_html}</div>
+<div class='box'>
+  <div class='fd-toolbar'>
+    <form method='GET' action='pb://feed' style='display:contents'>
+      <input type='hidden' name='mode' value='{html.escape(mode, quote=True)}'>
+      <div class='f'><label for='fd-q'>{html.escape(tr('Rechercher', 'Search'))}</label>
+        <input id='fd-q' type='text' name='q' value='{html.escape(search, quote=True)}' placeholder='{html.escape(tr('mot-clé, sujet…', 'keyword, topic…'), quote=True)}'></div>
+      <div class='f'><label for='fd-tag'>{html.escape(tr('Mot-clé (tag t)', 'Hashtag (t tag)'))}</label>
+        <input id='fd-tag' type='text' name='tag' value='{html.escape(tag, quote=True)}' placeholder='nostrfr'></div>
+      <div><button class='chip' type='submit' style='cursor:pointer'>🔎 {html.escape(tr('Filtrer', 'Filter'))}</button></div>
+    </form>
+    <a class='chip' href='pb://feed?{base_qs()}&refresh=1' title='{html.escape(tr('Interroger les relais Nostr', 'Query Nostr relays'), quote=True)}'>🌐 {html.escape(tr('Synchroniser', 'Sync'))}</a>
+  </div>
+  <p class='note' style='margin:6px 0 0'>{html.escape(tr(
+      '« Filtrer » cherche dans le cache local ; « Synchroniser » interroge les relais.',
+      '“Filter” searches the local cache; “Sync” queries relays.'))}</p>
+</div>
+{list_html}
+{self._local_footer(lang)}
+</div></body></html>"""
+
     def render_ads_page(self, lang: str = "fr", query=None, loading: bool = False) -> str:
         """Petites annonces Nostr (NIP-99, kind 30402) : cache local, publication explicite."""
         lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
@@ -6460,6 +6900,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <ul>
 <li>Local identities, NIP-07 (<code>window.nostr</code>), private messages NIP-04 / NIP-44 / NIP-17.</li>
 <li>Public forums (kind 1), saved channels and followed accounts.</li>
+<li>Unified public feed (<code>pb://feed</code>): notes, reposts, <strong>NIP-23</strong> articles and listings; follow accounts you like to build your own feed.</li>
 <li><strong>NIP-99</strong> classified listings (kind 30402): price, categories, sold status, images, deletion.</li>
 <li>Proximity search: position from your weather city, GeoClue, or approximate country via IP (with consent); distances computed offline.</li>
 <li>Lightning zaps via a <code>lud16</code> address (e.g. Blink) and kind 0 profile publishing.</li>
@@ -6472,6 +6913,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <li>Nostr listings with geolocation and “Near me” search (2–300 km).</li>
 <li>Contacts: free-form “who is this” note + detailed local trust score (profile, age, activity, engagement, network).</li>
 <li>Videos: channel subscriptions and multi-source player.</li>
+<li>Public “Discover / Following” feed with subscriptions shared between the feed and forums.</li>
 <li>Sidebar: close a tab from its cross, Delete key, larger + button.</li>
 </ul></div>
 
@@ -6545,6 +6987,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <ul>
 <li>Identités locales, NIP-07 (<code>window.nostr</code>), messages privés NIP-04 / NIP-44 / NIP-17.</li>
 <li>Forums publics (kind 1), canaux enregistrés et comptes suivis.</li>
+<li>Fil public unifié (<code>pb://feed</code>) : notes, republications, articles <strong>NIP-23</strong> et annonces ; suivez les comptes qui vous intéressent pour composer votre fil.</li>
 <li>Petites annonces <strong>NIP-99</strong> (kind 30402) : prix, catégories, statut vendu, images, suppression.</li>
 <li>Recherche par proximité : position issue de votre ville météo, de GeoClue, ou du pays approximatif par IP (avec consentement) ; distances calculées hors ligne.</li>
 <li>Zaps Lightning via une adresse <code>lud16</code> (ex. Blink) et publication du profil kind 0.</li>
@@ -6557,6 +7000,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <li>Annonces Nostr avec géolocalisation et recherche « Autour de moi » (2–300 km).</li>
 <li>Contacts : note libre « qui c’est » + score de confiance détaillé (profil, ancienneté, activité, engagement, réseau).</li>
 <li>Vidéos : abonnements de chaînes et lecteur multi-sources.</li>
+<li>Fil public « Découvrir / Suivis » avec abonnements partagés entre le fil et les forums.</li>
 <li>Barre latérale : fermeture d’un onglet par sa croix, touche Suppr, bouton + agrandi.</li>
 </ul></div>
 
@@ -8550,6 +8994,43 @@ document.addEventListener('play', function(e){
                 self.open_url('pb://contacts?account=' + quote(decoded.strip(), safe=''))
             else:
                 self.open_url('pb://contacts')
+            return
+        if action == 'feed-sync':
+            q = {}
+            for k in ('mode', 'tag', 'q'):
+                v = (qs.get(k, [''])[0] or '').strip()
+                if v:
+                    q[k] = v
+            tab = self.current_tab()
+            if tab:
+                tab._internal_uri = 'pb://feed'
+                tab.webview.load_html(self.render_feed_page(query=q, loading=True), None)
+            self._nostr_refresh_feed_async(q)
+            return
+        if action in ('feed-follow', 'feed-unfollow'):
+            account = (qs.get('pubkey', [''])[0] or '').strip()
+            q = {}
+            for k in ('mode', 'tag', 'q'):
+                v = (qs.get(k, [''])[0] or '').strip()
+                if v:
+                    q[k] = v
+            if not account:
+                self.open_url('pb://feed')
+                return
+            try:
+                from core import nostr_client as nc_ctx
+                pk = nc_ctx.normalize_pubkey(account)
+            except Exception:
+                pk = account.lower()
+            try:
+                from core import follows as fl
+                if action == 'feed-follow':
+                    fl.add_follow(self.base_dir, pk)
+                else:
+                    fl.remove_follow(self.base_dir, pk)
+            except Exception as e:
+                self._message('Abonnements', str(e))
+            self._feed_reload(q)
             return
         if action == 'contact-add':
             account = (qs.get('account', [''])[0] or '').strip()

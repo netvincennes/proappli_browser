@@ -43,7 +43,7 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
 - HTTPS-only (forcé en mode Strict).
 - Nettoyage des paramètres de tracking (`utm_*`, `fbclid`, `gclid`, etc.).
 - Nettoyage données global, nettoyage par site, option “effacer à la fermeture”.
-- Pages internes locales `pb://home`, `pb://news`, `pb://weather`, `pb://music`, `pb://play`, `pb://mail`, `pb://dm`, `pb://forums`, `pb://videos`, `pb://ads`, `pb://contacts`, `pb://zaps`, `pb://about` (rendu HTML local, pas de dépendance distante pour le rendu).
+- Pages internes locales `pb://home`, `pb://news`, `pb://weather`, `pb://music`, `pb://play`, `pb://mail`, `pb://dm`, `pb://forums`, `pb://feed`, `pb://videos`, `pb://ads`, `pb://contacts`, `pb://zaps`, `pb://about` (rendu HTML local, pas de dépendance distante pour le rendu).
 
 ### Données locales / personnalisation
 - Favoris locaux (JSON), historique local (SQLite), stats domaines bloqués (SQLite).
@@ -77,6 +77,14 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
   - Notes publiques kind 1 chargées à la demande par tag `#t` (défaut `#nostrfr`, cible francophone) ; `public` = flux global.
   - Résolution des profils auteurs (kind 0) via relais (dont `purplepag.es`) puis cache local (`_nostr_profiles`) ; repli `npub` raccourci + avatar local.
   - Lien vers `https://nostrmap.fr/` pour trouver des comptes francophones.
+- `pb://feed` : fil public unifié Nostr.
+  - Modes : **Découvrir** (flux public récent), **Suivis** (abonnements), **Articles** (NIP-23, kind 30023), **Annonces** (NIP-99 déjà en cache).
+  - Lecture libre sans abonnement ; bouton **Suivre / Ne plus suivre** sur chaque message pour construire progressivement son fil.
+  - Cache local unifié `_nostr_events` (kinds 1, 6, 30023) ; articles dédoublonnés par `(pubkey, d)`.
+  - Synchronisation à la demande : `{"kinds":[1,6,30023]}` (découverte), `authors=[…]` (suivis), `kinds:[30023]` (articles).
+  - Abonnements partagés avec `pb://forums` dans `profiles/default/follows.json` (import initial depuis `forum_prefs.json`).
+  - Actions par auteur : suivre, répondre (renvoi vers forums), réaction kind 7, ajout aux contacts.
+  - Les références `nostr:npub1…/nevent1…/naddr1…` sont tronquées à l'affichage (titre complet en infobulle).
 - `pb://ads` : petites annonces Nostr (**NIP-99**, kind 30402).
   - Cache local `_nostr_listings` (même `nostr.db`), lecture sans réseau.
   - Synchronisation manuelle ou automatique à la première ouverture : requête `{"kinds":[30402]}` sur les relais actifs, profils auteurs kind 0 mis en cache.
@@ -130,6 +138,8 @@ private-browser/
 │   ├── nostr.py           # Identités Nostr/I2P locales + stub NIP-07
 │   ├── nostr_client.py    # Client relais Nostr (websockets, à la demande) + caches DM/forums/profils
 │   ├── nostr_listings.py  # Petites annonces NIP-99 (kind 30402) : cache, sync, publication, suppression, geohash
+│   ├── nostr_feed.py      # Fil public : notes/reposts/articles (kinds 1, 6, 30023), cache `_nostr_events`
+│   ├── follows.py         # Abonnements locaux partagés (follows.json), import depuis forum_prefs
 │   ├── geohash.py         # Encodage/décodage geohash + cellules pour recherche de proximité
 │   ├── geolocation.py     # Géolocalisation système via GeoClue2 (D-Bus), sans service distant
 │   ├── ipgeo.py           # Position approximative par IP (pays/région), sur action explicite
@@ -170,7 +180,8 @@ private-browser/
 - `profiles/default/identities.json` : identités/comptes locaux (contient `nsec` si importé ; fichier écrit en `0600`).
 - `profiles/default/mail.json` / secrets mail locaux (profil utilisateur, permissions restreintes).
 - `profiles/default/browser.db` : SQLite (`_history`, `_blocked_events`, `_contacts`, tables mail cache `_mail_*`).
-- `profiles/default/nostr.db` : cache Nostr local (`_nostr_relays`, `_nostr_dms`, `_nostr_forum_posts`, `_nostr_profiles`, `_nostr_listings`, `_nostr_trust`).
+- `profiles/default/nostr.db` : cache Nostr local (`_nostr_relays`, `_nostr_dms`, `_nostr_forum_posts`, `_nostr_profiles`, `_nostr_events`, `_nostr_listings`, `_nostr_trust`).
+- `profiles/default/follows.json` : abonnements Nostr partagés (fil + forums) — fichier local `0600`.
 - `profiles/default/ads.json` : préférences annonces (position mémorisée `my_lat/my_lon/my_mode/my_place`, `my_accuracy`, `radius_km`, `geo_precision`, consentement `ip_consent`) — fichier local `0600`.
 - `data/themes/*.theme.json` + `profiles/default/themes/*.theme.json` : thèmes.
 - `data/lists/` : caches/listes de blocage.
@@ -195,6 +206,8 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - **`core/nostr_nip04.py` / `core/nostr_nip44.py` / `core/nostr_nip17.py`** : chiffrement DM Nostr (NIP-04, NIP-44 v2, NIP-17).
 - **`core/nostr_client.py`** : client relais Nostr (websockets, requêtes à la demande), cache DM/forums/profils, sync profils kind 0.
 - **`core/nostr_listings.py`** : petites annonces NIP-99 (kind 30402) — cache `_nostr_listings`, sync relais, publication signée, statut vendu/actif, suppression kind 5, `g` geohash.
+- **`core/nostr_feed.py`** : fil public Nostr (kinds 1, 6, 30023), cache `_nostr_events`, sync découverte/suivis/articles.
+- **`core/follows.py`** : abonnements locaux partagés (`follows.json`), import initial depuis les forums.
 - **`core/geohash.py`** : geohash sans dépendance ; cellules pour interroger `#g`, bornes de cellule et calcul de distance (haversine).
 - **`core/ipgeo.py`** : position approximative par IP (pays/région) via ipwho.is puis ipinfo.io, uniquement après consentement explicite.
 - **`core/place.py`** : résolution « ma position » (ville météo, IP, GeoClue) et mise à jour des préférences annonces (précision/rayon adaptés à la source).
