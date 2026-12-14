@@ -98,6 +98,7 @@ def bump_version(version: str) -> None:
     if ctl.exists():
         txt = ctl.read_text(encoding='utf-8')
         txt = re.sub(r'(?m)^Version: .*$', f'Version: {version}', txt)
+        txt = re.sub(r'(?m)^Maintainer: .*$', 'Maintainer: ProAppli <contact@proappli.com>', txt)
         ctl.write_text(txt, encoding='utf-8')
     nsi = WINDOWS / 'installer.nsi'
     if nsi.exists():

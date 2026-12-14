@@ -7133,7 +7133,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 </ul></div>
 
 <div class='box'><h2>Project / integrations</h2>
-<p>Developed by <strong>ProAppli</strong> from <strong>Espace Informatique de Vincennes</strong>, within the <strong>proappli.com</strong> ecosystem (local, simple, privacy-respecting tools).</p>
+<p>Open-source project by <strong>Espace Informatique de Vincennes</strong>, within the <strong>proappli.com</strong> ecosystem (local, simple, privacy-respecting tools).</p>
 <p>Planned or possible integrations: <strong>KeePassXC</strong>, independent <strong>ProAppli Search</strong> engine (<code>proappli.com/websearch.php</code>), Franco-Swiss sovereign cloud, <strong>ProAppli Talk</strong> (local-AI assistant), <strong>ProAppli Office</strong>, and later optional <strong>I2P</strong> access in an isolated profile.</p>
 <p>Source code: <a href='https://github.com/netvincennes/proappli_browser'>github.com/netvincennes/proappli_browser</a> · Ecosystem: <a href='https://proappli.com'>proappli.com</a> · <a href='pb://donate'>Support the project</a></p>
 <p class='note'>Page updated in December 2026. The project favors local control, open formats, and features a solo developer can maintain safely.</p>
@@ -7220,7 +7220,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 </ul></div>
 
 <div class='box'><h2>Projet / intégrations</h2>
-<p>Développé par <strong>ProAppli</strong> de <strong>l’Espace Informatique de Vincennes</strong>, dans l’écosystème <strong>proappli.com</strong> (outils locaux, simples, respectueux de la vie privée).</p>
+<p>Projet open source de <strong>l’Espace Informatique de Vincennes</strong>, dans l’écosystème <strong>proappli.com</strong> (outils locaux, simples, respectueux de la vie privée).</p>
 <p>Intégrations prévues ou possibles : <strong>KeePassXC</strong>, moteur de recherche indépendant <strong>ProAppli Search</strong> (<code>proappli.com/websearch.php</code>), cloud souverain franco-suisse, <strong>ProAppli Talk</strong> (assistant avec IA locale), <strong>ProAppli Office</strong>, et plus tard accès <strong>I2P</strong> optionnel dans un profil isolé.</p>
 <p>Code source : <a href='https://github.com/netvincennes/proappli_browser'>github.com/netvincennes/proappli_browser</a> · Écosystème : <a href='https://proappli.com'>proappli.com</a> · <a href='pb://donate'>Soutenir le projet</a></p>
 <p class='note'>Page mise à jour en décembre 2026. Le projet privilégie le contrôle local, les formats ouverts, et des fonctions qu’un développeur solo peut maintenir de façon sûre.</p>

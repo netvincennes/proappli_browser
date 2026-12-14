@@ -7,7 +7,7 @@ Private Browser est un navigateur web orienté vie privée. Le projet vise un c�
 Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l’architecture locale-first et les briques de confidentialité.
 
 - Projet : **Private Browser** (nom produit) / repo GitHub : `proappli_browser`
-- Auteur / écosystème : ProAppli (Espace Informatique de Vincennes / proappli.com)
+- Écosystème : Espace Informatique de Vincennes / proappli.com (projet open source)
 - Statut : MVP Linux (Python + GTK3 + WebKit2GTK 4.1)
 - Version actuelle du paquet : **0.1.2**
 
