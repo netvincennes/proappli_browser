@@ -140,3 +140,47 @@ L'hôte tourne à 2 Hz pour le chrono et envoie l'état aux transitions ; le pol
 5. **Langue des packs** : FR + EN séparés, ou questions bilingues dans un même pack ?
 6. **Où l'héberger** : `https://proappli.com/_play/quiz/` comme Mini Tanks, et une carte dans `pb://play` ?
 7. **Score** : point par bonne réponse + bonus rapidité, ou plus simple (juste nombre de bonnes réponses) ?
+
+## 12. Encourager la création du compte Nostr et l'adoption de Private Browser
+
+Objectif produit : chaque partie doit **montrer clairement ce qu'apporte un profil Nostr** et
+**proposer de le créer en un clic**, sans jamais bloquer le jeu ni forcer.
+
+### Ce qu'on dit clairement (FR / EN)
+> **Créez votre profil Nostr — gratuit, sans e-mail ni mot de passe, stocké sur votre appareil.**
+> - Votre pseudo, votre avatar et vos scores signés apparaissent au **classement public**.
+> - La **même identité** sert dans tous les jeux ProAppli (Mini Tanks, échecs, bridge, briques, quiz).
+> - Aucune publicité, aucune télémétrie, rien n'est envoyé sans votre action.
+> - Vous jouez déjà en invité : le profil ajoute le classement, les défis entre amis et les messages privés.
+
+### Où on le montre (points de contact)
+| Moment | Message / action |
+|---|---|
+| Panneau de jeu (coin) quand on est invité | Encart « Créer mon profil Nostr » avec les 3 avantages + bouton **Créer mon profil en 1 clic** |
+| Fin de partie solo | Carte récap : « Score non publié — créez votre profil pour apparaître au classement » + bouton |
+| Mur des scores (vide ou non) | Ligne « Vous n'apparaissez pas encore au classement » + bouton |
+| Salle d'attente multijoueur | « Invité — votre pseudo sera générique ; créez un profil pour votre avatar et votre npub » |
+| Écran de podium | Rappel doux une fois : « Rejouez avec un profil pour signer vos scores » |
+| Première visite dans Private Browser | Assistant `pb://welcome` déjà en place (Nostr → Lightning Blink → e-mail) |
+
+### Deux contextes, deux parcours
+- **Dans Private Browser** (le cas cible) : le bouton ouvre `pb://welcome`, l'assistant crée le
+  profil (nom, avatar généré, npub/sceau), puis propose Lightning et l'e-mail. Retour immédiat au jeu.
+- **Dans un navigateur externe** (sans Private Browser) : le bouton mène à la page de
+  téléchargement `https://proappli.com/appli/webpages/desktop.php`, avec une phrase qui explique
+  que le profil se crée dans Private Browser, localement, et rappelle les avantages de PB
+  (sans pub, sans télémétrie, local-first, jeux et outils ProAppli réunis).
+
+### Règles d'éthique (pas de piège)
+- Le mode invité reste **toujours** jouable et complet.
+- Pas de compte obligatoire, pas de blocage, pas de publicité, pas de fausse urgence.
+- Les avantages sont factuels : classement, avatar, identité commune, absence de pub/télémétrie.
+- Aucune mesure de conversion côté serveur (pas de télémétrie) ; on peut seulement compter
+  localement les parties avec/sans profil pour le débogage.
+
+### Mise en œuvre technique
+- Le SDK (`PBGames.ui`) affiche déjà avatar + pseudo + npub court. On y ajoute un encart
+  **invité** avec les avantages et le bouton contextuel (pb://welcome dans PB, page de
+  téléchargement ailleurs).
+- Le quiz réutilise ce même panneau, plus les encarts de fin de partie et de podium.
+

@@ -566,6 +566,14 @@
 .pbgu-pts{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
 .pbgu-title{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8;margin:0 0 6px}
 .pbgu-msg{font-size:11px;color:#94a3b8;margin-top:6px}
+.pbgu-cta{margin-top:8px;background:#111c2e;border:1px solid #2c3e57;border-left:4px solid #38bdf8;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.45);padding:10px 12px;max-width:300px}
+.pbgu-cta b{font-size:13px;display:block;margin-bottom:3px}
+.pbgu-cta p{margin:0 0 6px;font-size:12px;color:#cbd5e1}
+.pbgu-cta ul{margin:0 0 8px 16px;padding:0;font-size:11px;color:#94a3b8}
+.pbgu-cta li{margin:2px 0}
+.pbgu-cta-btn{display:inline-block;background:#38bdf8;color:#062033;font-weight:700;text-decoration:none;border-radius:9px;padding:7px 11px;font-size:12px;margin-bottom:6px}
+.pbgu-cta-btn:hover{filter:brightness(1.08)}
+.pbgu-cta-note{font-size:11px;color:#94a3b8}
 `;
 
   /** Petit panneau commun : identité (avatar, pseudo, npub court) + mur des scores. */
@@ -581,6 +589,27 @@
     style.textContent = UI_STYLE;
     document.documentElement.appendChild(style);
 
+    const inPB = (() => { try { return !!(window.__pb_profile) || !!(window.nostr && window.nostr._isPrivateBrowser); } catch (e) { return false; } })();
+    const canPublish = inPB ? (!!prof.pubkey && window.__pb_nostr_can_sign !== false) : hasSigner();
+    let ctaHtml = '';
+    if (!canPublish) {
+      const ctaBtn = inPB
+        ? '<a class="pbgu-cta-btn" href="pb://welcome">' + esc(txt('Créer mon profil en 1 clic', 'Create my profile in one click')) + '</a>'
+        : '<a class="pbgu-cta-btn" href="https://proappli.com/appli/webpages/desktop.php" target="_blank" rel="noopener">' + esc(txt('Installer Private Browser (gratuit)', 'Install Private Browser (free)')) + '</a>' +
+          '<div class="pbgu-cta-note">' + esc(txt('Le profil Nostr se crée dans Private Browser, sur votre ordinateur, sans e-mail ni mot de passe.', 'Your Nostr profile is created inside Private Browser, on your computer, with no email or password.')) + '</div>';
+      ctaHtml =
+        '<div class="pbgu-cta">' +
+          '<b>' + esc(txt('Créez votre profil Nostr', 'Create your Nostr profile')) + '</b>' +
+          '<p>' + esc(txt('Gratuit, sans e-mail ni mot de passe, stocké sur votre appareil. Vos scores signés apparaissent au classement avec votre pseudo et votre avatar.',
+                          'Free, no email or password, stored on your device. Your signed scores appear on the leaderboard with your nickname and avatar.')) + '</p>' +
+          '<ul>' +
+            '<li>' + esc(txt('Classement public de tous les jeux ProAppli', 'Public leaderboard across all ProAppli games')) + '</li>' +
+            '<li>' + esc(txt('Même identité : Mini Tanks, échecs, bridge, briques, quiz…', 'Same identity: Mini Tanks, chess, bridge, bricks, quiz…')) + '</li>' +
+            '<li>' + esc(txt('Sans compte, sans pub, sans télémétrie', 'No account, no ads, no telemetry')) + '</li>' +
+          '</ul>' +
+          ctaBtn +
+        '</div>';
+    }
     const wrap = document.createElement('div');
     wrap.className = 'pbgu';
     wrap.innerHTML =
@@ -589,7 +618,8 @@
         '<span class="pbgu-who"><b></b><span class="pbgu-npub"></span></span>' +
         '<button class="pbgu-btn" data-act="lb" title="' + esc(txt('Classement', 'Leaderboard')) + '">🏆</button>' +
       '</div>' +
-      '<div class="pbgu-panel"><div class="pbgu-title"></div><div class="pbgu-rows"></div><div class="pbgu-msg"></div></div>';
+      '<div class="pbgu-panel"><div class="pbgu-title"></div><div class="pbgu-rows"></div><div class="pbgu-msg"></div></div>' +
+      ctaHtml;
     document.documentElement.appendChild(wrap);
 
     const nmEl = wrap.querySelector('.pbgu-who b');
@@ -634,8 +664,8 @@
       async submit(score, extra) {
         const n = Number(score);
         if (!isFinite(n)) return { ok: false };
-        if (!hasSigner()) {
-          msgEl.textContent = txt('Profil Nostr en lecture seule : score non publié.', 'Read-only Nostr profile: score not published.');
+        if (!canPublish) {
+          msgEl.textContent = txt('Créez votre profil Nostr pour publier votre score et apparaître au classement.', 'Create your Nostr profile to publish your score and appear on the leaderboard.');
           return { ok: false, error: 'no_signer' };
         }
         try {
@@ -659,7 +689,7 @@
 
 
   window.PBGames = {
-    version: '1.4.1',
+    version: '1.5.0',
     npubEncode, npubShort,
     schnorrVerify, verifyEvent, eventId,
     who, hasSigner, randomNonce, signChallenge, verifyChallenge,
