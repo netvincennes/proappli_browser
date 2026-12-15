@@ -836,6 +836,11 @@ class BrowserTab:
             return
         if ul.startswith("pb://play/"):
             game = ul[len("pb://play/"):]
+            if game.strip('/').lower() in ('chess', 'echecs'):
+                self._internal_uri = ""
+                self.webview.load_uri("https://proappli.com/_play/chess/")
+                GLib.idle_add(self.app.sync_url_entry, self)
+                return
             html = self.app.render_local_game_page(game)
             if html:
                 self._internal_uri = "pb://play/" + game
@@ -8083,8 +8088,6 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
             'mini-tanks': 'play-minitanks.html',
             'pingouins': 'play-pingouins.html',
             'penguins': 'play-pingouins.html',
-            'chess': 'play-chess.html',
-            'echecs': 'play-chess.html',
         }
         if game not in mapping:
             return None
@@ -8331,12 +8334,11 @@ reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
             },
                         {
                 "name": "Échecs",
-                "url": "pb://play/chess",
-                "desc": "Jeu intégré",
+                "url": "https://proappli.com/_play/chess/",
+                "desc": "Jeu en ligne · identité Nostr, classement",
                 "icon": "♟️",
                 "bg": "linear-gradient(135deg,#c47a2c,#f0b36a)",
                 "art": "♞ ♟ ♜",
-                "local": True,
             },
             {
                 "name": "Jeu de cartes",
