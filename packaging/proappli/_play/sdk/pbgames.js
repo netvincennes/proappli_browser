@@ -1,5 +1,8 @@
 /* Private Browser — PB Games SDK (partagé par tous les jeux)
  *
+ * SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 ProAppli contributors — voir LICENSE-MIT
+ *
  * Fournit, sans dépendance externe :
  *   - auth   : identité Nostr (NIP-07 / pont Private Browser), challenge/réponse
  *   - rooms  : création / connexion de rooms (signal.php)

@@ -2,7 +2,7 @@ Name:           private-browser
 Version:        0.1.3
 Release:        1
 Summary:        Privacy-first local web browser (GTK/WebKit2GTK)
-License:        AGPL-3.0-or-later
+License:        GPL-3.0-or-later
 BuildArch:      noarch
 Requires:       python3, python3-gobject, gtk3, webkit2gtk4.1
 Source0:        private-browser-%{version}.tar.gz

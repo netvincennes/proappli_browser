@@ -1,50 +1,83 @@
-# Private Browser (MVP Linux)
+# Private Browser (ProAppli) — bêta publique
 
-Navigateur web Linux orienté vie privée, prototype MVP.
+> **Version bêta (0.2.x).** Logiciel en cours de test : attendez-vous à des bugs.
+> Ne l'utilisez pas encore comme navigateur unique pour des usages sensibles (banque, données critiques).
+> Vos retours sont les bienvenus : [signaler un bug](https://github.com/netvincennes/proappli_browser/issues/new/choose).
 
-## Objectifs
-- **Vie privée** : pas de télémétrie, mode privé, nettoyage facile des données
-- **Blocage** : DNS AdGuard (DoH) + filtrage type adblock (listes noires/blanches)
-- **Nostr (base)** : injection NIP-07 prévue (squelette)
+Navigateur web libre orienté vie privée, pour Linux : pas de compte, pas de télémétrie, données stockées localement.
+Il intègre un client Nostr (fil, messages, petites annonces), des radios, de la météo, des vidéos et des jeux.
 
-## Architecture
-- `core/` : logique réutilisable (config, filtrage, DNS DoH, Nostr)
-- `ui_linux/` : interface GTK4 + WebKitGTK
-- `data/` : listes de blocage par défaut
-- `profiles/` : profils locaux (créé à l’exécution)
+Licence : **GPL-3.0-or-later** (voir [LICENSE](LICENSE)) pour le navigateur.
+La partie serveur de `packaging/proappli/` (jeux, relais, scores) est sous **AGPL-3.0-or-later**,
+sauf le SDK de jeux `pbgames.js`, sous **MIT** pour pouvoir l'intégrer dans n'importe quel jeu.
 
-## Dépendances (Linux Mint / Ubuntu)
+## Fonctionnalités
+
+- Tout local par défaut, zéro compte, pas de télémétrie.
+- Onglets normaux et privés, barre d'adresse et de recherche.
+- Blocage des publicités et des traqueurs (listes noires et blanches, filtres de contenu WebKit), bouclier 🛡 par site.
+- Niveau de protection : Standard, Strict ou Off. HTTPS uniquement, nettoyage des paramètres de suivi dans les URL (utm, fbclid, gclid…).
+- Moteur de recherche au choix (DuckDuckGo, Startpage, Brave, Qwant), DNS DoH au choix (AdGuard ou personnalisé).
+- Favoris, historique et statistiques stockés localement. Export et import en JSON ouvert. Effacement des données à la fermeture (option).
+- Nostr : identité locale, fil public (`pb://feed`), messages privés, petites annonces NIP-99 (`pb://ads`) avec géolocalisation approximative et calcul des distances hors ligne, contacts locaux avec score de confiance.
+- Radios web, vidéos (PeerTube, Odysee…), actualités RSS, météo, client mail, jeux (`pb://play`).
+
+## Installation (Linux Mint, Ubuntu, Debian)
+
+Téléchargez le `.deb` de la [dernière version](https://github.com/netvincennes/proappli_browser/releases), vérifiez sa somme SHA-256, puis :
+
 ```bash
-sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
+sudo apt install ./private-browser_<version>_all.deb
 ```
 
-## Lancer
+Ou depuis les sources :
+
 ```bash
+sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+# facultatif, pour certaines fonctions audio et vidéo :
+sudo apt install ffmpeg
 python3 -m ui_linux.app
 ```
 
-## Fonctionnalités MVP actuelles
-- Tout local par défaut, zéro compte, pas de télémétrie.
-- Onglets normaux/privés, barre URL + recherche, navigation de base.
-- Blocage navigation + sous-requêtes via WebKit content filters + listes noires/blanches.
-- Bouton bouclier 🛡 par site (compteur + actions rapides).
-- Niveau de protection simple : Standard / Strict / Off.
-- HTTPS-only, nettoyage des paramètres de tracking dans les URL (utm, fbclid, gclid...).
-- Moteur de recherche au choix (DuckDuckGo, Startpage, Brave, Qwant).
-- Résolveur DNS DoH au choix (AdGuard, custom) pour les tests/contrôles côté cœur.
-- Listes de blocage embarquées + mise à jour d’une blocklist en ligne (cache local).
-- Favoris (fichier JSON ouvert), historique local (SQLite), stats domaines bloqués (local).
-- Export/import ouvert (settings/bookmarks/history JSON).
-- Menu: autoriser/bloquer site, gérer listes, nettoyage global ou par site, test DNS.
-- Option d’effacement des données à la fermeture.
-- Nostr: identité locale placeholder + stub NIP-07 injecté (`window.nostr`).
-- Petites annonces Nostr (NIP-99, kind 30402) : page `pb://ads`, publication signée, filtres locaux, statut vendu, suppression (kind 5).
-- Géolocalisation des annonces : geohash `g` (précision pays → quartier), « Autour de moi » (2–300 km) via votre ville météo, GeoClue2, pays approximatif par IP (avec consentement) ou coordonnées manuelles ; distances calculées hors ligne.
-- Contacts locaux (`pb://contacts`) : surnom + note libre, score de confiance local détaillé (profil, ancienneté, activité, engagement, réseau).
-- Fil public Nostr (`pb://feed`) : notes, republications et articles NIP-23, mode Suivis alimenté par vos abonnements, annonces NIP-99 ; suivre un compte en un clic.
+**Windows** : l'installeur est **expérimental**. Il nécessite pour l'instant d'installer Python et GTK à la main. Il n'est pas signé, donc Windows SmartScreen affichera un avertissement.
 
-## Notes MVP
-- Le blocage de requêtes s’appuie sur les listes noires/blanches du cœur (`data/blacklist.txt`, `data/whitelist.txt`).
-- Le résolveur DoH AdGuard est intégré côté cœur (utilisable pour la résolution applicative / test DNS).
-- WebKitGTK gère aussi le réseau interne ; le filtrage URL est appliqué via les mécanismes WebKit (content filters + policy).
-- Portage futur : Windows (WebView2) et Android (WebView) en réutilisant `core/`.
+## Vie privée : connexions réseau
+
+Le navigateur n'envoie aucune télémétrie. En dehors des sites que vous visitez, il contacte uniquement :
+
+| Fonction | Service contacté | Quand |
+|---|---|---|
+| DNS sécurisé (DoH) | AdGuard DNS ou le résolveur que vous choisissez | à la navigation |
+| Listes de blocage | source de la liste choisie | à la mise à jour des listes |
+| Météo | open-meteo.com | page météo |
+| Position approximative | ipinfo.io / ipwho.is | **seulement après votre accord** |
+| Nostr | relais (relay.damus.io, nos.lol, relay.primal.net…) | pages Nostr (fil, messages, annonces) |
+| Radios, vidéos, actualités | diffuseurs concernés | quand vous les ouvrez |
+| Jeux en ligne, scores | proappli.com | pages de jeux |
+
+Les clés privées Nostr restent sur votre machine, dans votre profil local.
+
+## Architecture
+
+- `core/` : logique réutilisable (configuration, filtrage, DNS DoH, Nostr…)
+- `ui_linux/` : interface GTK3 + WebKit2GTK 4.1
+- `data/` : listes de blocage, thèmes, jeux et quiz fournis par défaut
+- `profiles/` : profils locaux (créés à l'exécution, jamais versionnés)
+- `tools/build_release.py` : construction des paquets, avec contrôle anti-fuite de clés
+
+Documentation technique : [browser_technicaldoc.md](browser_technicaldoc.md).
+
+## Contribuer et signaler un problème
+
+- Bugs et idées : [GitHub Issues](https://github.com/netvincennes/proappli_browser/issues).
+- **Failles de sécurité : ne les publiez pas.** Suivez [SECURITY.md](SECURITY.md).
+- Historique des versions : [CHANGELOG.md](CHANGELOG.md).
+- Composants tiers et leurs licences : [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+En contribuant, vous acceptez que votre contribution soit publiée sous la licence du dossier concerné (GPL-3.0-or-later, ou AGPL-3.0-or-later pour `packaging/proappli/`).
+
+## Limites connues de la bêta
+
+- Linux d'abord ; Windows expérimental, macOS et Android non pris en charge.
+- Le moteur est WebKitGTK : certains sites optimisés pour Chrome peuvent mal s'afficher.
+- Pas encore de mise à jour automatique : surveillez la page des versions.

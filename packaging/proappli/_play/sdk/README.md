@@ -5,6 +5,10 @@ pour éviter de réécrire à chaque fois : identité, rooms, transport, classem
 
 Aucune dépendance, aucun build : un fichier JS et un endpoint PHP.
 
+**Licence** : `pbgames.js` et cette documentation sont sous **MIT** (voir [LICENSE-MIT](LICENSE-MIT)) :
+vous pouvez l'intégrer librement dans vos propres jeux, même fermés.
+Le code serveur (`scores.php`, relais) reste sous AGPL-3.0-or-later, comme le reste de `packaging/proappli/`.
+
 ## Fichiers
 
 ```

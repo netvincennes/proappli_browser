@@ -1,0 +1,13 @@
+name: Proposer une idée
+description: Suggestion d'amélioration
+labels: [idée]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Quel besoin ou quel problème ?
+    validations: {required: true}
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Votre proposition

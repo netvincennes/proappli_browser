@@ -24,7 +24,8 @@ DEBROOT = ROOT / 'build/pkg/debroot'
 DEBSHARE = DEBROOT / 'usr/share/private-browser'
 WINDOWS = ROOT / 'build/windows'
 PAYLOAD = WINDOWS / 'payload/private-browser'
-DOCS = ['README.md', 'browser_technicaldoc.md', 'videos_technicaldoc.md']
+DOCS = ['README.md', 'LICENSE', 'SECURITY.md', 'CHANGELOG.md', 'THIRD_PARTY_LICENSES.md',
+        'browser_technicaldoc.md', 'videos_technicaldoc.md']
 DIRS = ['core', 'ui_linux', 'data']
 FILES = ['run.sh']
 NSEC_RE = re.compile(rb'nsec1[0-9a-z]{30,}')
@@ -107,6 +108,22 @@ def bump_version(version: str) -> None:
         nsi.write_text(txt, encoding='utf-8')
 
 
+def write_debian_copyright() -> None:
+    """Fichier copyright attendu par Debian (/usr/share/doc/private-browser/copyright)."""
+    doc = DEBROOT / 'usr/share/doc/private-browser'
+    doc.mkdir(parents=True, exist_ok=True)
+    (doc / 'copyright').write_text(
+        'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n'
+        'Upstream-Name: private-browser\n'
+        'Source: https://github.com/netvincennes/proappli_browser\n\n'
+        'Files: *\n'
+        'Copyright: ProAppli contributors\n'
+        'License: GPL-3+\n'
+        ' On Debian systems, the full text of the GNU General Public License\n'
+        ' version 3 can be found in /usr/share/common-licenses/GPL-3.\n',
+        encoding='utf-8')
+
+
 def run(cmd: list[str], cwd: Path | None = None) -> None:
     print('$', ' '.join(cmd))
     subprocess.run(cmd, cwd=str(cwd) if cwd else None, check=True)
@@ -123,6 +140,7 @@ def main() -> int:
 
     clean_dir(DEBSHARE)
     copy_payload(DEBSHARE, windows=False)
+    write_debian_copyright()
     clean_dir(PAYLOAD)
     copy_payload(PAYLOAD, windows=True)
 

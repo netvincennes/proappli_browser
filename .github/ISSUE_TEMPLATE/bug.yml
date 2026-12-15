@@ -1,0 +1,37 @@
+name: Signaler un bug
+description: Quelque chose ne fonctionne pas comme prévu
+labels: [bug, beta]
+body:
+  - type: markdown
+    attributes:
+      value: "Merci ! **Ne signalez pas une faille de sécurité ici** : voir SECURITY.md. Ne collez jamais de clé privée (nsec) ni de mot de passe."
+  - type: input
+    id: version
+    attributes:
+      label: Version de Private Browser
+      description: visible dans pb://about
+      placeholder: "0.2.5"
+    validations: {required: true}
+  - type: input
+    id: os
+    attributes:
+      label: Système
+      placeholder: "Linux Mint 22, Ubuntu 24.04, Windows 11…"
+    validations: {required: true}
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes pour reproduire
+      placeholder: "1. Ouvrir…\n2. Cliquer sur…\n3. …"
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ce qui se passe, et ce qui était attendu
+    validations: {required: true}
+  - type: textarea
+    id: logs
+    attributes:
+      label: Messages d'erreur (terminal) ou captures d'écran
+      description: Lancez `private-browser` depuis un terminal pour voir les erreurs.
+      render: text

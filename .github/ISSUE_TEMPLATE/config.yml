@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Faille de sécurité (signalement privé)
+    url: https://github.com/netvincennes/proappli_browser/security/advisories/new
+    about: Ne publiez pas les failles en public.
