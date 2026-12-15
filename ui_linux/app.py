@@ -8358,7 +8358,7 @@ reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
             },
             {
                 "name": "Casse-briques",
-                "url": "https://proappli.com/play-bricks.html",
+                "url": "https://proappli.com/_play/bricks.html",
                 "desc": "Détruisez tous les blocs.",
                 "icon": "🧱",
                 "bg": "linear-gradient(135deg,#3a2d5c,#7a6ad8)",
