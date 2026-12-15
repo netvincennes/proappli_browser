@@ -217,7 +217,7 @@ def main() -> int:
     html = replace_once(
         html,
         '<script>\n(()=>{',
-        '<script src="../sdk/pbgames.js?v=1.5.0"></script>\n<script>\n(()=>{',
+        '<script src="../sdk/pbgames.js?v=1.6.0"></script>\n<script>\n(()=>{',
         'SDK des scores')
 
     html = replace_once(

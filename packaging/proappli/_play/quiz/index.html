@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz ProAppli — multijoueur Nostr</title>
+<link rel="stylesheet" href="quiz.css">
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <div class="brand">🧠 <span data-i18n="brand">Quiz</span> <span class="muted">ProAppli · Nostr</span></div>
+  <div class="lang"><button id="langFr">FR</button><button id="langEn">EN</button></div>
+</header>
+
+<section id="home" class="panel">
+  <h1 data-i18n="title">Quiz multijoueur</h1>
+  <p class="muted" data-i18n="intro"></p>
+  <div class="row">
+    <label for="packSel" data-i18n="pack"></label>
+    <select id="packSel"></select>
+  </div>
+  <div class="row">
+    <button class="btn primary" id="btnSolo">▶ <span data-i18n="solo">Partie solo</span></button>
+    <button class="btn" id="btnCreateRoom" data-i18n="createRoom">Créer une room</button>
+    <input id="joinCode" maxlength="6" placeholder="CODE" style="text-transform:uppercase">
+    <button class="btn" id="btnJoinRoom" data-i18n="joinRoom">Rejoindre</button>
+  </div>
+  <p id="homeMsg" class="msg"></p>
+  <div class="walls">
+    <div class="box"><h3 data-i18n="wallGlobal">Classement général</h3><div id="wallGlobal"><span class="muted">…</span></div></div>
+    <div class="box"><h3 data-i18n="wallPack">Classement du pack</h3><div id="wallPack"><span class="muted">…</span></div></div>
+  </div>
+</section>
+
+<section id="lobby" class="panel hidden">
+  <h2 data-i18n="lobby">Salle d’attente</h2>
+  <p class="muted" data-i18n="shareCode">Partagez ce code :</p>
+  <div class="code" id="roomCode">------</div>
+  <div id="lobbyPlayers"></div>
+  <div class="row">
+    <button class="btn primary" id="btnStart" data-i18n="start">Démarrer</button>
+    <button class="btn" id="btnLeave" data-i18n="leave">Quitter</button>
+  </div>
+  <p class="muted" id="lobbyMsg"></p>
+</section>
+
+<section id="game" class="panel hidden">
+  <div class="gbar">
+    <span id="qProgress"></span>
+    <div class="chrono"><div id="chronoBar"></div></div>
+    <span id="qTime"></span>
+  </div>
+  <h2 id="qText" class="qtext"></h2>
+  <div id="qChoices" class="choices"></div>
+  <div id="reveal" class="reveal hidden">
+    <p id="revealTitle" style="font-size:18px;font-weight:800"></p>
+    <p id="revealExplain" class="muted"></p>
+    <button class="btn primary" id="btnNext" data-i18n="next">Suivant</button>
+  </div>
+  <div class="scoreline" id="scoreline"></div>
+</section>
+
+<section id="end" class="panel hidden">
+  <h2 data-i18n="endTitle">Partie terminée</h2>
+  <div id="podium" class="podium"></div>
+  <div class="row">
+    <button class="btn primary" id="btnReplay" data-i18n="replay">Rejouer</button>
+  </div>
+  <p id="endMsg" class="muted"></p>
+</section>
+
+<div id="toast" class="toast hidden"></div>
+</div>
+<script src="../sdk/pbgames.js?v=1.6.0"></script>
+<script src="quiz.js"></script>
+</body>
+</html>

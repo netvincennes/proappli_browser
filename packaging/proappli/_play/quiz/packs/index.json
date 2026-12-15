@@ -1,0 +1,6 @@
+{
+ "packs": [
+  {"id": "remedes-naturels", "file": "remedes-naturels.table.md"},
+  {"id": "tests-logiques", "file": "tests-logiques.table.md"}
+ ]
+}

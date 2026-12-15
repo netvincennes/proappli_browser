@@ -116,7 +116,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 <p class="muted">Premier à 5 éliminations. L’hôte arbitre la partie (relance avec <b>R</b>). Si l’hôte quitte, la partie s’arrête.</p>
 </div>
 
-<script src="../sdk/pbgames.js?v=1.5.0"></script>
+<script src="../sdk/pbgames.js?v=1.6.0"></script>
 <script>
 (function () {
   'use strict';

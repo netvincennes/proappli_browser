@@ -1,6 +1,6 @@
 # Quiz multijoueur Nostr — plan (à valider avant de coder)
 
-> **Statut : conception seulement, rien n'est implémenté.**
+> **Statut : première version en ligne** (`https://proappli.com/_play/quiz/`) — packs `.table.md` bilingues, solo et multijoueur avec chrono, scores signés (général + par pack). Décisions validées : chrono simultané, bonus de rapidité, packs bilingues, marques globales et par pack, hébergement `_play/quiz/`.
 
 ## 1. Objectif & principes
 

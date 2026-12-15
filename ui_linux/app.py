@@ -8347,6 +8347,14 @@ reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
                 "art": "♠ ♥ ♦ ♣",
             },
             {
+                "name": "Quiz",
+                "url": "https://proappli.com/_play/quiz/",
+                "desc": "Quiz multijoueur Nostr : chrono, bonus, classement",
+                "icon": "🧠",
+                "bg": "linear-gradient(135deg,#3a2d5c,#3f7ac8)",
+                "art": "A B C D",
+            },
+            {
                 "name": "Casse-briques",
                 "url": "https://proappli.com/play-bricks.html",
                 "desc": "Détruisez tous les blocs.",

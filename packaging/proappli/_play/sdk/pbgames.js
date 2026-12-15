@@ -425,6 +425,7 @@
         const tags = [['d', game], ['game', game]];
         if (name) tags.push(['name', name]);
         if (/^https?:\/\//i.test(pic)) tags.push(['picture', pic.slice(0, 300)]);
+        if (extra && extra.pack) tags.push(['pack', String(extra.pack).slice(0, 60)]);
         const ev = {
           kind: 30078,
           created_at: Math.floor(Date.now() / 1000),
@@ -443,7 +444,7 @@
         return (data && data.events) || [];
       },
       async top(game, opts2) {
-        const o = Object.assign({ limit: 200, best: 5 }, opts2 || {});
+        const o = Object.assign({ limit: 200, best: 5, pack: '' }, opts2 || {});
         const events = await scores.list(game, o.limit);
         const byPub = new Map();
         for (const ev of events) {
@@ -451,6 +452,11 @@
           let content = null;
           try { content = JSON.parse(ev.content || '{}'); } catch (e) { continue; }
           if (!content || content.game !== game) continue;
+          if (o.pack) {
+            const pt = (ev.tags || []).find(t => Array.isArray(t) && t[0] === 'pack');
+            const ep = content.pack || (pt && pt[1]) || '';
+            if (ep !== o.pack) continue;
+          }
           const score = Number(content.score);
           if (!isFinite(score) || score < 0) continue;
           if (!(await verifyEvent(ev))) continue;
@@ -689,7 +695,7 @@
 
 
   window.PBGames = {
-    version: '1.5.0',
+    version: '1.6.0',
     npubEncode, npubShort,
     schnorrVerify, verifyEvent, eventId,
     who, hasSigner, randomNonce, signChallenge, verifyChallenge,
