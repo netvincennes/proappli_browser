@@ -26,7 +26,7 @@ Le texte de la licence FFmpeg est fourni dans `bin/FFMPEG-LICENSE.txt`.
 | Listes de blocage `data/*.txt`, `data/lists/` | GPL-3.0-or-later (listes du projet) | listes de départ écrites pour le projet |
 | Packs de quiz `data/quiz/` | CC-BY-SA | voir l'en-tête de chaque pack |
 | Thèmes `data/themes/` | GPL-3.0-or-later | « catppuccin-mocha » reprend la palette Catppuccin (MIT) |
-| Niveaux Mini Tanks `data/games/levels/` | GPL-3.0-or-later | **à confirmer par le mainteneur** |
+| Niveaux Mini Tanks `data/games/levels/` | GPL-3.0-or-later | générés avec l'assistant IA Perplexity, puis vérifiés et corrigés pour le projet (`tools/validate_levels.py`, `tools/fix_levels.py`) |
 
 ## Services externes
 
