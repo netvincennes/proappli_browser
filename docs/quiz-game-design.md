@@ -44,41 +44,61 @@ lobby ── start ──► question (sans la bonne réponse, envoyée à tous)
 - Série de bonnes réponses : +10 par série (à partir de 2)
 - Mauvaise réponse : 0 (pas de malus)
 
-## 4. Format des questions et des packs
+## 4. Format des questions et des packs — **`.table.md` (comme Writer / Tabler / Presenter)**
 
-```json
-{
-  "pack": "culture-generale-fr-v1",
-  "lang": "fr",
-  "title": "Culture générale — débutant",
-  "license": "CC-BY-SA",
-  "author": "npub1…",
-  "questions": [
-    {
-      "id": "q001",
-      "cat": "histoire",
-      "diff": 1,
-      "q": "Quelle année marque la chute du mur de Berlin ?",
-      "choices": ["1968", "1989", "1991", "2001"],
-      "answer": 1,
-      "explain": "Le mur est tombé le 9 novembre 1989.",
-      "image": ""
-    }
-  ]
-}
+Pas de nouveau format : on réutilise exactement le format **`.table.md` de quiz** de l'écosystème
+ProAppli (celui que Tabler édite et que Writer/Presenter intègrent par transclusion
+`![[fichier.table.md]]`). Un seul fichier sert donc à la fois de banque de questions pour le jeu
+et de ressource pédagogique dans ProAppli Office.
+
+```markdown
+---
+type: quiz
+title: Quiz — Culture générale (débutant)
+lang: fr
+categorie: culture-generale
+difficulte: 1
+auteur: npub1…
+licence: CC-BY-SA
+---
+| id | type | question | options | correcte | explication |
+|---|---|---|---|---|---|
+| 1 | qcm_simple | Quelle année marque la chute du mur de Berlin ? | 1968,1989,1991,2001 | 1989 | Le mur est tombé le 9 novembre 1989. |
+| 2 | qcm_simple | Combien de joueurs dans une équipe de football ? | 9,10,11,12 | 11 | Onze joueurs, dont le gardien. |
 ```
 
-- 2 à 4 propositions, `answer` = index de la bonne réponse.
-- `image` facultative (URL https), jamais obligatoire (utilisable hors ligne).
-- Un pack = 100 à 1000 questions ; plusieurs packs par thème et par langue.
-- `tools/validate_quiz.py` pour vérifier : ids uniques, index valide, pas de doublons de texte, difficulté 1–3.
+### Règles de lecture (communes à PB et au jeu)
+- **Frontmatter** entre `---` : `type: quiz` obligatoire ; `title` ; optionnels `lang` (`fr`/`en`),
+  `categorie`, `difficulte` (1 à 3), `auteur`, `licence`.
+- **Tableau Markdown** : première ligne = en-têtes, deuxième = séparateur `|---|`, puis une ligne
+  par question. Colonnes reconnues **par leur nom d'en-tête** (l'ordre est libre) :
+  `id`, `type`, `question`, `options`, `correcte`, `explication`
+  + optionnelles : `categorie`, `difficulte`, `image` (URL https), `langue`.
+- `options` : séparées par des **virgules** (comme aujourd'hui dans Tabler). Pour une virgule
+  dans une option, l'écrire `\,` (échappement) — le parseur le gère sans casser les quiz existants.
+- `correcte` : **texte exact** de la bonne option (comme dans `writer_view.php` /
+  `presenter_view.php`).
+- `type` : `qcm_simple` aujourd'hui. Types réservés plus tard : `vrai_faux`, `qcm_multiple`,
+  `texte` — un type inconnu est ignoré avec un avertissement (pas d'erreur bloquante).
+- `explication` : affichée au reveal ; le Markdown en ligne simple (gras, code, liens http) est
+  rendu, le reste est échappé.
+- Un fichier = un **pack** ; l'identifiant du pack = le nom du fichier sans `.table.md`.
+- **Empreinte** du pack = SHA-256 du contenu du fichier (affichée dans la room et envoyée aux
+  joueurs pour figer les questions, voir §5).
+
+### Compatibilité
+- Les quiz existants générés par `writer_generate_formation.php` / Tabler se chargent tels quels.
+- Les colonnes optionnelles (`categorie`, `difficulte`, `image`, `langue`) sont ignorées par
+  Writer/Tabler/Presenter et utilisées par le jeu (filtres, barème, image de question).
+- Le jeu pourra aussi lire un `.doc.md` contenant des blocs de quiz, plus tard, sans changer le
+  format de référence.
 
 ## 5. Sécurité et anti-triche (points clés)
 
 | Risque | Mesure |
 |---|---|
 | Un client lit la bonne réponse dans le réseau | L'hôte ne l'envoie qu'au reveal ; les manches contiennent juste le texte et les choix |
-| L'hôte change les questions en cours de route | Pack + seed tirés à la création de la room, **empreinte SHA-256 affichée et envoyée à tous** ; le seed fixe l'ordre et le tirage |
+| L'hôte change les questions en cours de route | Pack `.table.md` + seed tirés à la création de la room, **empreinte SHA-256 du fichier affichée et envoyée à tous** ; le seed fixe l'ordre et le tirage |
 | Un joueur envoie plusieurs réponses | Une seule réponse retenue par joueur et par manche (première valide, avec numéro de séquence) |
 | L'hôte est aussi joueur et connaît les réponses | En partie **amicale**, accepté. En partie **classée**, options à trancher (voir §11) : hôte non joueur, ou arbitrage par le service PHP, ou joueur-hôte avec mention |
 | Scores faux | Chaque joueur signe son score avec sa clé ; l'hôte ne peut pas signer à sa place ; le mur vérifie la signature Schnorr |
@@ -116,7 +136,7 @@ L'hôte tourne à 2 Hz pour le chrono et envoie l'état aux transitions ; le pol
 ## 9. Contenu et modération
 
 - Packs **embarqués** dans l'app (libres de droits) : au départ 2 packs FR + 1 pack EN (ex. 60 questions chacun) écrits à la main.
-- Import d'un **fichier JSON local** plus tard ; plus tard packs **Nostr signés** (NIP-23/30078) avec vérification Schnorr du pack avant chargement.
+- Import d'un **fichier `.table.md` local** plus tard ; plus tard packs **Nostr signés** (NIP-23/30078) avec vérification Schnorr du pack avant chargement. Les packs fournis sont des `.table.md` édités avec Tabler.
 - Pas de téléchargement automatique, pas de cloud imposé.
 - Correction/signalement local d'une question (erreur, ambiguïté) ; pas d'édition en ligne au départ.
 
@@ -124,8 +144,8 @@ L'hôte tourne à 2 Hz pour le chrono et envoie l'état aux transitions ; le pol
 
 | Étape | Contenu | Estimation |
 |---|---|---|
-| **0. Validation** | Ce plan, choix des règles (barème, hôte, contenu) | décision |
-| **1. Données** | Format JSON, 60 questions FR/EN, `validate_quiz.py` | ~1 jour |
+| **0. Validation** | Ce plan, choix des règles (barème, hôte, contenu, format `.table.md` retenu) | décision |
+| **1. Données** | Packs `.table.md` (format ProAppli), 60 questions FR/EN, `tools/validate_quiz.py` (mêmes contrôles que le validateur de niveaux) | ~1 jour |
 | **2. Solo** | Page `pb://play/quiz` (ou `_play/quiz/`) : manches, chrono, feedback, score, SDK identité + mur | ~2 jours |
 | **3. Multijoueur** | Rooms, lobby, host, manches synchronisées, reveal, podium, scores | ~3–4 jours |
 | **4. Finitions** | Packs supplémentaires, image dans les questions, mode défi, i18n, tests réels 2–6 joueurs | ~2–3 jours |
