@@ -2,9 +2,28 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## [Non publié] — préparation de la bêta publique
+## 0.3.0-beta — 2026-12-15 (première bêta publique)
+
+### Sécurité
+- **Actions internes protégées** : les commandes `pb://action/...` (envoi de mail, publication Nostr,
+  messages privés, adresse Lightning…) ne peuvent plus être déclenchées par un site web. Seules les pages
+  internes du navigateur les connaissent, grâce à un jeton secret propre à chaque session.
+- **Signature Nostr (NIP-07) avec confirmation** : un site doit demander l'autorisation avant de connaître
+  votre clé publique et avant chaque signature. Autorisation « une fois » ou « toujours pour ce site » ;
+  les actions sensibles (profil, abonnements, suppression, messages privés, relais) sont toujours confirmées.
+- **Identité non exposée** : l'identité active n'est plus visible par les sites web (sauf jeux proappli.com).
+- **Données dans le dossier personnel** : la version installée enregistre profils, clés et réglages dans
+  `~/.local/share/private-browser` (Linux) ou `%APPDATA%\PrivateBrowser` (Windows), dossier lisible par vous seul.
+- **Mail** : connexion sans chiffrement refusée (sauf passerelle locale), le mot de passe ne circule plus en clair.
+
+### Protection
+- **Blocage des pubs et pisteurs actif par défaut dans les pages** (filtres WebKit). Avant, seules les pages
+  ouvertes directement étaient filtrées.
+
+### Divers
 - Licence GPL-3.0-or-later pour le navigateur, AGPL-3.0-or-later pour la partie serveur `packaging/proappli/`, MIT pour le SDK de jeux `pbgames.js`.
 - README mis à jour, politique de sécurité, liste des licences tierces, modèles de signalement de bug.
+- Page À propos : version affichée, liens « Signaler un bug » et « Signaler une faille ».
 
 ## 0.2.x
 - Jeux : quiz multijoueur et solo, échecs et casse-briques déplacés sur proappli.com, SDK de jeux 1.6.

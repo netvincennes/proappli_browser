@@ -1,0 +1,49 @@
+name: Paquet RPM (Fedora)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de la release (ex. v0.3.0-beta)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  rpm:
+    runs-on: ubuntu-latest
+    container: fedora:41
+    steps:
+      - name: Outils
+        run: dnf -y install rpm-build git gh tar python3
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+      - name: Construire le RPM
+        run: |
+          set -eux
+          TAG="${{ github.event.release.tag_name || inputs.tag }}"
+          VER=$(python3 -c "import re;print(re.search(r'__version__ = \"([^\"]+)\"', open('core/__init__.py').read()).group(1))")
+          SRC="private-browser-$VER"
+          mkdir -p "$SRC/usr/share/private-browser" "$SRC/usr/bin" "$SRC/usr/share/applications"
+          cp -a core ui_linux data run.sh README.md LICENSE SECURITY.md CHANGELOG.md THIRD_PARTY_LICENSES.md "$SRC/usr/share/private-browser/"
+          find "$SRC" -name __pycache__ -prune -exec rm -rf {} +
+          echo installed > "$SRC/usr/share/private-browser/.installed"
+          install -m 755 packaging/linux/private-browser "$SRC/usr/bin/private-browser"
+          install -m 644 packaging/linux/private-browser.desktop "$SRC/usr/share/applications/"
+          if grep -rqE 'nsec1[0-9a-z]{30,}' "$SRC"; then echo "Clé privée détectée"; exit 1; fi
+          mkdir -p ~/rpmbuild/SOURCES
+          tar czf ~/rpmbuild/SOURCES/$SRC.tar.gz "$SRC"
+          rpmbuild -bb --define "pb_version $VER" packaging/rpm/private-browser.spec
+          cp ~/rpmbuild/RPMS/noarch/*.rpm .
+          sha256sum *.rpm > SHA256SUMS-rpm.txt
+          ls -la *.rpm
+      - name: Joindre à la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          gh release upload "${{ github.event.release.tag_name || inputs.tag }}" *.rpm SHA256SUMS-rpm.txt --clobber

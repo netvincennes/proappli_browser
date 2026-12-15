@@ -852,12 +852,27 @@ def _safe_quit(smtp) -> None:
 # IMAP
 # --------------------------------------------------------------------------- #
 
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def _refuse_cleartext(host: str, security: str, proto: str) -> None:
+    """Le mode « aucun chiffrement » enverrait le mot de passe en clair sur le réseau.
+
+    Il reste permis uniquement vers la machine elle-même (passerelles locales type Proton Bridge).
+    """
+    if security == "none" and (host or "").strip().lower() not in _LOCAL_HOSTS:
+        raise MailError(
+            "%s sans chiffrement refusé : le mot de passe circulerait en clair. "
+            "Choisissez SSL/TLS ou STARTTLS dans la configuration du compte." % proto)
+
+
 def _connect_imap(account: MailAccount, password: str):
     host = (account.imap_host or "").strip()
     if not host:
         raise MailError("Serveur IMAP non renseigné.")
     security = (account.imap_security or "ssl").lower()
     port = int(account.imap_port or (993 if security == "ssl" else 143))
+    _refuse_cleartext(host, security, "IMAP")
     ctx = ssl.create_default_context()
     try:
         if security == "ssl":
@@ -1493,6 +1508,7 @@ def _connect_smtp(account: MailAccount, password: str):
         raise MailError("Serveur SMTP non renseigné.")
     security = (account.smtp_security or "starttls").lower()
     port = int(account.smtp_port or (465 if security == "ssl" else 587))
+    _refuse_cleartext(host, security, "SMTP")
     ctx = ssl.create_default_context()
     smtp = None
     try:

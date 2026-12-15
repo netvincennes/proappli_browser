@@ -356,15 +356,15 @@ NIP07_STUB_JS = r"""
   window.nostr = {
     _isPrivateBrowser: true,
     async getPublicKey() {
-      if (!pubkey) throw new Error('Nostr key not configured in Private Browser');
-      return pubkey;
+      // Sites de confiance : clé fournie. Autres sites : demande d'autorisation au navigateur.
+      if (pubkey) return pubkey;
+      return await callNative('getPublicKey', {});
     },
     async signEvent(event) {
-      if (!pubkey) throw new Error('Nostr key not configured in Private Browser');
       if (!canSign) throw new Error('Nostr private key not available in Private Browser');
       const ev = Object.assign({}, event || {});
-      // NIP-07: pubkey is set by the signer
-      ev.pubkey = pubkey;
+      // NIP-07: pubkey is set by the signer (le navigateur la remplace par la clé active)
+      ev.pubkey = pubkey || '';
       if (!ev.created_at) ev.created_at = Math.floor(Date.now() / 1000);
       if (!ev.tags) ev.tags = [];
       if (typeof ev.content !== 'string') ev.content = String(ev.content ?? '');

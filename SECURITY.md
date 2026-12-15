@@ -22,3 +22,9 @@ Vous recevrez un accusé de réception sous 7 jours. Une fois le correctif publi
 - Pages internes `pb://` : un site web ne doit jamais pouvoir les ouvrir ni leur envoyer de commandes.
 - Signature Nostr (`window.nostr`, NIP-07) demandée par un site.
 - Contournement du blocage, de HTTPS uniquement ou du mode privé.
+
+## Limites connues de la bêta
+
+- Clé privée Nostr et mots de passe mail enregistrés non chiffrés dans le profil (fichiers en droits 0600).
+- Le DNS sécurisé (DoH) sert aux contrôles du navigateur ; WebKitGTK utilise le DNS du système pour charger les pages.
+

@@ -1,6 +1,6 @@
 # Private Browser (ProAppli) — bêta publique
 
-> **Version bêta (0.2.x).** Logiciel en cours de test : attendez-vous à des bugs.
+> **Version bêta (0.3.0).** Logiciel en cours de test : attendez-vous à des bugs.
 > Ne l'utilisez pas encore comme navigateur unique pour des usages sensibles (banque, données critiques).
 > Vos retours sont les bienvenus : [signaler un bug](https://github.com/netvincennes/proappli_browser/issues/new/choose).
 
@@ -17,7 +17,7 @@ sauf le SDK de jeux `pbgames.js`, sous **MIT** pour pouvoir l'intégrer dans n'i
 - Onglets normaux et privés, barre d'adresse et de recherche.
 - Blocage des publicités et des traqueurs (listes noires et blanches, filtres de contenu WebKit), bouclier 🛡 par site.
 - Niveau de protection : Standard, Strict ou Off. HTTPS uniquement, nettoyage des paramètres de suivi dans les URL (utm, fbclid, gclid…).
-- Moteur de recherche au choix (DuckDuckGo, Startpage, Brave, Qwant), DNS DoH au choix (AdGuard ou personnalisé).
+- Moteur de recherche au choix (DuckDuckGo, Startpage, Brave, Qwant), DNS DoH au choix (AdGuard ou personnalisé) pour les contrôles du navigateur.
 - Favoris, historique et statistiques stockés localement. Export et import en JSON ouvert. Effacement des données à la fermeture (option).
 - Nostr : identité locale, fil public (`pb://feed`), messages privés, petites annonces NIP-99 (`pb://ads`) avec géolocalisation approximative et calcul des distances hors ligne, contacts locaux avec score de confiance.
 - Radios web, vidéos (PeerTube, Odysee…), actualités RSS, météo, client mail, jeux (`pb://play`).
@@ -47,7 +47,7 @@ Le navigateur n'envoie aucune télémétrie. En dehors des sites que vous visite
 
 | Fonction | Service contacté | Quand |
 |---|---|---|
-| DNS sécurisé (DoH) | AdGuard DNS ou le résolveur que vous choisissez | à la navigation |
+| DNS sécurisé (DoH) | AdGuard DNS ou le résolveur que vous choisissez | test DNS et contrôles du navigateur (les pages passent par le DNS du système) |
 | Listes de blocage | source de la liste choisie | à la mise à jour des listes |
 | Météo | open-meteo.com | page météo |
 | Position approximative | ipinfo.io / ipwho.is | **seulement après votre accord** |
@@ -56,6 +56,14 @@ Le navigateur n'envoie aucune télémétrie. En dehors des sites que vous visite
 | Jeux en ligne, scores | proappli.com | pages de jeux |
 
 Les clés privées Nostr restent sur votre machine, dans votre profil local.
+
+**Où sont vos données ?** Version installée : `~/.local/share/private-browser/` (Linux) ou
+`%APPDATA%\PrivateBrowser\` (Windows), dossier lisible par vous seul. Copie de développement : dossier `profiles/` du dépôt.
+Pendant la bêta, la clé Nostr (nsec) et les mots de passe mail y sont enregistrés **non chiffrés**
+(fichiers lisibles par vous seul) : utilisez une clé Nostr de test et protégez votre session.
+
+**Sites et Nostr (NIP-07)** : un site qui veut connaître votre clé publique ou signer en votre nom doit
+vous le demander. Les autorisations « toujours » sont dans `profiles/default/nip07_sites.json`.
 
 ## Architecture
 

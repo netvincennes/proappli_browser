@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Private Browser
+Comment=Privacy-first local web browser
+Exec=/usr/bin/private-browser
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=true

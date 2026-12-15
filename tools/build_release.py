@@ -69,6 +69,9 @@ def copy_payload(dst: Path, windows: bool) -> None:
         src = ROOT / f
         if src.exists():
             shutil.copy2(src, dst / f)
+    # Marqueur « version installée » : les données vont dans le dossier de l'utilisateur
+    # (~/.local/share/private-browser ou %APPDATA%\\PrivateBrowser), jamais dans le dossier du programme.
+    (dst / '.installed').write_text('installed\n', encoding='ascii')
     if windows:
         (dst / 'run-private-browser.bat').write_text(
             '@echo off\r\ncd /d %~dp0\r\npython -m ui_linux.app\r\n', encoding='ascii')
@@ -155,7 +158,8 @@ def main() -> int:
     print('Contrôle secrets : OK (aucune clé, aucun profil dans les contenus)')
 
     deb = DIST / f'private-browser_{v}_all.deb'
-    run(['dpkg-deb', '--build', str(DEBROOT), str(deb)])
+    run(['chmod', '-R', 'go-w', str(DEBROOT)])  # pas de fichiers modifiables par d'autres comptes
+    run(['dpkg-deb', '--root-owner-group', '--build', str(DEBROOT), str(deb)])
     exe = DIST / f'private-browser_{v}-setup.exe'
     if exe.exists():
         exe.unlink()

@@ -22,9 +22,93 @@ except Exception:  # pragma: no cover
     Rsvg = None
 import cairo  # noqa: E402
 
-BASE_DIR = Path(__file__).resolve().parents[1]
-if str(BASE_DIR) not in sys.path:
-    sys.path.insert(0, str(BASE_DIR))
+import os  # noqa: E402
+import secrets as _secrets  # noqa: E402
+import shutil as _shutil  # noqa: E402
+
+APP_DIR = Path(__file__).resolve().parents[1]
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+
+
+def _sync_shipped_data(src: Path, dst: Path) -> None:
+    """Copie les données fournies (listes, thèmes, jeux, quiz) vers le dossier utilisateur.
+
+    Les fichiers absents sont copiés. Les jeux, thèmes et quiz sont mis à jour quand la version
+    installée est plus récente ; les listes de l'utilisateur ne sont jamais écrasées.
+    """
+    if not src.is_dir():
+        return
+    for f in src.rglob('*'):
+        if not f.is_file() or '__pycache__' in f.parts:
+            continue
+        rel = f.relative_to(src)
+        out = dst / rel
+        try:
+            refresh = rel.parts[0] in ('games', 'themes', 'quiz')
+            if out.exists() and not (refresh and f.stat().st_mtime > out.stat().st_mtime):
+                continue
+            out.parent.mkdir(parents=True, exist_ok=True)
+            _shutil.copy2(f, out)
+        except OSError:
+            pass
+
+
+def _resolve_user_dir(app_dir: Path) -> Path:
+    """Dossier où sont écrits profils, clés, réglages et caches.
+
+    - Copie de développement (dépôt git, inscriptible, sans marqueur .installed) : le dossier du code.
+    - Version installée (.deb, .rpm, Windows) : ~/.local/share/private-browser ou %APPDATA%\\PrivateBrowser,
+      propre à chaque utilisateur, lisible par lui seul.
+    """
+    env = (os.environ.get('PRIVATE_BROWSER_HOME') or '').strip()
+    if env:
+        d = Path(env).expanduser()
+    elif not (app_dir / '.installed').exists() and os.access(str(app_dir), os.W_OK):
+        return app_dir
+    elif os.name == 'nt':
+        d = Path(os.environ.get('APPDATA') or (Path.home() / 'AppData' / 'Roaming')) / 'PrivateBrowser'
+    else:
+        d = Path(os.environ.get('XDG_DATA_HOME') or (Path.home() / '.local' / 'share')) / 'private-browser'
+    for sub in ('', 'profiles'):
+        (d / sub).mkdir(parents=True, exist_ok=True)
+        if os.name != 'nt':
+            try:
+                os.chmod(str(d / sub), 0o700)
+            except OSError:
+                pass
+    _sync_shipped_data(app_dir / 'data', d / 'data')
+    return d
+
+
+BASE_DIR = _resolve_user_dir(APP_DIR)
+
+# Jeton secret de la session : seules les pages internes (pb://) le connaissent.
+# Un site web ne peut donc pas déclencher une action pb://action/... (envoi de mail, publication Nostr…).
+PB_ACTION_TOKEN = _secrets.token_urlsafe(18)
+PB_ACTION_PREFIX = 'pb://action/'
+PB_SIGNED_PREFIX = PB_ACTION_PREFIX + PB_ACTION_TOKEN + '/'
+
+
+def pb_strip_action_token(url: str) -> str:
+    """Retire le jeton d'une adresse d'action (chemins internes déjà validés)."""
+    u = url or ''
+    if u.startswith(PB_SIGNED_PREFIX):
+        return PB_ACTION_PREFIX + u[len(PB_SIGNED_PREFIX):]
+    return u
+
+
+def pb_sign_internal_html(content):
+    if isinstance(content, str):
+        return content.replace(PB_ACTION_PREFIX, PB_SIGNED_PREFIX)
+    return content
+
+
+# Sites autorisés à voir l'identité Nostr active sans demande (jeux et scores ProAppli).
+NIP07_TRUSTED_PATTERNS = ['https://proappli.com/*', 'https://www.proappli.com/*']
+# Types d'événements Nostr toujours confirmés, même pour un site autorisé :
+# profil, contacts, suppression, liste de relais, messages privés.
+NIP07_ALWAYS_CONFIRM_KINDS = {0, 3, 4, 5, 14, 1059, 10002, 13194}
 
 from core.adblock import rules_json  # noqa: E402
 from core.blocker import Blocker, domain_from_url, load_list_file, save_list_file  # noqa: E402
@@ -215,15 +299,40 @@ class BrowserTab:
 
         # WebKitGTK needs context at construction time for custom schemes (pb://).
         self.webview = WebKit2.WebView.new_with_context(self.context)
+        # Toute page interne chargée par load_html reçoit le jeton secret dans ses liens d'action.
+        _orig_load_html = self.webview.load_html
+
+        def _load_html_signed(content, base_uri=None, _orig=_orig_load_html, _tab=self):
+            content = pb_sign_internal_html(content)
+            # Jeux locaux (SDK PBGames) : profil actif mis à disposition de la page interne.
+            if isinstance(content, str) and ('PBGames' in content or '__pb_profile' in content):
+                try:
+                    ident_js = _tab.app.nip07_script().split('(function', 1)[0].replace('</', '<\\/')
+                    content = content.replace('<head>', '<head><script>' + ident_js + '</script>', 1)
+                except Exception:
+                    pass
+            return _orig(content, base_uri)
+        self.webview.load_html = _load_html_signed
         self.content_manager = self.webview.get_user_content_manager()
-        nostr_script = WebKit2.UserScript(
+        # 1) Sites ProAppli de confiance (jeux, scores) : identité active exposée.
+        trusted_script = WebKit2.UserScript(
             self.app.nip07_script(),
             WebKit2.UserContentInjectedFrames.ALL_FRAMES,
             WebKit2.UserScriptInjectionTime.START,
-            None,
+            NIP07_TRUSTED_PATTERNS,
             None,
         )
-        self.content_manager.add_script(nostr_script)
+        self.content_manager.add_script(trusted_script)
+        # 2) Tous les autres sites : window.nostr sans identité ; la clé publique et chaque
+        #    signature passent par une demande d'autorisation (page principale seulement).
+        public_script = WebKit2.UserScript(
+            self.app.nip07_script(expose_identity=False),
+            WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserScriptInjectionTime.START,
+            None,
+            NIP07_TRUSTED_PATTERNS,
+        )
+        self.content_manager.add_script(public_script)
         try:
             self.content_manager.register_script_message_handler('pbNostr')
             self.content_manager.connect('script-message-received::pbNostr', self._on_nostr_script_message)
@@ -346,7 +455,7 @@ class BrowserTab:
         if not req_id:
             return
         try:
-            result = self.app.handle_nostr_bridge(method, params)
+            result = self.app.handle_nostr_bridge(method, params, tab=self)
             payload = json.dumps(result, ensure_ascii=False)
             js = f"window.__pb_nostr_resolve({json.dumps(req_id)}, {json.dumps(payload)});"
         except Exception as e:
@@ -441,7 +550,9 @@ class BrowserTab:
                 decision.ignore()
                 # Keep internal actions/navigation in same tab.
                 # (External http/https links from pb:// pages open in a new tab below.)
-                self.load(url)
+                safe = self._accept_pb_navigation(url, nav)
+                if safe:
+                    self.load(safe)
                 return True
 
             # Clean tracking params / apply privacy redirects on main-frame navigations
@@ -481,15 +592,48 @@ class BrowserTab:
             nav = decision.get_navigation_action()
             req = nav.get_request()
             url = req.get_uri() or ""
-            if url.startswith("pb://action/"):
-                self.app.handle_home_action(url)
+            if url.startswith("pb://"):
                 decision.ignore()
+                safe = self._accept_pb_navigation(url, nav)
+                if safe and safe.startswith(PB_ACTION_PREFIX):
+                    self.app.handle_home_action(safe)
+                elif safe:
+                    self.app.open_url_in_new_tab(safe)
                 return True
             if url and self.app.should_allow(url, self, count=False):
                 self.app.open_url_in_new_tab(clean_url(url))
             decision.ignore()
             return True
         return False
+
+    def _source_is_internal(self) -> bool:
+        """Vrai si l'onglet affiche une page interne (pb://), pas un site web."""
+        real = self.webview.get_uri() or ''
+        return (self._internal_uri or '').startswith('pb://') and not real.startswith(('http://', 'https://', 'file://'))
+
+    def _accept_pb_navigation(self, url: str, nav=None):
+        """Filtre les adresses pb:// demandées par le contenu d'une page.
+
+        - Action (pb://action/...) : acceptée seulement avec le jeton secret des pages internes.
+        - Page interne : acceptée depuis une page interne ; depuis un site web, seulement sur
+          clic de l'utilisateur et sans paramètres (ex. lien « Créer mon profil » vers pb://welcome).
+        """
+        if url.startswith(PB_SIGNED_PREFIX):
+            return pb_strip_action_token(url)
+        if url.startswith(PB_ACTION_PREFIX):
+            print('[sécurité] action pb:// refusée (sans jeton) :', url[:120], file=sys.stderr)
+            return None
+        if self._source_is_internal():
+            return url
+        clicked = False
+        try:
+            clicked = nav is not None and nav.get_navigation_type() == WebKit2.NavigationType.LINK_CLICKED
+        except Exception:
+            clicked = False
+        if clicked and '?' not in url and '#' not in url:
+            return url
+        print('[sécurité] navigation pb:// refusée depuis un site web :', url[:120], file=sys.stderr)
+        return None
 
     def _on_load_changed(self, webview, event):
         if event == WebKit2.LoadEvent.STARTED:
@@ -612,7 +756,7 @@ class BrowserTab:
             pass
 
     def load(self, url: str):
-        u = (url or "").strip()
+        u = pb_strip_action_token((url or "").strip())
         ul = u.lower().rstrip('/')
         if ul == "pb://home":
             self._internal_uri = "pb://home"
@@ -2579,14 +2723,100 @@ class PrivateBrowser(Gtk.Window):
             ]}
         raise RuntimeError('Méthode vidéo non supportée: ' + method)
 
-    def handle_nostr_bridge(self, method: str, params: dict):
+    # ------------------------------------------------------------ NIP-07 : autorisations par site
+    def _nip07_perm_path(self) -> Path:
+        return self.base_dir / 'profiles' / 'default' / 'nip07_sites.json'
+
+    def _nip07_load_perms(self) -> dict:
+        try:
+            data = json.loads(self._nip07_perm_path().read_text(encoding='utf-8'))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _nip07_save_perms(self, perms: dict) -> None:
+        p = self._nip07_perm_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(p), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(perms, f, ensure_ascii=False, indent=1)
+
+    def _nip07_site(self, tab) -> str:
+        if tab is None:
+            return ''
+        try:
+            if tab._source_is_internal():
+                return 'pb'
+            return (urlparse(tab.webview.get_uri() or '').hostname or '').lower()
+        except Exception:
+            return ''
+
+    def _nip07_ask(self, site: str, what: str, detail: str = '', allow_always: bool = True) -> bool:
+        """Fenêtre de confirmation. « Toujours » mémorise le site (sauf actions sensibles)."""
+        perms = self._nip07_load_perms()
+        if allow_always and perms.get(site) == 'always':
+            return True
+        dlg = Gtk.MessageDialog(transient_for=self, flags=0, message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.NONE,
+                                text=f"Le site « {site or 'inconnu'} » demande : {what}")
+        dlg.format_secondary_text(
+            (detail + "\n\n" if detail else "")
+            + "Votre clé privée ne quitte jamais Private Browser. Refusez si vous ne connaissez pas ce site.")
+        dlg.add_button("Refuser", Gtk.ResponseType.CANCEL)
+        dlg.add_button("Autoriser une fois", Gtk.ResponseType.OK)
+        if allow_always:
+            dlg.add_button("Toujours pour ce site", Gtk.ResponseType.ACCEPT)
+        dlg.set_default_response(Gtk.ResponseType.CANCEL)
+        resp = dlg.run()
+        dlg.destroy()
+        if resp == Gtk.ResponseType.ACCEPT and site and site != 'pb':
+            perms[site] = 'always'
+            try:
+                self._nip07_save_perms(perms)
+            except Exception:
+                pass
+        return resp in (Gtk.ResponseType.OK, Gtk.ResponseType.ACCEPT)
+
+    def _nip07_trusted_site(self, site: str) -> bool:
+        return site == 'pb' or site in ('proappli.com', 'www.proappli.com')
+
+    def handle_nostr_bridge(self, method: str, params: dict, tab=None):
         method = (method or '').strip()
         params = params or {}
-        if method == 'signEvent':
+        site = self._nip07_site(tab)
+        if method == 'getPublicKey':
+            if not self._nip07_trusted_site(site) and not self._nip07_ask(
+                    site, "connaître votre identité Nostr (clé publique)",
+                    "Le site pourra reconnaître votre profil Nostr d'une visite à l'autre."):
+                raise RuntimeError('Refusé par l’utilisateur')
             ident, sk, pk = self._active_nostr_keypair()
+            if not pk:
+                raise RuntimeError('Aucune identité Nostr configurée')
+            return pk
+        if method == 'signEvent':
             ev = params.get('event') or {}
             if not isinstance(ev, dict):
                 raise RuntimeError('Événement Nostr invalide')
+            try:
+                kind = int(ev.get('kind'))
+            except Exception:
+                raise RuntimeError('Événement Nostr invalide (kind)')
+            sensitive = kind in NIP07_ALWAYS_CONFIRM_KINDS
+            # Pages internes : signature directe (l'utilisateur agit dans le navigateur lui-même),
+            # sauf actions sensibles. Tout site web : confirmation.
+            if site != 'pb' or sensitive:
+                content = str(ev.get('content') or '')
+                excerpt = content[:400] + ('…' if len(content) > 400 else '')
+                labels = {0: 'modifier votre profil Nostr', 1: 'publier une note en votre nom',
+                          3: 'remplacer votre liste d’abonnements', 4: 'envoyer un message privé',
+                          5: 'supprimer des publications', 7: 'réagir à une publication',
+                          10002: 'modifier votre liste de relais', 9734: 'préparer un zap (paiement)',
+                          22242: 'vous connecter (authentification relais)'}
+                what = 'signer en votre nom : ' + labels.get(kind, f'un événement de type {kind}')
+                if not self._nip07_ask(site, what, ('Contenu : ' + excerpt) if excerpt else '',
+                                       allow_always=not sensitive):
+                    raise RuntimeError('Signature refusée par l’utilisateur')
+            ident, sk, pk = self._active_nostr_keypair()
             # Never trust remote pubkey
             ev['pubkey'] = pk
             from core.nostr_nip import sign_event
@@ -2627,7 +2857,13 @@ class PrivateBrowser(Gtk.Window):
             except Exception:
                 pass
 
-    def nip07_script(self) -> str:
+    def nip07_script(self, expose_identity: bool = True) -> str:
+        if not expose_identity:
+            # Aucun identifiant dans la page : la clé publique est demandée au navigateur, avec accord.
+            return ('window.__pb_nostr_pubkey_hex = "";\n'
+                    'window.__pb_nostr_can_sign = true;\n'
+                    'window.__pb_identity_name = "";\n'
+                    'window.__pb_profile = null;\n' + NIP07_STUB_JS)
         ident = self._active_identity()
         pubhex = ""
         can_sign = False
@@ -8829,6 +9065,7 @@ document.addEventListener('play', function(e){
 </body></html>"""
 
     def handle_home_action(self, url: str):
+        url = pb_strip_action_token(url)
         try:
             from urllib.parse import urlsplit
             parsed = urlsplit(url)

@@ -1,16 +1,18 @@
 Name:           private-browser
-Version:        0.1.3
-Release:        1
-Summary:        Privacy-first local web browser (GTK/WebKit2GTK)
+Version:        %{pb_version}
+Release:        1%{?dist}
+Summary:        Privacy-first web browser with built-in Nostr (GTK/WebKit2GTK)
 License:        GPL-3.0-or-later
+URL:            https://github.com/netvincennes/proappli_browser
 BuildArch:      noarch
 Requires:       python3, python3-gobject, gtk3, webkit2gtk4.1
+Recommends:     ffmpeg-free
 Source0:        private-browser-%{version}.tar.gz
 
 %description
-Private Browser is a local-first, privacy-oriented browser MVP.
-Features include ad/tracker blocking, local RSS/news, web radios,
-local bookmarks/history, themes, and Nostr/I2P identity scaffolding.
+Private Browser is a free, local-first, privacy-oriented web browser:
+no account, no telemetry, ad and tracker blocking, HTTPS-only, and
+built-in Nostr (feed, direct messages, classifieds, zaps).
 
 %prep
 %setup -q
@@ -18,18 +20,17 @@ local bookmarks/history, themes, and Nostr/I2P identity scaffolding.
 %build
 
 %install
-mkdir -p %{buildroot}/usr/share/private-browser
-mkdir -p %{buildroot}/usr/bin
-mkdir -p %{buildroot}/usr/share/applications
-cp -a usr/share/private-browser/* %{buildroot}/usr/share/private-browser/
+mkdir -p %{buildroot}/usr/share/private-browser %{buildroot}/usr/bin %{buildroot}/usr/share/applications
+cp -a usr/share/private-browser/. %{buildroot}/usr/share/private-browser/
 install -m 755 usr/bin/private-browser %{buildroot}/usr/bin/private-browser
 install -m 644 usr/share/applications/private-browser.desktop %{buildroot}/usr/share/applications/private-browser.desktop
 
 %files
+%license usr/share/private-browser/LICENSE
 /usr/bin/private-browser
 /usr/share/applications/private-browser.desktop
 /usr/share/private-browser
 
 %changelog
-* Fri Dec 11 2026 ProAppli <contact@proappli.com> - 0.1.3-1
-- Forums/DM Nostr, pb://videos (PeerTube), mail client, UI/i18n updates, fixes
+* Tue Dec 15 2026 ProAppli <contact@proappli.com> - 0.3.0-1
+- Première bêta publique : corrections de sécurité, blocage dans les pages actif par défaut

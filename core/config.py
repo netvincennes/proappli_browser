@@ -19,7 +19,7 @@ class Settings:
     doh_endpoint: str = DEFAULT_ADGUARD_DOH
     dns_blocking_enabled: bool = True
     adblock_enabled: bool = True
-    content_filters_enabled: bool = False  # advanced WebKit content filters; can be slow on some systems
+    content_filters_enabled: bool = True  # filtres WebKit : bloquent pubs et pisteurs dans les pages (listes compilées une fois, mises en cache)
     https_only: bool = True
     private_mode: bool = False
     restore_session: bool = False

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -e
+cd /usr/share/private-browser
+exec python3 -m ui_linux.app "$@"
