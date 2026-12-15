@@ -95,6 +95,9 @@ def scan_tree(root: Path, secrets: list[bytes]) -> list[str]:
 
 
 def bump_version(version: str) -> None:
+    init = ROOT / 'core/__init__.py'
+    txt = init.read_text(encoding='utf-8')
+    init.write_text(re.sub(r'(?m)^__version__ = .*$', f'__version__ = "{version}"', txt), encoding='utf-8')
     ctl = DEBROOT / 'DEBIAN/control'
     if ctl.exists():
         txt = ctl.read_text(encoding='utf-8')

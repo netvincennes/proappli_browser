@@ -45,6 +45,7 @@ from core.nostr import (  # noqa: E402
 )
 from core.avatars import DEFAULT_AVATAR_STYLE, generate_avatar, render_avatar_svg  # noqa: E402
 from core.privacy import clean_url  # noqa: E402
+from core import __version__ as APP_VERSION  # noqa: E402
 from core.alt_frontends import redirect_url, youtube_alt_targets, is_youtube_url  # noqa: E402
 from core.blossom import upload_file as blossom_upload_file  # noqa: E402
 from core.rss import feeds_path, load_feeds, save_feeds, add_feed, remove_feed, fetch_feed  # noqa: E402
@@ -7209,6 +7210,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <p class='lang'><a href='pb://about?lang=fr'>Français</a> <a href='pb://about?lang=en'>English</a></p>
 """ + self._local_nav(lang, 'about') + """
 <h1>Private Browser</h1>
+<p class='note'>Version """ + APP_VERSION + """ (beta) · <a href='https://github.com/netvincennes/proappli_browser/issues/new/choose'>Report a bug</a> · <a href='https://github.com/netvincennes/proappli_browser/security/advisories/new'>Report a security issue (private)</a></p>
 <p class='note'>A simple, local-first, privacy-oriented web browser — no account, no telemetry.</p>
 
 <div class='box'><h2>Spirit</h2>
@@ -7284,7 +7286,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <div class='box'><h2>Project / integrations</h2>
 <p>Open-source project by <strong>Espace Informatique de Vincennes</strong>, within the <strong>proappli.com</strong> ecosystem (local, simple, privacy-respecting tools).</p>
 <p>Planned or possible integrations: <strong>KeePassXC</strong>, independent <strong>ProAppli Search</strong> engine (<code>proappli.com/websearch.php</code>), Franco-Swiss sovereign cloud, <strong>ProAppli Talk</strong> (local-AI assistant), <strong>ProAppli Office</strong>, and later optional <strong>I2P</strong> access in an isolated profile.</p>
-<p>Source code: <a href='https://github.com/netvincennes/proappli_browser'>github.com/netvincennes/proappli_browser</a> · Ecosystem: <a href='https://proappli.com'>proappli.com</a> · <a href='pb://donate'>Support the project</a></p>
+<p>Source code: <a href='https://github.com/netvincennes/proappli_browser'>github.com/netvincennes/proappli_browser</a> · Ecosystem: <a href='https://proappli.com'>proappli.com</a> · <a href='pb://donate'>Support the project</a> · <a href='https://github.com/netvincennes/proappli_browser/issues/new/choose'>Report a bug</a></p>
 <p class='note'>Page updated in December 2026. The project favors local control, open formats, and features a solo developer can maintain safely.</p>
 </div>
 
@@ -7296,6 +7298,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <p class='lang'><a href='pb://about?lang=fr'>Français</a> <a href='pb://about?lang=en'>English</a></p>
 """ + self._local_nav(lang, 'about') + """
 <h1>Private Browser</h1>
+<p class='note'>Version """ + APP_VERSION + """ (bêta) · <a href='https://github.com/netvincennes/proappli_browser/issues/new/choose'>Signaler un bug</a> · <a href='https://github.com/netvincennes/proappli_browser/security/advisories/new'>Signaler une faille (privé)</a></p>
 <p class='note'>Un navigateur web simple, local d’abord, orienté vie privée — sans compte, sans télémétrie.</p>
 
 <div class='box'><h2>Esprit</h2>
@@ -7371,7 +7374,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <div class='box'><h2>Projet / intégrations</h2>
 <p>Projet open source de <strong>l’Espace Informatique de Vincennes</strong>, dans l’écosystème <strong>proappli.com</strong> (outils locaux, simples, respectueux de la vie privée).</p>
 <p>Intégrations prévues ou possibles : <strong>KeePassXC</strong>, moteur de recherche indépendant <strong>ProAppli Search</strong> (<code>proappli.com/websearch.php</code>), cloud souverain franco-suisse, <strong>ProAppli Talk</strong> (assistant avec IA locale), <strong>ProAppli Office</strong>, et plus tard accès <strong>I2P</strong> optionnel dans un profil isolé.</p>
-<p>Code source : <a href='https://github.com/netvincennes/proappli_browser'>github.com/netvincennes/proappli_browser</a> · Écosystème : <a href='https://proappli.com'>proappli.com</a> · <a href='pb://donate'>Soutenir le projet</a></p>
+<p>Code source : <a href='https://github.com/netvincennes/proappli_browser'>github.com/netvincennes/proappli_browser</a> · Écosystème : <a href='https://proappli.com'>proappli.com</a> · <a href='pb://donate'>Soutenir le projet</a> · <a href='https://github.com/netvincennes/proappli_browser/issues/new/choose'>Signaler un bug</a></p>
 <p class='note'>Page mise à jour en décembre 2026. Le projet privilégie le contrôle local, les formats ouverts, et des fonctions qu’un développeur solo peut maintenir de façon sûre.</p>
 </div>
 
