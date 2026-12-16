@@ -1,0 +1,34 @@
+{
+  "demarrage_import_s": 0.207,
+  "demarrage_fenetre_s": 0.276,
+  "demarrage_premiere_page_s": 0.886,
+  "pages_ms": {
+    "pb://about": 101.1,
+    "pb://backup": 86.5,
+    "pb://contacts": 89.2,
+    "pb://donate": 163.5,
+    "pb://home": 147.5,
+    "pb://mail": 39.9,
+    "pb://music": 530.1,
+    "pb://play": 148.4,
+    "pb://videos": 215.3
+  },
+  "memoire_mo": 272.9,
+  "repos_cpu_pct": 0.6,
+  "processus": 3,
+  "pages_total_ms": 1521.5,
+  "date": "2026-12-15T23:05:41",
+  "version": "2d047c4+modifs",
+  "passages": 5,
+  "pages_testees": [
+    "pb://home",
+    "pb://about",
+    "pb://play",
+    "pb://music",
+    "pb://videos",
+    "pb://contacts",
+    "pb://backup",
+    "pb://mail",
+    "pb://donate"
+  ]
+}
