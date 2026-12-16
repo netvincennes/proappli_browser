@@ -6,7 +6,7 @@
 
   const I18N = {
     fr: {
-      brand: 'Quiz', title: 'Quiz multijoueur', pack: 'Thème',
+      brand: 'Quiz', title: 'Quiz multijoueur', pack: 'Thème', subject: 'Matière', level: 'Niveau', all: 'Toutes', allLevels: 'Tous', pseudo: 'Pseudo', anon: 'Anonyme', pseudoHint: 'facultatif', nostrId: 'Votre identité Nostr',
       intro: 'Répondez en même temps que les autres, avec chrono et bonus de rapidité. Créez votre profil Nostr pour apparaître au classement.',
       solo: 'Partie solo', createRoom: 'Créer une room', joinRoom: 'Rejoindre',
       wallGlobal: 'Classement général', wallPack: 'Classement du pack',
@@ -16,13 +16,13 @@
       waitingHost: 'En attente du démarrage par l’hôte…', roomCreated: 'Room créée. Les autres joueurs rejoignent avec le code.',
       host: 'hôte', you: 'vous', correct: 'Bonne réponse', wrong: 'Mauvaise réponse', noAnswer: 'Pas de réponse',
       points: 'points', answer: 'Réponse', question: 'Question', timeUp: 'Temps écoulé',
-      emptyWall: 'Aucun score publié pour l’instant.', player: 'Joueur', guest: 'Invité',
+      emptyWall: 'Aucun score publié pour l’instant.', player: 'Joueur', guest: 'Anonyme',
       published: 'Score publié au classement.', notPublished: 'Score non publié (profil Nostr en lecture seule ou absent).',
       hostLeft: 'L’hôte a quitté la partie.', packTitle: 'Quiz', startHint: 'En attente de joueurs…',
       answerGiven: 'Réponse envoyée. En attente des autres…', joinHint: 'Partagez le code ci-dessus.'
     },
     en: {
-      brand: 'Quiz', title: 'Multiplayer quiz', pack: 'Topic',
+      brand: 'Quiz', title: 'Multiplayer quiz', pack: 'Topic', subject: 'Subject', level: 'Level', all: 'All', allLevels: 'All', pseudo: 'Nickname', anon: 'Anonymous', pseudoHint: 'optional', nostrId: 'Your Nostr identity',
       intro: 'Answer at the same time as everyone else, with a timer and speed bonus. Create your Nostr profile to appear on the leaderboard.',
       solo: 'Solo game', createRoom: 'Create a room', joinRoom: 'Join',
       wallGlobal: 'Global leaderboard', wallPack: 'Pack leaderboard',
@@ -32,7 +32,7 @@
       waitingHost: 'Waiting for the host to start…', roomCreated: 'Room created. Other players join with the code.',
       host: 'host', you: 'you', correct: 'Correct', wrong: 'Wrong answer', noAnswer: 'No answer',
       points: 'points', answer: 'Answer', question: 'Question', timeUp: 'Time is up',
-      emptyWall: 'No score published yet.', player: 'Player', guest: 'Guest',
+      emptyWall: 'No score published yet.', player: 'Player', guest: 'Anonymous',
       published: 'Score published on the leaderboard.', notPublished: 'Score not published (read-only or missing Nostr profile).',
       hostLeft: 'The host left the game.', packTitle: 'Quiz', startHint: 'Waiting for players…',
       answerGiven: 'Answer sent. Waiting for the others…', joinHint: 'Share the code above.'
@@ -148,22 +148,57 @@
   }
 
   // ------------------------------------------------------------- chargement
+  // Matières et niveaux connus (ordre d'affichage) ; une valeur inconnue s'affiche telle quelle.
+  const MATIERES = {
+    'premiers-secours': ['Premiers secours', 'First aid'], histoire: ['Histoire', 'History'],
+    geographie: ['Géographie', 'Geography'], maths: ['Mathématiques', 'Maths'], sciences: ['Sciences', 'Science'],
+    biologie: ['Biologie (SVT)', 'Biology'], physique: ['Physique', 'Physics'], chimie: ['Chimie', 'Chemistry'],
+    logique: ['Logique', 'Logic'], 'culture-generale': ['Culture générale', 'General knowledge']
+  };
+  const NIVEAUX = {
+    primaire: ['Primaire (CM1-CM2)', 'Primary (age 9-11)'], college: ['Collège (6e-3e)', 'Middle school (age 11-15)'],
+    lycee: ['Lycée (2de-Tle)', 'High school (age 15-18)'], tous: ['Tout public', 'Everyone']
+  };
+  const nomDe = (table, k) => (table[k] ? table[k][L === 'en' ? 1 : 0] : k);
+  // L'index décrit les packs ; un pack n'est téléchargé qu'au moment d'y jouer.
   async function loadPacks() {
     try {
       const idx = await (await fetch('packs/index.json', { cache: 'no-store' })).json();
-      for (const e of (idx.packs || [])) {
-        const text = await (await fetch('packs/' + e.file, { cache: 'no-store' })).text();
-        const parsed = parseTableMd(text);
-        if (!parsed.questions.length) continue;
-        const hash = await sha256Hex(text);
-        S.packs.push({ id: e.id, meta: parsed.meta, questions: parsed.questions, hash });
-      }
+      S.packs = (idx.packs || []).map(e => ({
+        id: e.id, file: e.file, questions: null, hash: '',
+        meta: { title: e.title || e.id, title_en: e.title_en || '', matiere: e.matiere || '', niveau: e.niveau || '' }
+      }));
     } catch (e) {
       $('homeMsg').textContent = 'Erreur de chargement des packs.';
     }
     S.pack = S.packs[0] || null;
+    renderFilters();
     renderPackSelect();
     refreshWalls();
+  }
+  async function ensurePack(p) {
+    if (!p) return null;
+    if (p.questions) return p;
+    const text = await (await fetch('packs/' + p.file, { cache: 'no-store' })).text();
+    const parsed = parseTableMd(text);
+    p.meta = Object.assign({}, p.meta, parsed.meta);
+    p.questions = parsed.questions;
+    p.hash = await sha256Hex(text);
+    return p;
+  }
+  function filteredPacks() {
+    const m = $('subjectSel').value, n = $('levelSel').value;
+    return S.packs.filter(p => (!m || p.meta.matiere === m) && (!n || p.meta.niveau === n));
+  }
+  function renderFilters() {
+    const keep = (sel, html) => { const v = sel.value; sel.innerHTML = html; sel.value = v; if (sel.value !== v) sel.value = ''; };
+    const ordre = (table, vals) => Object.keys(table).filter(k => vals.has(k)).concat([...vals].filter(k => !table[k]));
+    const m = new Set(S.packs.map(p => p.meta.matiere).filter(Boolean));
+    const n = new Set(S.packs.map(p => p.meta.niveau).filter(Boolean));
+    keep($('subjectSel'), '<option value="">' + esc(T('all')) + '</option>' +
+      ordre(MATIERES, m).map(k => '<option value="' + esc(k) + '">' + esc(nomDe(MATIERES, k)) + '</option>').join(''));
+    keep($('levelSel'), '<option value="">' + esc(T('allLevels')) + '</option>' +
+      ordre(NIVEAUX, n).map(k => '<option value="' + esc(k) + '">' + esc(nomDe(NIVEAUX, k)) + '</option>').join(''));
   }
   function packTitle(pack) {
     if (!pack) return '';
@@ -171,7 +206,9 @@
   }
   function renderPackSelect() {
     const sel = $('packSel');
-    sel.innerHTML = S.packs.map(p => '<option value="' + esc(p.id) + '">' + esc(packTitle(p)) + '</option>').join('');
+    const list = filteredPacks();
+    sel.innerHTML = list.map(p => '<option value="' + esc(p.id) + '">' + esc(packTitle(p)) + '</option>').join('');
+    if (!S.pack || !list.includes(S.pack)) S.pack = list[0] || null;
     if (S.pack) sel.value = S.pack.id;
     $('lobbyMsg').textContent = '';
   }
@@ -207,13 +244,51 @@
     });
     $('langFr').classList.toggle('on', L === 'fr');
     $('langEn').classList.toggle('on', L === 'en');
-    if (S.packs.length) { renderPackSelect(); }
+    renderIdentity();
+    if (S.packs.length) { renderFilters(); renderPackSelect(); }
     if (S.phase === 'game' && S.cur) renderQuestionView();
     if (S.phase === 'lobby') renderLobbyPlayers();
   }
+  // Identité : avec Nostr on garde pseudo, photo et avatar calculé depuis la clé publique ;
+  // sans Nostr, le joueur est anonyme ou prend un pseudo tapé, avec un avatar neutre (son initiale),
+  // pour qu'un pseudo tapé ne puisse pas passer pour une identité Nostr.
+  const PSEUDO_KEY = 'quiz.pseudo';
+  function hasNostr() { return /^[a-f0-9]{64}$/.test(S.me.pubkey || ''); }
+  function typedPseudo() {
+    try { return (localStorage.getItem(PSEUDO_KEY) || '').replace(/\s+/g, ' ').trim().slice(0, 24); } catch (e) { return ''; }
+  }
+  function myName() {
+    if (hasNostr()) return S.me.name || (S.me.npub ? PBGames.npubShort(S.me.npub) : T('player'));
+    return typedPseudo() || T('anon');
+  }
+  function plainAvatar(name, size) {
+    const initial = (String(name || '').trim()[0] || '?').toUpperCase();
+    return '<span class="pb-av anon" title="' + esc(T('anon')) + '" style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:' + size +
+      'px;height:' + size + 'px;border-radius:' + Math.round(size / 3) + 'px;background:#334155;color:#cbd5e1;font-weight:800;font-size:' +
+      Math.round(size * 0.5) + 'px;border:1px solid rgba(148,163,184,.35)">' + esc(initial) + '</span>';
+  }
+  function playerAvatar(p, size) {
+    if (p && /^[a-f0-9]{64}$/.test(p.pubkey || '')) return PBGames.avatarHtml(p.pubkey, { picture: p.picture || '', size: size });
+    return plainAvatar(p && p.name, size);
+  }
+  function renderIdentity() {
+    const box = $('identity');
+    if (!box) return;
+    if (hasNostr()) {
+      box.innerHTML = '<span class="muted">' + esc(T('nostrId')) + '</span> ' + playerAvatar(S.me, 26) + ' <b>' + esc(myName()) + '</b>';
+      return;
+    }
+    const cur = typedPseudo();
+    box.innerHTML = '<label for="pseudoIn">' + esc(T('pseudo')) + '</label> ' + plainAvatar(cur || T('anon'), 26) +
+      ' <input id="pseudoIn" maxlength="24" autocomplete="nickname" placeholder="' + esc(T('anon') + ' (' + T('pseudoHint') + ')') + '" value="' + esc(cur) + '">';
+    $('pseudoIn').addEventListener('change', e => {
+      try { localStorage.setItem(PSEUDO_KEY, e.target.value.replace(/\s+/g, ' ').trim().slice(0, 24)); } catch (er) {}
+      renderIdentity();
+    });
+  }
   function playerInfo(pid) {
     if (S.mode === 'solo' || pid === 'me') {
-      return { pid: pid, name: S.me.name || T('player'), pubkey: S.me.pubkey || '', picture: S.me.picture || '' };
+      return { pid: pid, name: myName(), pubkey: hasNostr() ? S.me.pubkey : '', picture: hasNostr() ? (S.me.picture || '') : '' };
     }
     const p = (NET.players || []).find(x => x.pid === pid) || {};
     return { pid: pid, name: p.name || T('guest'), pubkey: p.pubkey || '', picture: p.picture || '', host: !!p.host };
@@ -222,14 +297,16 @@
     const pids = S.players.map(p => p.pid);
     return pids.map(pid => {
       const p = playerInfo(pid);
-      return '<span class="s">' + PBGames.avatarHtml(p.pubkey || pid, { picture: p.picture || '', size: 22 }) +
+      return '<span class="s">' + playerAvatar(p, 22) +
         '<b>' + esc(p.name) + '</b><span class="wpts">' + (S.scores[pid] || 0) + '</span></span>';
     }).join('');
   }
 
   // ------------------------------------------------------------------ solo
-  function startSolo() {
+  async function startSolo() {
     if (!S.pack) { toast(T('noPack')); return; }
+    try { await ensurePack(S.pack); } catch (e) { toast(T('noPack')); return; }
+    if (!S.pack.questions || !S.pack.questions.length) { toast(T('noPack')); return; }
     S.mode = 'solo'; S.myPid = 'me';
     S.qs = shuffle(S.pack.questions.slice()).slice(0, Math.min(10, S.pack.questions.length));
     S.qi = -1; S.scores = { me: 0 }; S.correct = { me: 0 }; S.streak = { me: 0 };
@@ -257,9 +334,6 @@
         if (S.phase === 'game' && S.cur) { renderScoreline(); }
       }
     });
-  }
-  function myName() {
-    return S.me.name || (L === 'en' ? 'Guest' : 'Invité');
   }
   async function createRoom() {
     if (!S.pack) { toast(T('noPack')); return; }
@@ -304,12 +378,14 @@
     if (!NET.connected) return;
     $('lobbyPlayers').innerHTML = (NET.players || []).map(p =>
       '<span class="chip' + (p.pid === NET.pid ? ' me' : '') + '">' +
-      PBGames.avatarHtml(p.pubkey || p.pid, { picture: p.picture || '', size: 22 }) +
+      playerAvatar(p, 22) +
       '<b>' + (p.host ? '👑 ' : '') + esc(p.name || T('guest')) + (p.pid === NET.pid ? ' (' + T('you') + ')' : '') + '</b></span>').join('');
     $('btnStart').style.display = S.mode === 'host' ? '' : 'none';
   }
-  function hostStart() {
+  async function hostStart() {
     if (S.mode !== 'host' || !S.pack) return;
+    try { await ensurePack(S.pack); } catch (e) { toast(T('noPack')); return; }
+    if (!S.pack.questions || !S.pack.questions.length) { toast(T('noPack')); return; }
     S.qs = shuffle(S.pack.questions.slice()).slice(0, Math.min(10, S.pack.questions.length));
     S.qi = -1; S.answers = {};
     const ids = (NET.players || []).map(p => p.pid);
@@ -453,7 +529,8 @@
     const q = curQuestion();
     const lq = q ? locQuestion(q) : null;
     const myPid = S.myPid;
-    const myChoice = S.mode === 'solo' ? S.selected : ((S.answers[myPid] || {}).c);
+    // Solo et invité retiennent leur choix localement ; l'hôte le range avec les réponses reçues.
+    const myChoice = (S.mode === 'solo' || S.mode === 'guest') ? S.selected : ((S.answers[myPid] || {}).c);
     const gain = (data.gains && data.gains[myPid]) || 0;
     const correctIs = data.ans;
     $('qChoices').querySelectorAll('button').forEach((b, k) => {
@@ -489,7 +566,7 @@
       .sort((a, b) => b.score - a.score);
     $('podium').innerHTML = rows.map((r, i) =>
       '<div class="prow' + (i === 0 ? ' first' : '') + '"><span class="rank">' + (i === 0 ? '🏆' : (i + 1)) + '</span>' +
-      PBGames.avatarHtml(r.info.pubkey || r.pid, { picture: r.info.picture || '', size: 34 }) +
+      playerAvatar(r.info, 34) +
       '<span class="wname"><b>' + esc(r.info.name) + (r.pid === S.myPid ? ' (' + T('you') + ')' : '') + '</b>' +
       '<span class="wnpub">' + (r.info.pubkey ? esc(PBGames.npubShort(PBGames.npubEncode(r.info.pubkey))) : '') + '</span></span>' +
       '<span class="wpts">' + r.score + '</span></div>').join('');
@@ -603,7 +680,7 @@
   function init() {
     try {
       const prof = PBGames.profile();
-      S.me = { pid: 'me', name: prof.name || '', pubkey: prof.pubkey || '', picture: prof.picture || '' };
+      S.me = { pid: 'me', name: prof.name || '', pubkey: prof.pubkey || '', picture: prof.picture || '', npub: prof.npub || '' };
     } catch (e) {}
     const nav = (navigator.language || 'fr').toLowerCase();
     L = nav.startsWith('fr') ? 'fr' : 'en';
@@ -617,6 +694,7 @@
     loadPacks().then(() => { $('homeMsg').textContent = ''; applyLang(); });
     $('langFr').addEventListener('click', () => { L = 'fr'; applyLang(); refreshWalls(); });
     $('langEn').addEventListener('click', () => { L = 'en'; applyLang(); refreshWalls(); });
+    ['subjectSel', 'levelSel'].forEach(id => $(id).addEventListener('change', () => { renderPackSelect(); refreshWalls(); }));
     $('packSel').addEventListener('change', () => {
       S.pack = S.packs.find(p => p.id === $('packSel').value) || null;
       refreshWalls();

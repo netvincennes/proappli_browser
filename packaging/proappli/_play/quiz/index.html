@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quiz ProAppli — multijoueur Nostr</title>
-<link rel="stylesheet" href="quiz.css">
+<link rel="stylesheet" href="quiz.css?v=2">
 </head>
 <body>
 <div class="wrap">
@@ -16,6 +16,13 @@
 <section id="home" class="panel">
   <h1 data-i18n="title">Quiz multijoueur</h1>
   <p class="muted" data-i18n="intro"></p>
+  <div class="row" id="identity"></div>
+  <div class="row">
+    <label for="subjectSel" data-i18n="subject"></label>
+    <select id="subjectSel"></select>
+    <label for="levelSel" data-i18n="level"></label>
+    <select id="levelSel"></select>
+  </div>
   <div class="row">
     <label for="packSel" data-i18n="pack"></label>
     <select id="packSel"></select>
@@ -72,7 +79,7 @@
 
 <div id="toast" class="toast hidden"></div>
 </div>
-<script src="../sdk/pbgames.js?v=1.6.0"></script>
-<script src="quiz.js"></script>
+<script src="../sdk/pbgames.js?v=1.7.0"></script>
+<script src="quiz.js?v=3"></script>
 </body>
 </html>

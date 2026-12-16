@@ -488,7 +488,7 @@
 
 
   // ---------------------------------------------------------------- avatars
-  // Avatar généré : identicon déterministe à partir du npub/pubkey (aucun réseau).
+  // Avatars générés localement (aucun réseau). identicon() reste pour compatibilité.
   function hash32(str) {
     let h = 2166136261 >>> 0;
     const s = String(str || '');
@@ -517,6 +517,51 @@
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
 
+  // Avatar « Open Peeps » : le même dessin que le navigateur Private Browser crée pour
+  // chaque profil Nostr (core/avatars.py, graine = npub). Même calcul, même SVG.
+  const PEEPS_PAL = [
+    ['#FDE68A', '#1F2937', '#F59E0B', '#FFF7ED'], ['#BFDBFE', '#1E3A8A', '#60A5FA', '#EFF6FF'],
+    ['#FBCFE8', '#831843', '#F472B6', '#FDF2F8'], ['#BBF7D0', '#14532D', '#34D399', '#F0FDF4'],
+    ['#DDD6FE', '#4C1D95', '#A78BFA', '#F5F3FF'], ['#FED7AA', '#7C2D12', '#FB923C', '#FFF7ED'],
+    ['#E5E7EB', '#111827', '#9CA3AF', '#F9FAFB'], ['#99F6E4', '#134E4A', '#2DD4BF', '#F0FDFA']];
+  const PEEPS_SKIN = ['#F5D0C5', '#EAC2A2', '#D8A37A', '#C68E6A', '#F2D6C9'];
+  const peepsCache = {};
+  function openPeepsSvg(seed) {
+    const d = sha256(new TextEncoder().encode('open-peeps:' + seed));
+    const pick = (i, n) => d[i % d.length] % n;
+    const pal = PEEPS_PAL[pick(0, PEEPS_PAL.length)];
+    const bg = pal[3], ink = pal[1], accent = pal[2], paper = pal[0];
+    const skin = PEEPS_SKIN[pick(2, PEEPS_SKIN.length)];
+    const P = ["<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128' width='128' height='128'>" +
+      "<rect width='128' height='128' rx='24' fill='" + bg + "'/>"];
+    P.push("<path d='M34 126 C34 96 46 86 64 86 C82 86 94 96 94 126Z' fill='" + accent + "'/>");
+    P.push("<path d='M50 86 L64 110 L78 86' fill='none' stroke='" + paper + "' stroke-width='2'/>");
+    P.push("<circle cx='64' cy='54' r='24' fill='" + skin + "' stroke='" + ink + "' stroke-width='2'/>");
+    const hair = pick(4, 4);
+    if (hair === 0) P.push("<path d='M42 50 C42 34 52 28 64 28 C76 28 86 34 86 50' fill='none' stroke='" + ink + "' stroke-width='4' stroke-linecap='round'/>");
+    else if (hair === 1) P.push("<path d='M41 56 C41 34 52 26 64 26 C76 26 87 34 87 56 C83 40 74 36 64 36 C54 36 45 40 41 56Z' fill='" + ink + "'/>");
+    else if (hair === 2) {
+      P.push("<path d='M44 44 C50 28 78 28 84 44' fill='none' stroke='" + ink + "' stroke-width='5' stroke-linecap='round'/>");
+      P.push("<circle cx='40' cy='52' r='5' fill='none' stroke='" + ink + "' stroke-width='2'/><circle cx='88' cy='52' r='5' fill='none' stroke='" + ink + "' stroke-width='2'/>");
+    } else P.push("<path d='M40 52 C40 30 52 24 64 24 C76 24 88 30 88 52' fill='" + ink + "'/>");
+    const eye = pick(5, 3);
+    if (eye === 0) P.push("<circle cx='56' cy='56' r='2.5' fill='" + ink + "'/><circle cx='72' cy='56' r='2.5' fill='" + ink + "'/>");
+    else if (eye === 1) P.push("<path d='M52 56 Q56 52 60 56' fill='none' stroke='" + ink + "' stroke-width='2'/><path d='M68 56 Q72 52 76 56' fill='none' stroke='" + ink + "' stroke-width='2'/>");
+    else P.push("<circle cx='56' cy='56' r='3' fill='none' stroke='" + ink + "' stroke-width='2'/><circle cx='72' cy='56' r='3' fill='none' stroke='" + ink + "' stroke-width='2'/>");
+    P.push("<path d='M64 58 L61 66 L66 66' fill='none' stroke='" + ink + "' stroke-width='1.8' stroke-linejoin='round'/>");
+    const smile = 64 + pick(6, 6);
+    P.push("<path d='M56 72 Q64 " + (smile + 10) + " 72 72' fill='none' stroke='" + ink + "' stroke-width='2' stroke-linecap='round'/>");
+    P.push('</svg>');
+    return P.join('');
+  }
+  /** Avatar Nostr calculé (data: URI). Graine : le npub, comme dans le navigateur. */
+  function nostrAvatar(pubkeyOrSeed) {
+    let seed = String(pubkeyOrSeed || 'anon');
+    if (/^[a-f0-9]{64}$/i.test(seed)) { try { seed = npubEncode(seed.toLowerCase()); } catch (e) {} }
+    if (!peepsCache[seed]) peepsCache[seed] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(openPeepsSvg(seed));
+    return peepsCache[seed];
+  }
+
   function escapeAttr(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
@@ -532,14 +577,14 @@
     };
   }
 
-  /** HTML d'un avatar : photo publiée si elle existe, sinon identicon ; + sceau npub en petit. */
+  /** HTML d'un avatar : photo publiée si elle existe, sinon avatar Nostr calculé ; + sceau npub en petit. */
   function avatarHtml(pubkey, opts) {
     const o = opts || {};
     const size = Math.max(16, Number(o.size) || 28);
     const seed = pubkey || o.name || 'anon';
     const pic = String(o.picture || '').trim();
     const hasPic = /^https?:\/\//i.test(pic);
-    const seal = identicon(seed, size);
+    const seal = nostrAvatar(seed);
     const radius = Math.round(size / 3);
     const main = hasPic ? pic : seal;
     const img = '<img src="' + escapeAttr(main) + '" alt="" loading="lazy" ' +
@@ -575,8 +620,12 @@
 .pbgu-pts{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
 .pbgu-title{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8;margin:0 0 6px}
 .pbgu-msg{font-size:11px;color:#94a3b8;margin-top:6px}
-.pbgu-cta{margin-top:8px;background:#111c2e;border:1px solid #2c3e57;border-left:4px solid #38bdf8;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.45);padding:10px 12px;max-width:300px}
+.pbgu-cta{position:relative;margin-top:8px;background:#111c2e;border:1px solid #2c3e57;border-left:4px solid #38bdf8;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.45);padding:10px 30px 10px 12px;max-width:300px}
+.pbgu-cta[hidden]{display:none}
 .pbgu-cta b{font-size:13px;display:block;margin-bottom:3px}
+.pbgu-cta-x{position:absolute;top:5px;right:6px;width:24px;height:24px;border:0;border-radius:7px;background:transparent;color:#94a3b8;font:18px/1 system-ui;cursor:pointer}
+.pbgu-cta-x:hover{background:#1e293b;color:#e2e8f0}
+.pbgu-npub.pbgu-lien{cursor:pointer;text-decoration:underline dotted}
 .pbgu-cta p{margin:0 0 6px;font-size:12px;color:#cbd5e1}
 .pbgu-cta ul{margin:0 0 8px 16px;padding:0;font-size:11px;color:#94a3b8}
 .pbgu-cta li{margin:2px 0}
@@ -598,6 +647,9 @@
     style.textContent = UI_STYLE;
     document.documentElement.appendChild(style);
 
+    // L'encart « Créez votre profil Nostr » se ferme ; le choix est retenu 30 jours.
+    const CTA_KEY = 'pbgames.cta.ferme';
+    const ctaFerme = () => { try { return Date.now() - Number(localStorage.getItem(CTA_KEY) || 0) < 30 * 864e5; } catch (e) { return false; } };
     const inPB = (() => { try { return !!(window.__pb_profile) || !!(window.nostr && window.nostr._isPrivateBrowser); } catch (e) { return false; } })();
     const canPublish = inPB ? (!!prof.pubkey && window.__pb_nostr_can_sign !== false) : hasSigner();
     let ctaHtml = '';
@@ -607,7 +659,8 @@
         : '<a class="pbgu-cta-btn" href="https://proappli.com/appli/webpages/desktop.php" target="_blank" rel="noopener">' + esc(txt('Installer Private Browser (gratuit)', 'Install Private Browser (free)')) + '</a>' +
           '<div class="pbgu-cta-note">' + esc(txt('Le profil Nostr se crée dans Private Browser, sur votre ordinateur, sans e-mail ni mot de passe.', 'Your Nostr profile is created inside Private Browser, on your computer, with no email or password.')) + '</div>';
       ctaHtml =
-        '<div class="pbgu-cta">' +
+        '<div class="pbgu-cta"' + (ctaFerme() ? ' hidden' : '') + '>' +
+          '<button class="pbgu-cta-x" type="button" title="' + esc(txt('Fermer', 'Close')) + '" aria-label="' + esc(txt('Fermer', 'Close')) + '">×</button>' +
           '<b>' + esc(txt('Créez votre profil Nostr', 'Create your Nostr profile')) + '</b>' +
           '<p>' + esc(txt('Gratuit, sans e-mail ni mot de passe, stocké sur votre appareil. Vos scores signés apparaissent au classement avec votre pseudo et votre avatar.',
                           'Free, no email or password, stored on your device. Your signed scores appear on the leaderboard with your nickname and avatar.')) + '</p>' +
@@ -642,6 +695,18 @@
     nmEl.textContent = prof.name || txt('Invité', 'Guest');
     npEl.textContent = myNpub ? npubShort(myNpub) : txt('sans profil Nostr', 'no Nostr profile');
     titleEl.textContent = txt('Meilleurs scores', 'Top scores');
+
+    const cta = wrap.querySelector('.pbgu-cta');
+    if (cta) {
+      cta.querySelector('.pbgu-cta-x').addEventListener('click', () => {
+        cta.hidden = true;
+        try { localStorage.setItem(CTA_KEY, String(Date.now())); } catch (e) { /* stockage refusé : fermé pour cette page */ }
+      });
+      // « sans profil Nostr » rouvre l'encart
+      npEl.classList.add('pbgu-lien');
+      npEl.title = txt('Pourquoi créer un profil ?', 'Why create a profile?');
+      npEl.addEventListener('click', () => { cta.hidden = !cta.hidden; });
+    }
 
     async function refresh() {
       if (!panel.classList.contains('open')) return;
@@ -698,11 +763,11 @@
 
 
   window.PBGames = {
-    version: '1.6.0',
+    version: '1.7.0',
     npubEncode, npubShort,
     schnorrVerify, verifyEvent, eventId,
     who, hasSigner, randomNonce, signChallenge, verifyChallenge,
-    profile, avatarHtml, identicon, ui: makeGameUI,
+    profile, avatarHtml, identicon, nostrAvatar, openPeepsSvg, ui: makeGameUI,
     Net: makeNet, makeNet,
     Scores: makeScores(), makeScores,
     utils: { hexToBytes, bytesToHex, mod, sha256 }

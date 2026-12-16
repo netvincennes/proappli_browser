@@ -1,6 +1,156 @@
 {
  "packs": [
-  {"id": "remedes-naturels", "file": "remedes-naturels.table.md"},
-  {"id": "tests-logiques", "file": "tests-logiques.table.md"}
+  {
+   "id": "remedes-naturels",
+   "file": "remedes-naturels.table.md",
+   "title": "Remèdes naturels simples",
+   "title_en": "Simple natural remedies",
+   "matiere": "culture-generale",
+   "niveau": "tous"
+  },
+  {
+   "id": "tests-logiques",
+   "file": "tests-logiques.table.md",
+   "title": "Tests logiques et problèmes",
+   "title_en": "Logic tests and puzzles",
+   "matiere": "logique",
+   "niveau": "tous"
+  },
+  {
+   "id": "premiers-secours",
+   "file": "premiers-secours.table.md",
+   "title": "Premiers secours : les bons gestes",
+   "title_en": "First aid: the right moves",
+   "matiere": "premiers-secours",
+   "niveau": "tous"
+  },
+  {
+   "id": "histoire-primaire",
+   "file": "histoire-primaire.table.md",
+   "title": "Histoire — primaire (CM1-CM2)",
+   "title_en": "History — primary school (age 9-11)",
+   "matiere": "histoire",
+   "niveau": "primaire"
+  },
+  {
+   "id": "histoire-college",
+   "file": "histoire-college.table.md",
+   "title": "Histoire — collège (6e-3e)",
+   "title_en": "History — middle school (age 11-15)",
+   "matiere": "histoire",
+   "niveau": "college"
+  },
+  {
+   "id": "histoire-lycee",
+   "file": "histoire-lycee.table.md",
+   "title": "Histoire — lycée (2de-Tle)",
+   "title_en": "History — high school (age 15-18)",
+   "matiere": "histoire",
+   "niveau": "lycee"
+  },
+  {
+   "id": "geographie-primaire",
+   "file": "geographie-primaire.table.md",
+   "title": "Géographie — primaire (CM1-CM2)",
+   "title_en": "Geography — primary school (age 9-11)",
+   "matiere": "geographie",
+   "niveau": "primaire"
+  },
+  {
+   "id": "geographie-college",
+   "file": "geographie-college.table.md",
+   "title": "Géographie — collège (6e-3e)",
+   "title_en": "Geography — middle school (age 11-15)",
+   "matiere": "geographie",
+   "niveau": "college"
+  },
+  {
+   "id": "geographie-lycee",
+   "file": "geographie-lycee.table.md",
+   "title": "Géographie — lycée (2de-Tle)",
+   "title_en": "Geography — high school (age 15-18)",
+   "matiere": "geographie",
+   "niveau": "lycee"
+  },
+  {
+   "id": "maths-primaire",
+   "file": "maths-primaire.table.md",
+   "title": "Mathématiques — primaire (CM1-CM2)",
+   "title_en": "Maths — primary school (age 9-11)",
+   "matiere": "maths",
+   "niveau": "primaire"
+  },
+  {
+   "id": "maths-college",
+   "file": "maths-college.table.md",
+   "title": "Mathématiques — collège (6e-3e)",
+   "title_en": "Maths — middle school (age 11-15)",
+   "matiere": "maths",
+   "niveau": "college"
+  },
+  {
+   "id": "maths-lycee",
+   "file": "maths-lycee.table.md",
+   "title": "Mathématiques — lycée (2de-Tle)",
+   "title_en": "Maths — high school (age 15-18)",
+   "matiere": "maths",
+   "niveau": "lycee"
+  },
+  {
+   "id": "sciences-primaire",
+   "file": "sciences-primaire.table.md",
+   "title": "Sciences — primaire (CM1-CM2)",
+   "title_en": "Science — primary school (age 9-11)",
+   "matiere": "sciences",
+   "niveau": "primaire"
+  },
+  {
+   "id": "biologie-college",
+   "file": "biologie-college.table.md",
+   "title": "Biologie (SVT) — collège (6e-3e)",
+   "title_en": "Biology — middle school (age 11-15)",
+   "matiere": "biologie",
+   "niveau": "college"
+  },
+  {
+   "id": "biologie-lycee",
+   "file": "biologie-lycee.table.md",
+   "title": "Biologie (SVT) — lycée (2de-Tle)",
+   "title_en": "Biology — high school (age 15-18)",
+   "matiere": "biologie",
+   "niveau": "lycee"
+  },
+  {
+   "id": "physique-college",
+   "file": "physique-college.table.md",
+   "title": "Physique — collège (5e-3e)",
+   "title_en": "Physics — middle school (age 12-15)",
+   "matiere": "physique",
+   "niveau": "college"
+  },
+  {
+   "id": "physique-lycee",
+   "file": "physique-lycee.table.md",
+   "title": "Physique — lycée (2de-Tle)",
+   "title_en": "Physics — high school (age 15-18)",
+   "matiere": "physique",
+   "niveau": "lycee"
+  },
+  {
+   "id": "chimie-college",
+   "file": "chimie-college.table.md",
+   "title": "Chimie — collège (5e-3e)",
+   "title_en": "Chemistry — middle school (age 12-15)",
+   "matiere": "chimie",
+   "niveau": "college"
+  },
+  {
+   "id": "chimie-lycee",
+   "file": "chimie-lycee.table.md",
+   "title": "Chimie — lycée (2de-Tle)",
+   "title_en": "Chemistry — high school (age 15-18)",
+   "matiere": "chimie",
+   "niveau": "lycee"
+  }
  ]
 }

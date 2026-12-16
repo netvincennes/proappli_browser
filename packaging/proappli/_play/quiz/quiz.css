@@ -58,3 +58,7 @@ select,input{background:#0b1220;border:1px solid var(--border);color:var(--text)
 .prow .wname b{font-size:15px}
 .prow .wpts{font-size:18px}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#111c2e;border:1px solid var(--accent);border-radius:12px;padding:9px 14px;font-size:14px;z-index:50}
+/* Listes déroulantes : style sombre forcé (certains moteurs, dont WebKitGTK, dessinent sinon un fond clair) */
+select{-webkit-appearance:none;appearance:none;padding-right:34px;cursor:pointer;
+  background:#0b1220 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2394a3b8' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center}
+select option{background:#0b1220;color:#e5e7eb}

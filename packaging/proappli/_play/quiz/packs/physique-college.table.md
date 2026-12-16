@@ -1,0 +1,29 @@
+---
+type: quiz
+title: Physique — collège (5e-3e)
+title_en: Physics — middle school (age 12-15)
+lang: fr,en
+matiere: physique
+niveau: college
+categorie: sciences
+difficulte: 2
+licence: CC-BY-SA
+note: Électricité, lumière, son, vitesse, énergie.
+note_en: Electricity, light, sound, speed, energy.
+---
+| id | type | question | options | correcte | explication | question_en | options_en | correcte_en | explication_en | difficulte |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | qcm_simple | Quelle est l'unité de la tension électrique ? | L'ohm,L'ampère,Le volt,Le watt | Le volt | On la mesure avec un voltmètre, branché en dérivation. | What is the unit of voltage? | The ohm,The ampere,The volt,The watt | The volt | It is measured with a voltmeter connected in parallel. | 1 |
+| 2 | qcm_simple | Quelle est l'unité de l'intensité du courant électrique ? | Le joule,L'ampère,Le watt,Le volt | L'ampère | On la mesure avec un ampèremètre, branché en série. | What is the unit of electric current? | The joule,The ampere,The watt,The volt | The ampere | It is measured with an ammeter connected in series. | 1 |
+| 3 | qcm_simple | Quelle relation exprime la loi d'Ohm ? | U = R × I,U = R + I,R = U × I,I = U × R | U = R × I | La tension aux bornes d'une résistance est proportionnelle à l'intensité. | Which equation expresses Ohm's law? | U = R × I,U = R + I,R = U × I,I = U × R | U = R × I | The voltage across a resistor is proportional to the current. | 2 |
+| 4 | qcm_simple | Quelle est la vitesse de la lumière dans le vide ? | Environ 3 000 km/s,Environ 340 m/s,Environ 300 km/h,Environ 300 000 km/s | Environ 300 000 km/s | La lumière du Soleil met environ 8 minutes à nous parvenir. | What is the speed of light in a vacuum? | About 3000 km/s,About 340 m/s,About 300 km/h,About 300000 km/s | About 300000 km/s | Sunlight takes about 8 minutes to reach us. | 2 |
+| 5 | qcm_simple | Quelle est la vitesse du son dans l'air ? | Environ 34 m/s,Environ 300 000 km/s,Environ 340 m/s,Environ 3 400 km/s | Environ 340 m/s | C'est pourquoi on voit l'éclair avant d'entendre le tonnerre. | What is the speed of sound in air? | About 34 m/s,About 300000 km/s,About 340 m/s,About 3400 km/s | About 340 m/s | That is why we see lightning before we hear thunder. | 2 |
+| 6 | qcm_simple | Une voiture parcourt 150 km en 2 heures. Quelle est sa vitesse moyenne ? | 50 km/h,300 km/h,75 km/h,152 km/h | 75 km/h | Vitesse = distance ÷ durée = 150 ÷ 2 = 75 km/h. | A car travels 150 km in 2 hours. What is its average speed? | 50 km/h,300 km/h,75 km/h,152 km/h | 75 km/h | Speed = distance ÷ time = 150 ÷ 2 = 75 km/h. | 1 |
+| 7 | qcm_simple | Le son peut-il se propager dans le vide ? | Non,Seulement s'il est aigu,Seulement s'il est très fort,Oui | Non | Le son a besoin d'un milieu matériel (air, eau, solide). Dans l'espace, il n'y a pas de son. | Can sound travel through a vacuum? | No,Only if it is high-pitched,Only if it is very loud,Yes | No | Sound needs a material medium (air, water, solid). In space there is no sound. | 2 |
+| 8 | qcm_simple | Quelle est l'unité de l'énergie dans le Système international ? | Le volt,Le watt,Le newton,Le joule | Le joule | Le watt mesure une puissance, c'est-à-dire une énergie par seconde. | What is the SI unit of energy? | The volt,The watt,The newton,The joule | The joule | The watt measures power, that is energy per second. | 1 |
+| 9 | qcm_simple | Sur la Lune, la masse d'un astronaute… | Est six fois plus petite,Double,Reste la même,Devient nulle | Reste la même | C'est son poids qui est environ six fois plus faible : la masse ne dépend pas du lieu. | On the Moon, an astronaut's mass… | Is six times smaller,Doubles,Stays the same,Becomes zero | Stays the same | It is the weight that is about six times lower: mass does not depend on location. | 2 |
+| 10 | qcm_simple | Dans un circuit en série, une lampe grille. Que deviennent les autres ? | Elles s'éteignent,Elles clignotent,Rien ne change,Elles brillent plus fort | Elles s'éteignent | Le circuit est ouvert : le courant ne passe plus nulle part. | In a series circuit, one bulb blows. What happens to the others? | They go out,They flicker,Nothing changes,They shine brighter | They go out | The circuit is open: current no longer flows anywhere. | 1 |
+| 11 | qcm_simple | Quelle est l'unité de la puissance ? | Le kilogramme,Le watt,Le joule,L'ampère | Le watt | Une ampoule de 10 W consomme 10 joules par seconde. | What is the unit of power? | The kilogram,The watt,The joule,The ampere | The watt | A 10 W bulb uses 10 joules per second. | 1 |
+| 12 | qcm_simple | Laquelle de ces sources d'énergie est renouvelable ? | Le pétrole,Le gaz naturel,Le charbon,Le soleil | Le soleil | Les énergies fossiles mettent des millions d'années à se former. | Which of these energy sources is renewable? | Oil,Natural gas,Coal,The sun | The sun | Fossil fuels take millions of years to form. | 1 |
+| 13 | qcm_simple | En haute montagne, l'eau bout… | À moins de 100 °C,Toujours à 100 °C,Elle ne bout plus,À plus de 100 °C | À moins de 100 °C | La pression de l'air y est plus faible, donc l'eau bout plus tôt : vers 85 °C au sommet du mont Blanc. | High in the mountains, water boils… | Below 100 °C,Always at 100 °C,It no longer boils,Above 100 °C | Below 100 °C | Air pressure is lower, so water boils sooner: around 85 °C on top of Mont Blanc. | 3 |
+| 14 | qcm_simple | Que donne la lumière blanche qui traverse un prisme ? | Une lumière noire,Seulement de la chaleur,Une seule couleur rouge,Un spectre de couleurs | Un spectre de couleurs | La lumière blanche est un mélange de couleurs, séparées par le prisme comme dans un arc-en-ciel. | What does white light passing through a prism give? | Black light,Only heat,A single red colour,A spectrum of colours | A spectrum of colours | White light is a mix of colours, split by the prism as in a rainbow. | 1 |
