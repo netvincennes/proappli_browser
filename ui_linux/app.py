@@ -3713,7 +3713,7 @@ class PrivateBrowser(Gtk.Window):
         add_item(m_view, "Fil public Nostr (notes, articles, abonnements)", lambda: self.open_url('pb://feed'))
         add_item(m_view, "Petites annonces Nostr (NIP-99)", lambda: self.open_url('pb://ads'))
         add_item(m_view, "Contacts (notes + score de confiance)", lambda: self.open_url('pb://contacts'))
-        add_item(m_view, "Soutenir le projet (don Lightning)", lambda: self.open_url('pb://donate'))
+        add_item(m_view, "Soutenir le projet", lambda: self.open_url('pb://donate'))
         add_item(m_view, "Vidéos (pb://videos, expérimental)", lambda: self.open_url('pb://videos'))
         add_item(m_view, "Plein écran (F11)", lambda: self.set_game_fullscreen(not self._fs_mode))
         add_item(m_view, "Zoom + (basique)", lambda: self._adjust_zoom(0.1))
@@ -4558,6 +4558,25 @@ code{{background:#f3f4f6;padding:8px 10px;border-radius:8px;word-break:break-all
         name = (getattr(self.settings, "donation_name", "") or "Proappli").strip()
         lud16 = (getattr(self.settings, "donation_lud16", "") or "").strip()
         npub = (getattr(self.settings, "donation_npub", "") or "").strip()
+        import re as _re
+
+        def _https(v):
+            v = (v or "").strip()
+            return v if _re.match(r"^https://[^\s'\"<>]+$", v) else ""
+
+        card_url = _https(getattr(self.settings, "donation_card_url", ""))
+        monthly = []
+        for item in (getattr(self.settings, "donation_monthly_links", None) or []):
+            try:
+                amt, url = str(item[0]).strip(), _https(item[1])
+            except Exception:
+                continue
+            if url and _re.match(r"^\d{1,4}([.,]\d{1,2})?$", amt):
+                monthly.append((amt, url))
+        portal_url = _https(getattr(self.settings, "donation_portal_url", ""))
+        btc = (getattr(self.settings, "donation_btc", "") or "").strip()
+        if not _re.match(r"^(bc1[02-9ac-hj-np-z]{8,87}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$", btc):
+            btc = ""
 
         def tr(fr, en):
             return fr if lang != "en" else en
@@ -4600,6 +4619,51 @@ code{{background:#f3f4f6;padding:8px 10px;border-radius:8px;word-break:break-all
                 f"<button class='btn' type='button' onclick=\"pbDonateCopy('donate-npub')\">{html.escape(tr('Copier le npub', 'Copy npub'))}</button>"
                 f"</div>"
                 f"<p class='note'>{html.escape(tr('Ces informations sont publiques : adresse Lightning et npub. Aucune clé privée, aucun mot de passe, aucun secret n’est affiché ni nécessaire pour donner.', 'This information is public: Lightning address and npub. No private key, password or secret is shown or needed to donate.'))}</p>"
+            )
+
+        card_btns = ""
+        if card_url:
+            card_btns += (f"<a class='btn primary' href='{html.escape(card_url, quote=True)}' rel='noopener'>"
+                          f"{html.escape(tr('💳 Faire un don (montant libre)', '💳 Donate (any amount)'))}</a> ")
+        monthly_btns = "".join(
+            f"<a class='btn primary' href='{html.escape(url, quote=True)}' rel='noopener'>"
+            f"{html.escape(tr(f'🔁 {amt} € / mois', f'🔁 €{amt} / month'))}</a> "
+            for amt, url in monthly)
+        card_html = ""
+        if card_btns or monthly_btns:
+            portal = ""
+            if monthly_btns and portal_url:
+                portal = (f" <a href='{html.escape(portal_url, quote=True)}' rel='noopener'>"
+                          f"{html.escape(tr('Gérer ou arrêter mon soutien', 'Manage or stop my support'))}</a>")
+            card_html = (
+                "<div class='card'>"
+                f"<h2>{html.escape(tr('Carte bancaire, Apple Pay, Google Pay', 'Card, Apple Pay, Google Pay'))}</h2>"
+                + (f"<h3>{html.escape(tr('Soutien mensuel', 'Monthly support'))}</h3>"
+                   f"<p class='note'>{html.escape(tr('Le plus utile : un petit montant régulier permet de prévoir l’hébergement et le développement.', 'Most helpful: a small regular amount lets us plan hosting and development.'))}</p>"
+                   f"<div class='addr'>{monthly_btns}</div>" if monthly_btns else "")
+                + (f"<h3>{html.escape(tr('Don ponctuel', 'One-off donation'))}</h3>"
+                   f"<div class='addr'>{card_btns}</div>" if card_btns else "")
+                + "<ul>"
+                f"<li>{html.escape(tr('Le paiement se fait sur la page sécurisée de Stripe : Private Browser ne voit jamais votre carte.', 'Payment happens on Stripe’s secure page: Private Browser never sees your card.'))}</li>"
+                + (f"<li>{html.escape(tr('Le soutien mensuel s’arrête quand vous voulez, en un clic.', 'Monthly support can be stopped whenever you like, in one click.'))}{portal}</li>" if monthly_btns else "")
+                + "</ul></div>"
+            )
+
+        btc_html = ""
+        if btc:
+            btc_qr = self._nostr_qr_data_uri("bitcoin:" + btc)
+            btc_qr_html = (f"<img src='{btc_qr}' alt='QR bitcoin' style='width:190px;height:190px;border-radius:14px;"
+                           "border:1px solid var(--border);background:#fff;padding:8px'/>") if btc_qr else ""
+            btc_html = (
+                "<div class='card'>"
+                f"<h2>{html.escape(tr('Don en bitcoin (on-chain)', 'Bitcoin donation (on-chain)'))}</h2>"
+                f"<p>{html.escape(tr('Pour un montant plus important ou depuis un wallet sans Lightning. Les frais de réseau sont payés par l’envoyeur.', 'For a larger amount or from a wallet without Lightning. Network fees are paid by the sender.'))}</p>"
+                "<div class='addr'>"
+                f"<code id='donate-btc'>{html.escape(btc)}</code>"
+                f"<button class='btn' type='button' onclick=\"pbDonateCopy('donate-btc')\">{html.escape(tr('Copier l’adresse', 'Copy address'))}</button>"
+                "</div>"
+                f"<div class='qr'>{btc_qr_html}<div class='note'>{html.escape(tr('Scannez avec votre wallet Bitcoin.', 'Scan with your Bitcoin wallet.'))}</div></div>"
+                "</div>"
             )
 
         copy_js = """<script>
@@ -4650,13 +4714,15 @@ function pbDonateCopy(id){
     <p class="muted">{html.escape(intro)}</p>
   </div>
 
+  {card_html}
+
   <div class="card">
-    <h2>{html.escape(tr('Deux façons de donner', 'Two ways to donate'))}</h2>
-    <p class="note">{html.escape(tr('Les deux arrivent sur la même adresse Lightning. Choisissez selon que vous voulez un don discret ou un soutien public.', 'Both go to the same Lightning address. Choose a discreet donation or a public show of support.'))}</p>
+    <h2>Bitcoin</h2>
+    <p class="note">{html.escape(tr('En Lightning (instantané, frais minimes) ou sur la chaîne Bitcoin. Un don discret ou un zap public, au choix.', 'Over Lightning (instant, tiny fees) or on the Bitcoin chain. A discreet donation or a public zap, your choice.'))}</p>
   </div>
 
   <div class="card">
-    <h2>1. {html.escape(tr('Don discret (Lightning)', 'Discreet donation (Lightning)'))}</h2>
+    <h2>{html.escape(tr('Don discret (Lightning)', 'Discreet donation (Lightning)'))}</h2>
     <p>{html.escape(tr('Envoyez le montant de votre choix à cette adresse Lightning. Rien n’est publié sur Nostr : le montant et votre identité ne sont pas rendus publics.', 'Send any amount to this Lightning address. Nothing is published on Nostr: the amount and your identity are not made public.'))}</p>
     <ul>
       <li>{html.escape(tr('Aucun montant publié sur Nostr.', 'No amount published on Nostr.'))}</li>
@@ -4675,8 +4741,10 @@ function pbDonateCopy(id){
     </div>
   </div>
 
+  {btc_html}
+
   <div class="card">
-    <h2>2. {html.escape(tr('Don public (Zap Nostr)', 'Public donation (Nostr zap)'))}</h2>
+    <h2>{html.escape(tr('Don public (Zap Nostr)', 'Public donation (Nostr zap)'))}</h2>
     <p>{html.escape(tr('Un zap est un paiement Lightning signé par votre compte Nostr. Le montant et votre npub sont publiés : c’est un soutien visible et remercié publiquement.', 'A zap is a Lightning payment signed by your Nostr account. The amount and your npub are published: it is a visible, publicly acknowledged show of support.'))}</p>
     <ul>
       <li>{html.escape(tr('Signé par votre compte Nostr actif.', 'Signed by your active Nostr account.'))}</li>

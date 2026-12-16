@@ -54,6 +54,15 @@ class Settings:
     donation_name: str = "Proappli"
     donation_lud16: str = "proappli@blink.sv"
     donation_npub: str = "npub1jj9cn042kzz3gczm4k6j9awzl448xzprj6jnmyq9wawxzuyqz5rsh4rp34"
+    donation_btc: str = "bc1ptsplky6qxd557h3r2w3khj5waje7f0wleff3exa29rgwks94u2us8hpxe8"  # on-chain (Blink) ; vide = section masquée
+    # Carte bancaire (Stripe, compte Espace Informatique de Vincennes) : liens publics.
+    donation_card_url: str = "https://buy.stripe.com/bJecN5dOv6xK442a7f9sk04"   # don ponctuel, montant libre
+    donation_monthly_links: List[List[str]] = field(default_factory=lambda: [
+        ["3", "https://buy.stripe.com/aFacN539Re0c8ki3IR9sk05"],
+        ["5", "https://buy.stripe.com/9B68wPbGn09mfMKgvD9sk06"],
+        ["10", "https://buy.stripe.com/5kQbJ1cKr5tGfMKgvD9sk07"],
+    ])
+    donation_portal_url: str = "https://billing.stripe.com/p/login/cNi6oHbGn9JW7ge93b9sk00"  # gérer / arrêter
     language: str = "auto"  # auto|fr|en (extensible)
     onboarding_done: bool = False  # assistant de démarrage affiché ?
     whitelist: List[str] = field(default_factory=list)
