@@ -571,6 +571,7 @@
       '<span class="wnpub">' + (r.info.pubkey ? esc(PBGames.npubShort(PBGames.npubEncode(r.info.pubkey))) : '') + '</span></span>' +
       '<span class="wpts">' + r.score + '</span></div>').join('');
     show('end');
+    try { if (window.PBGames && PBGames.supportNudge) PBGames.supportNudge(); } catch (e) {}
     const myScore = S.scores[S.myPid] || 0;
     const myCorrect = S.correct[S.myPid] || 0;
     $('endMsg').textContent = '';

@@ -116,7 +116,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 <p class="muted">Premier à 5 éliminations. L’hôte arbitre la partie (relance avec <b>R</b>). Si l’hôte quitte, la partie s’arrête.</p>
 </div>
 
-<script src="../sdk/pbgames.js?v=1.7.0"></script>
+<script src="../sdk/pbgames.js?v=1.8.0"></script>
 <script>
 (function () {
   'use strict';
@@ -499,6 +499,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
     const scores = Object.values(game.players).map(p => p.score).sort((a, b) => b - a);
     $('winner').textContent = '🏆 ' + nm + ' gagne ' + scores[0] + ' – ' + (scores[1] || 0);
     $('winner').classList.remove('hidden');
+    try { if (window.PBGames && PBGames.supportNudge) PBGames.supportNudge(); } catch (e) {}
     submitMyScore();
   }
 

@@ -634,6 +634,40 @@
 .pbgu-cta-note{font-size:11px;color:#94a3b8}
 `;
 
+  // ------------------------------------------------------- soutien
+  // Petit encart « Soutenir » en fin de partie : à partir de la 2e partie de la session,
+  // au plus une fois tous les 3 jours, fermable. Dans Private Browser : page pb://donate.
+  const SOUTIEN_KEY = 'pbgames.soutien.vu';
+  function supportNudge() {
+    try {
+      const n = Number(sessionStorage.getItem('pbgames.parties') || 0) + 1;
+      sessionStorage.setItem('pbgames.parties', String(n));
+      if (n < 2) return false;
+      if (Date.now() - Number(localStorage.getItem(SOUTIEN_KEY) || 0) < 3 * 864e5) return false;
+      localStorage.setItem(SOUTIEN_KEY, String(Date.now()));
+    } catch (e) { return false; }
+    if (document.querySelector('.pbgs')) return false;
+    const fr = (() => { try { return (navigator.language || 'fr').toLowerCase().startsWith('fr'); } catch (e) { return true; } })();
+    const txt = (f, e) => (fr ? f : e);
+    const inPB = !!window.__pb_profile || !!(window.nostr && window.nostr._isPrivateBrowser);
+    const href = inPB ? 'pb://donate' : 'https://proappli.com/_play/soutenir.html';
+    const box = document.createElement('div');
+    box.className = 'pbgs';
+    box.setAttribute('role', 'dialog');
+    box.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483001;max-width:290px;background:#111c2e;color:#e2e8f0;' +
+      'border:1px solid #2c3e57;border-left:4px solid #f472b6;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.45);' +
+      'padding:10px 32px 10px 12px;font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif';
+    box.innerHTML =
+      '<button type="button" aria-label="' + escapeAttr(txt('Fermer', 'Close')) + '" style="position:absolute;top:5px;right:6px;width:24px;height:24px;border:0;border-radius:7px;background:transparent;color:#94a3b8;font:18px/1 system-ui;cursor:pointer">×</button>' +
+      '<b style="display:block;margin-bottom:3px">💙 ' + escapeAttr(txt('Vous aimez ce jeu ?', 'Enjoying this game?')) + '</b>' +
+      '<span style="font-size:12px;color:#cbd5e1">' + escapeAttr(txt('Il est gratuit, sans pub ni pistage. Un petit soutien nous aide à continuer.', 'It is free, with no ads or tracking. A small contribution helps us keep going.')) + '</span><br>' +
+      '<a href="' + href + '" target="_blank" rel="noopener" style="display:inline-block;margin-top:7px;background:#f472b6;color:#2a0a1a;font-weight:700;text-decoration:none;border-radius:9px;padding:6px 11px;font-size:12px">' +
+      escapeAttr(txt('Soutenir', 'Support us')) + '</a>';
+    box.querySelector('button').addEventListener('click', () => box.remove());
+    document.documentElement.appendChild(box);
+    return true;
+  }
+
   /** Petit panneau commun : identité (avatar, pseudo, npub court) + mur des scores. */
   function makeGameUI(opts) {
     const cfg = Object.assign({ game: 'game', best: 5, endpoint: '' }, opts || {});
@@ -736,6 +770,7 @@
       game: cfg.game,
       profile: prof,
       async submit(score, extra) {
+        try { supportNudge(); } catch (e) {}
         const n = Number(score);
         if (!isFinite(n)) return { ok: false };
         if (!canPublish) {
@@ -763,11 +798,11 @@
 
 
   window.PBGames = {
-    version: '1.7.0',
+    version: '1.8.0',
     npubEncode, npubShort,
     schnorrVerify, verifyEvent, eventId,
     who, hasSigner, randomNonce, signChallenge, verifyChallenge,
-    profile, avatarHtml, identicon, nostrAvatar, openPeepsSvg, ui: makeGameUI,
+    profile, avatarHtml, identicon, nostrAvatar, openPeepsSvg, supportNudge, ui: makeGameUI,
     Net: makeNet, makeNet,
     Scores: makeScores(), makeScores,
     utils: { hexToBytes, bytesToHex, mod, sha256 }

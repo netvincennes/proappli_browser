@@ -2,6 +2,22 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.3.1-beta — 2026-12-16
+
+### Nouveautés
+- **Jeux (pb://play)** : nouveau jeu **1942 · Ailes du Pacifique**, shoot'em up vertical à 1 ou 2 joueurs
+  (4 missions, 4 boss, clavier ou tactile), avec classement partagé.
+- **Quiz** : packs par matière et par niveau, identité des joueurs.
+- **Avatars** : les classements des jeux affichent les mêmes avatars que les profils Nostr du navigateur.
+- **Soutenir le projet** (pb://donate) : don ponctuel ou mensuel par carte bancaire (Apple Pay, Google Pay),
+  bitcoin Lightning et on-chain avec QR code, lien pour gérer ou arrêter son soutien.
+  Un petit encart « Soutenir », discret et refermable, apparaît en fin de partie (au plus une fois tous les 3 jours).
+
+### Corrections
+- pb://contacts de nouveau accessible.
+- Consommation CPU au repos fortement réduite sur les pages qui défilent (barres de défilement GTK).
+- Nouveaux logo et icônes.
+
 ## 0.3.0-beta — 2026-12-15 (première bêta publique)
 
 ### Sécurité

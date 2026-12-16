@@ -8684,6 +8684,14 @@ reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
                 "art": "A B C D",
             },
             {
+                "name": "1942",
+                "url": "https://proappli.com/_play/1942/",
+                "desc": "Shoot\'em up vertical 1 ou 2 joueurs, 4 missions, 4 boss. Clavier ou tactile.",
+                "icon": "✈️",
+                "bg": "linear-gradient(135deg,#0f2f4a,#2f7fb5)",
+                "art": "✈ 💥 ✈",
+            },
+            {
                 "name": "Casse-briques",
                 "url": "https://proappli.com/_play/bricks.html",
                 "desc": "Détruisez tous les blocs.",

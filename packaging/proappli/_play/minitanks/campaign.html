@@ -72,7 +72,7 @@ body.touch #help{display:none}
 </div>
 <div id="help">Flèches ou ZQSD : déplacement · Espace : tir · P : pause · manette compatible · la tourelle vise toute seule</div>
 
-<script src="../sdk/pbgames.js?v=1.7.0"></script>
+<script src="../sdk/pbgames.js?v=1.8.0"></script>
 <script>
 (()=>{
 "use strict";
@@ -2706,6 +2706,7 @@ function startGame(){
 
 function endGame(){
  running=false;inGame=false;
+ try{if(window.PBGames&&PBGames.supportNudge)setTimeout(PBGames.supportNudge,1200)}catch(e){}
  shake=12;burst(player.x,player.y,"#ff813e",40,260);ring(player.x,player.y,"#ffd27a",70);
  sound(70,.6,"sawtooth",.07,.3);
  const record=score>best;
