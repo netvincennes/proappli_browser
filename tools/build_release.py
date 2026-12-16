@@ -130,6 +130,17 @@ def write_debian_copyright() -> None:
         encoding='utf-8')
 
 
+def install_icons(root: Path) -> None:
+    """Logo de l'application dans le thème d'icônes standard (menu, barre des tâches)."""
+    src = ROOT / 'ui_linux/icons'
+    for size in (16, 24, 32, 48, 64, 128, 256, 512):
+        f = src / f'private-browser-{size}.png'
+        if f.exists():
+            dst = root / f'usr/share/icons/hicolor/{size}x{size}/apps'
+            dst.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, dst / 'private-browser.png')
+
+
 def run(cmd: list[str], cwd: Path | None = None) -> None:
     print('$', ' '.join(cmd))
     subprocess.run(cmd, cwd=str(cwd) if cwd else None, check=True)
@@ -147,6 +158,7 @@ def main() -> int:
     clean_dir(DEBSHARE)
     copy_payload(DEBSHARE, windows=False)
     write_debian_copyright()
+    install_icons(DEBROOT)
     clean_dir(PAYLOAD)
     copy_payload(PAYLOAD, windows=True)
 

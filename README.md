@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/banniere-claire.png" alt="Proappli Private Browser" width="600"></p>
+
 # Private Browser (ProAppli) — bêta publique
 
 > **Version bêta (0.3.0).** Logiciel en cours de test : attendez-vous à des bugs.

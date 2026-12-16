@@ -6,3 +6,5 @@ Exec=/usr/bin/private-browser
 Terminal=false
 Categories=Network;WebBrowser;
 StartupNotify=true
+Icon=private-browser
+StartupWMClass=private-browser

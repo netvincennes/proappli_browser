@@ -8,6 +8,13 @@ import time
 import datetime
 from pathlib import Path
 from urllib.parse import urlparse
+import os as _os
+
+# Barres de défilement classiques plutôt que flottantes : avec les barres flottantes de GTK,
+# toute page qui défile fait tourner le processeur (~18 % mesurés) même quand rien ne bouge.
+# Mesure : tools/mesure_perf.py. Doit être réglé avant le chargement de GTK ; l'utilisateur
+# peut forcer l'autre choix en lançant avec GTK_OVERLAY_SCROLLING=1.
+_os.environ.setdefault("GTK_OVERLAY_SCROLLING", "0")
 
 import gi
 
@@ -859,6 +866,21 @@ class BrowserTab:
             self._internal_uri = "pb://dm"
             q = self.app._nostr_parse_query(u)
             self.webview.load_html(self.app.render_dm_page(lang=lang, query=q), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://contacts" or ul.startswith("pb://contacts?"):
+            lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
+            self._internal_uri = "pb://contacts"
+            q = {}
+            try:
+                from urllib.parse import urlsplit, parse_qs
+                raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
+                for k in ('ok', 'msg', 'all', 'account'):
+                    if raw.get(k):
+                        q[k] = raw[k][0]
+            except Exception:
+                q = {}
+            self.webview.load_html(self.app.render_contacts_page(lang=lang, query=q), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if (ul == "pb://forums" or ul.startswith("pb://forums?")
@@ -7444,8 +7466,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
             body = f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>About Private Browser</title>{common_style}</head><body><div class='wrap'>
 <p class='lang'><a href='pb://about?lang=fr'>Français</a> <a href='pb://about?lang=en'>English</a></p>
-""" + self._local_nav(lang, 'about') + """
-<h1>Private Browser</h1>
+""" + self._local_nav(lang, 'about') + _about_logo_h1() + """
 <p class='note'>Version """ + APP_VERSION + """ (beta) · <a href='https://github.com/netvincennes/proappli_browser/issues/new/choose'>Report a bug</a> · <a href='https://github.com/netvincennes/proappli_browser/security/advisories/new'>Report a security issue (private)</a></p>
 <p class='note'>A simple, local-first, privacy-oriented web browser — no account, no telemetry.</p>
 
@@ -7532,8 +7553,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
             body = f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>À propos de Private Browser</title>{common_style}</head><body><div class='wrap'>
 <p class='lang'><a href='pb://about?lang=fr'>Français</a> <a href='pb://about?lang=en'>English</a></p>
-""" + self._local_nav(lang, 'about') + """
-<h1>Private Browser</h1>
+""" + self._local_nav(lang, 'about') + _about_logo_h1() + """
 <p class='note'>Version """ + APP_VERSION + """ (bêta) · <a href='https://github.com/netvincennes/proappli_browser/issues/new/choose'>Signaler un bug</a> · <a href='https://github.com/netvincennes/proappli_browser/security/advisories/new'>Signaler une faille (privé)</a></p>
 <p class='note'>Un navigateur web simple, local d’abord, orienté vie privée — sans compte, sans télémétrie.</p>
 
@@ -12249,7 +12269,54 @@ document.addEventListener('play', function(e){
             return
 
 
+ICONS_DIR = Path(__file__).resolve().parent / "icons"
+
+
+def _about_logo_h1() -> str:
+    uri = app_icon_data_uri(128)
+    if not uri:
+        return "\n<h1>Private Browser</h1>"
+    return ("\n<h1 style='display:flex;align-items:center;gap:16px'>"
+            f"<img src='{uri}' alt='' width='72' height='72' style='border-radius:16px'>"
+            "Private Browser</h1>")
+
+
+def _install_app_icon():
+    """Icône de l'application (fenêtre, barre des tâches, Alt+Tab) et nom de classe de fenêtre.
+
+    Le nom « private-browser » correspond à StartupWMClass du fichier .desktop : la barre des
+    tâches regroupe ainsi la fenêtre avec le lanceur et affiche le bon logo.
+    """
+    try:
+        GLib.set_prgname("private-browser")
+        GLib.set_application_name("Private Browser")
+        Gdk.set_program_class("private-browser")
+    except Exception:
+        pass
+    pixbufs = []
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        f = ICONS_DIR / f"private-browser-{size}.png"
+        if f.exists():
+            try:
+                pixbufs.append(GdkPixbuf.Pixbuf.new_from_file(str(f)))
+            except Exception:
+                pass
+    if pixbufs:
+        Gtk.Window.set_default_icon_list(pixbufs)
+
+
+def app_icon_data_uri(size: int = 128) -> str:
+    """Logo en data: URI pour les pages internes (chargées sans adresse de base)."""
+    import base64
+    try:
+        data = (ICONS_DIR / f"private-browser-{size}.png").read_bytes()
+    except OSError:
+        return ""
+    return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+
+
 def main():
+    _install_app_icon()
     win = PrivateBrowser()
     def _on_destroy(*_):
         if win.settings.clean_on_exit:
