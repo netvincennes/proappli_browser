@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## Non publié
+## 0.3.3-beta — 2026-12-18
 
 ### Accessibilité
 - **Tout le navigateur au clavier**, sous Linux et sous Windows : Tab / Maj+Tab, flèches, Entrée,
