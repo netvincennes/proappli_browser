@@ -107,7 +107,12 @@ def pb_strip_action_token(url: str) -> str:
 
 def pb_sign_internal_html(content):
     if isinstance(content, str):
-        return content.replace(PB_ACTION_PREFIX, PB_SIGNED_PREFIX)
+        content = content.replace(PB_ACTION_PREFIX, PB_SIGNED_PREFIX)
+        try:  # langue + contour de focus visible (clavier, lecteurs d'écran)
+            content = a11y.internal_html(content)
+        except Exception:
+            pass
+        return content
     return content
 
 
@@ -138,6 +143,10 @@ from core.avatars import DEFAULT_AVATAR_STYLE, generate_avatar, render_avatar_sv
 from core.privacy import clean_url  # noqa: E402
 from ui_linux.passwords_ui import PASSWORDS_JS, PasswordsMixin  # noqa: E402
 from ui_linux.updates_ui import UpdatesMixin  # noqa: E402
+from ui_linux import a11y  # noqa: E402
+
+if not getattr(sys.modules.get('gi'), '_pb_stub', False):   # vrai GTK (pas la version Qt)
+    a11y.patch_gtk_dialogs(Gtk)
 from core import __version__ as APP_VERSION  # noqa: E402
 from core.alt_frontends import redirect_url, youtube_alt_targets, is_youtube_url  # noqa: E402
 from core.blossom import upload_file as blossom_upload_file  # noqa: E402
@@ -380,6 +389,7 @@ class BrowserTab:
         settings.set_enable_javascript(True)
         settings.set_javascript_can_access_clipboard(False)
         settings.set_media_playback_requires_user_gesture(True)
+        self.app._apply_text_settings(settings)
         try:
             settings.set_enable_webrtc(True)
         except Exception:
@@ -723,6 +733,7 @@ class BrowserTab:
             except Exception:
                 pass
         if event == WebKit2.LoadEvent.COMMITTED:
+            self.app._apply_zoom(self)     # zoom du site (ou zoom par défaut)
             try:
                 self.app.set_loading_state(self, True, 20)
             except Exception:
@@ -1180,10 +1191,14 @@ class BrowserTab:
 def _popup_menu(menu, widget=None):
     try:
         menu.show_all()
+        ev = Gtk.get_current_event()
+        by_keyboard = ev is None or ev.type in (Gdk.EventType.KEY_PRESS, Gdk.EventType.KEY_RELEASE)
         if widget is not None:
             menu.popup_at_widget(widget, Gdk.Gravity.SOUTH, Gdk.Gravity.NORTH_WEST, None)
         else:
             menu.popup_at_pointer(None)
+        if by_keyboard:   # au clavier : le premier élément est annoncé par le lecteur d'écran
+            menu.select_first(False)
     except Exception:
         try:
             menu.popup(None, None, None, None, 3, Gtk.get_current_event_time())
@@ -3154,40 +3169,41 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         vbox.pack_start(toolbar, False, False, 0)
 
         back_btn = Gtk.Button.new_from_icon_name("go-previous-symbolic", Gtk.IconSize.BUTTON)
-        back_btn.set_tooltip_text("Back")
-        back_btn.get_accessible().set_name("Back")
+        back_btn.set_tooltip_text("Page précédente (Alt+←)")
+        back_btn.get_accessible().set_name("Page précédente")
         back_btn.connect("clicked", self._go_back)
         toolbar.pack_start(back_btn, False, False, 0)
 
         fwd_btn = Gtk.Button.new_from_icon_name("go-next-symbolic", Gtk.IconSize.BUTTON)
-        fwd_btn.set_tooltip_text("Forward")
-        fwd_btn.get_accessible().set_name("Forward")
+        fwd_btn.set_tooltip_text("Page suivante (Alt+→)")
+        fwd_btn.get_accessible().set_name("Page suivante")
         fwd_btn.connect("clicked", lambda *_: self.current_webview().go_forward())
         toolbar.pack_start(fwd_btn, False, False, 0)
 
         reload_btn = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
-        reload_btn.set_tooltip_text("Reload")
-        reload_btn.get_accessible().set_name("Reload")
+        reload_btn.set_tooltip_text("Recharger (F5)")
+        reload_btn.get_accessible().set_name("Recharger")
         reload_btn.connect("clicked", lambda *_: self.current_webview().reload())
         toolbar.pack_start(reload_btn, False, False, 0)
 
         stop_btn = Gtk.Button.new_from_icon_name("process-stop-symbolic", Gtk.IconSize.BUTTON)
         stop_btn.set_tooltip_text("Arrêter le chargement")
         try:
-            stop_btn.get_accessible().set_name("Stop loading")
+            stop_btn.get_accessible().set_name("Arrêter le chargement")
         except Exception:
             pass
         stop_btn.connect("clicked", self._stop_loading)
         toolbar.pack_start(stop_btn, False, False, 0)
 
         home_btn = Gtk.Button.new_from_icon_name("go-home-symbolic", Gtk.IconSize.BUTTON)
-        home_btn.set_tooltip_text("Home")
-        home_btn.get_accessible().set_name("Home")
+        home_btn.set_tooltip_text("Accueil (Alt+Début)")
+        home_btn.get_accessible().set_name("Accueil")
         home_btn.connect("clicked", lambda *_: self.open_url(self.settings.home_url or "pb://home"))
         toolbar.pack_start(home_btn, False, False, 0)
 
         self.shield_btn = Gtk.Button(label="🛡 0")
-        self.shield_btn.set_tooltip_text("Privacy protections for this site")
+        self.shield_btn.set_tooltip_text("Protections de ce site")
+        self._a11y_name(self.shield_btn, "Protections de ce site, 0 élément bloqué")
         self.shield_btn.connect("clicked", self._show_site_menu)
         toolbar.pack_start(self.shield_btn, False, False, 0)
 
@@ -3201,54 +3217,53 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         self.yt_alt_box.hide()
 
         self.url_entry = Gtk.Entry()
-        self.url_entry.set_placeholder_text("Search or enter address")
-        try:
-            self.url_entry.get_accessible().set_name("Address bar")
-        except Exception:
-            pass
+        self.url_entry.set_placeholder_text("Rechercher ou saisir une adresse")
+        self._a11y_name(self.url_entry, "Barre d'adresse")
         self.url_entry.connect("activate", self._on_url_activate)
+        self.url_entry.connect("key-press-event", self._on_url_entry_key)
         toolbar.pack_start(self.url_entry, True, True, 0)
 
         new_tab_btn = Gtk.Button.new_from_icon_name("tab-new-symbolic", Gtk.IconSize.BUTTON)
-        new_tab_btn.set_tooltip_text("New tab")
+        new_tab_btn.set_tooltip_text("Nouvel onglet (Ctrl+T)")
         try:
-            new_tab_btn.get_accessible().set_name("New tab")
+            new_tab_btn.get_accessible().set_name("Nouvel onglet")
         except Exception:
             pass
         new_tab_btn.connect("clicked", lambda *_: self.new_tab(self.settings.home_url))
         toolbar.pack_start(new_tab_btn, False, False, 0)
 
         priv_btn = Gtk.Button.new_from_icon_name("security-high-symbolic", Gtk.IconSize.BUTTON)
-        priv_btn.set_tooltip_text("New private tab")
+        priv_btn.set_tooltip_text("Nouvel onglet privé (Ctrl+Maj+P)")
         try:
-            priv_btn.get_accessible().set_name("New private tab")
+            priv_btn.get_accessible().set_name("Nouvel onglet privé")
         except Exception:
             pass
         priv_btn.connect("clicked", lambda *_: self.new_tab(self.settings.home_url, private=True))
         toolbar.pack_start(priv_btn, False, False, 0)
 
         bm_btn = Gtk.Button(label="★")
-        bm_btn.set_tooltip_text("Afficher/masquer les favoris (sidebar)")
+        bm_btn.set_tooltip_text("Afficher/masquer les favoris (Ctrl+B)")
         try:
-            bm_btn.get_accessible().set_name("Bookmarks")
+            bm_btn.get_accessible().set_name("Afficher ou masquer les favoris")
         except Exception:
             pass
         bm_btn.connect("clicked", lambda *_: self._toggle_bookmarks_sidebar())
         toolbar.pack_start(bm_btn, False, False, 0)
 
         menu_btn = Gtk.Button.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON)
-        menu_btn.set_tooltip_text("Menu")
+        menu_btn.set_tooltip_text("Menu (Alt ou F10)")
         try:
-            menu_btn.get_accessible().set_name("Main menu")
+            menu_btn.get_accessible().set_name("Menu principal")
         except Exception:
             pass
         menu_btn.connect("clicked", self._show_menu)
+        self.menu_btn = menu_btn
         toolbar.pack_start(menu_btn, False, False, 0)
 
         fs_btn = Gtk.Button.new_from_icon_name("view-fullscreen-symbolic", Gtk.IconSize.BUTTON)
         fs_btn.set_tooltip_text("Plein écran (F11) — utile pour les jeux")
         try:
-            fs_btn.get_accessible().set_name("Toggle fullscreen")
+            fs_btn.get_accessible().set_name("Plein écran")
         except Exception:
             pass
         fs_btn.connect("clicked", lambda *_: self.set_game_fullscreen(not self._fs_mode))
@@ -3290,6 +3305,7 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         self.tab_list = Gtk.TreeView(model=self.tab_store)
         self.tab_list.set_headers_visible(False)
         self.tab_list.set_name("pb-tab-list")
+        self._a11y_name(self.tab_list, "Onglets ouverts")
         renderer = Gtk.CellRendererText()
         renderer.set_property("ellipsize", 3)
         col = Gtk.TreeViewColumn("Tab")
@@ -3327,7 +3343,7 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         tab_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         tabs_box.pack_start(tab_btns, False, False, 0)
         side_new = Gtk.Button(label="+")
-        side_new.set_tooltip_text("Nouvel onglet")
+        side_new.set_tooltip_text("Nouvel onglet (Ctrl+T)")
         side_new.set_size_request(-1, 38)
         try:
             side_new.get_style_context().add_class("sidebar-newtab")
@@ -3347,6 +3363,7 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         self.bm_store = Gtk.TreeStore(str, str, str, str, GdkPixbuf.Pixbuf)  # …, icône
         self.bm_tree = Gtk.TreeView(model=self.bm_store)
         self.bm_tree.set_headers_visible(False)
+        self._a11y_name(self.bm_tree, "Favoris")
         renderer2 = Gtk.CellRendererText()
         renderer2.set_property("ellipsize", 3)
         col2 = Gtk.TreeViewColumn("Favori")
@@ -3359,6 +3376,7 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         self.bm_tree.set_tooltip_column(1)
         self.bm_tree.append_column(col2)
         self.bm_tree.connect("row-activated", self._on_bookmark_activated)
+        self.bm_tree.connect("key-press-event", self._on_bm_tree_key)
 
         bm_scroll = Gtk.ScrolledWindow()
         bm_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -3368,15 +3386,16 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         bm_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         bm_box.pack_start(bm_btns, False, False, 0)
         for label, tip, cb in [
-            ("＋", "Ajouter la page actuelle", self._add_bookmark_current),
-            ("✎", "Modifier le favori", self._edit_selected_bookmark),
-            ("🗑", "Supprimer", self._delete_selected_bookmark),
-            ("↑", "Monter", lambda *_: self._move_selected_bookmark(-1)),
-            ("↓", "Descendre", lambda *_: self._move_selected_bookmark(1)),
+            ("＋", "Ajouter la page actuelle aux favoris", self._add_bookmark_current),
+            ("✎", "Modifier le favori (F2)", self._edit_selected_bookmark),
+            ("🗑", "Supprimer le favori (Suppr)", self._delete_selected_bookmark),
+            ("↑", "Monter le favori", lambda *_: self._move_selected_bookmark(-1)),
+            ("↓", "Descendre le favori", lambda *_: self._move_selected_bookmark(1)),
             ("📁", "Dossier / classer", self._new_bookmark_folder),
         ]:
             b = Gtk.Button(label=label)
             b.set_tooltip_text(tip)
+            self._a11y_name(b, tip)
             b.connect("clicked", cb)
             bm_btns.pack_start(b, True, True, 0)
         bm_close = Gtk.Button(label="Fermer favoris")
@@ -3396,10 +3415,12 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         mail_hdr.pack_start(self.mail_sidebar_label, True, True, 0)
         mail_refresh = Gtk.Button(label="↻")
         mail_refresh.set_tooltip_text("Rafraîchir les dossiers")
+        self._a11y_name(mail_refresh, "Rafraîchir les dossiers mail")
         mail_refresh.connect("clicked", lambda *_: self._mail_refresh_folders_async())
         mail_hdr.pack_start(mail_refresh, False, False, 0)
         self.mail_folder_listbox = Gtk.ListBox()
         self.mail_folder_listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self._a11y_name(self.mail_folder_listbox, "Dossiers mail")
         self.mail_folder_listbox.connect("row-activated", self._on_mail_folder_activated)
         mail_scroll = Gtk.ScrolledWindow()
         mail_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -3436,7 +3457,9 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         main_h.pack_start(self.content_overlay, True, True, 0)
         self._refresh_sidebar()
 
-        self.status = Gtk.Label(label="Ready")
+        self.status = Gtk.Label(label="Prêt")
+        self.status.set_selectable(True)     # lisible au clavier (Tab) par les lecteurs d'écran
+        self.status.set_can_focus(False)
         self.status.set_xalign(0)
         self.status.set_margin_start(6)
         self.status.set_margin_end(6)
@@ -3475,25 +3498,46 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         accel = Gtk.AccelGroup()
         self.add_accel_group(accel)
 
-        def add_accel(key, cb, ctrl=True, shift=False):
-            mod = Gdk.ModifierType.CONTROL_MASK if ctrl else 0
+        def add_accel(key, cb, ctrl=True, shift=False, alt=False):
+            mod = Gdk.ModifierType.CONTROL_MASK if ctrl else Gdk.ModifierType(0)
             if shift:
                 mod |= Gdk.ModifierType.SHIFT_MASK
+            if alt:
+                mod |= Gdk.ModifierType.MOD1_MASK
             accel.connect(Gdk.keyval_from_name(key), mod, Gtk.AccelFlags.VISIBLE, lambda *_: (cb(), True))
 
-        add_accel('l', lambda: (self.url_entry.grab_focus(), self.url_entry.select_region(0, -1)))
-        add_accel('Escape', self._on_escape, ctrl=False)
+        add_accel('l', self._focus_url_entry)
+        # Échap n'est pas un raccourci global : il doit d'abord fermer ce qui est ouvert dans la page.
+        self.connect("key-press-event", self._on_window_key_press)
+        self.connect("key-release-event", self._on_window_key_release)
+        self.connect_after("key-press-event", self._on_window_key_after)
+        self.connect("focus-out-event", lambda *_: setattr(self, '_alt_alone', False))
+        self._watch_desktop_contrast()
         add_accel('F11', lambda: self.set_game_fullscreen(not self._fs_mode), ctrl=False)
         add_accel('t', lambda: self.new_tab(self.settings.home_url))
         add_accel('w', self._close_current_tab)
         add_accel('r', lambda: self.current_webview().reload())
-        add_accel('f', lambda: (self.url_entry.grab_focus(), self.url_entry.select_region(0, -1)))
+        add_accel('f', self._focus_url_entry)
+        add_accel('d', self._focus_url_entry, ctrl=False, alt=True)
+        add_accel('Left', self._go_back, ctrl=False, alt=True)
+        add_accel('Right', lambda: self.current_webview().go_forward(), ctrl=False, alt=True)
+        add_accel('Home', lambda: self.open_url(self.settings.home_url or "pb://home"), ctrl=False, alt=True)
+        add_accel('F5', lambda: self.current_webview().reload(), ctrl=False)
+        add_accel('F6', lambda: self._cycle_focus_zone(1), ctrl=False)
+        add_accel('F6', lambda: self._cycle_focus_zone(-1), ctrl=False, shift=True)
+        add_accel('F10', self._show_menu_from_keyboard, ctrl=False)
+        add_accel('F1', self._show_shortcuts, ctrl=False)
+        add_accel('b', self._toggle_bookmarks_sidebar)
+        add_accel('p', lambda: self.new_tab(self.settings.home_url, private=True), shift=True)
         add_accel('d', self._add_bookmark_current)
         add_accel('p', self._print_page)
         add_accel('h', lambda: self.open_url(self.settings.home_url))
         add_accel('Tab', self._next_tab, ctrl=True, shift=False)
         add_accel('ISO_Left_Tab', self._prev_tab, ctrl=True, shift=True)
         add_accel('plus', lambda: self._adjust_zoom(0.1))
+        add_accel('equal', lambda: self._adjust_zoom(0.1))
+        add_accel('KP_Add', lambda: self._adjust_zoom(0.1))
+        add_accel('KP_Subtract', lambda: self._adjust_zoom(-0.1))
         add_accel('minus', lambda: self._adjust_zoom(-0.1))
         add_accel('0', self._reset_zoom)
 
@@ -3516,6 +3560,171 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
             self.set_game_fullscreen(False)
             return
         self._stop_loading()
+
+    # --- accessibilité clavier / lecteurs d'écran -------------------------------------------------
+    @staticmethod
+    def _a11y_name(widget, name: str, description: str = ''):
+        """Nom lu par le lecteur d'écran (Orca, NVDA) pour un widget."""
+        try:
+            acc = widget.get_accessible()
+            if acc is not None:
+                acc.set_name(name)
+                if description:
+                    acc.set_description(description)
+        except Exception:
+            pass
+
+    def _focus_url_entry(self):
+        if self._fs_mode:
+            self.set_game_fullscreen(False)
+        self.url_entry.grab_focus()
+        self.url_entry.select_region(0, -1)
+
+    def _focus_page(self):
+        tab = self.current_tab()
+        if tab is not None:
+            tab.webview.grab_focus()
+
+    def _focus_sidebar(self) -> bool:
+        if self._is_mail_context() and self.mail_sidebar_box.get_visible():
+            rows = self.mail_folder_listbox.get_children()
+            if rows:
+                row = self.mail_folder_listbox.get_selected_row() or rows[0]
+                row.grab_focus()
+                return True
+        if not self.sidebar.get_visible():
+            return False
+        if getattr(self, "_sidebar_mode", "tabs") == "bookmarks":
+            self.bm_tree.grab_focus()
+            if self.bm_tree.get_cursor()[0] is None and len(self.bm_store):
+                self.bm_tree.set_cursor(Gtk.TreePath(0))
+        else:
+            self.tab_list.grab_focus()
+            cur = self.notebook.get_current_page()
+            if 0 <= cur < len(self.tab_store):
+                self.tab_list.set_cursor(Gtk.TreePath(cur))
+        return True
+
+    def _focus_zone(self) -> int:
+        """0 = barre d'outils, 1 = barre latérale, 2 = page."""
+        w = self.get_focus()
+        if w is None:
+            return 2
+        if w.is_ancestor(self.sidebar) or w is self.sidebar:
+            return 1
+        if w.is_ancestor(self.toolbar) or w is self.toolbar:
+            return 0
+        return 2
+
+    def _cycle_focus_zone(self, direction: int = 1):
+        """F6 / Maj+F6 : barre d'adresse → onglets (ou favoris) → page → barre d'adresse."""
+        if self._fs_mode:
+            self._focus_page()
+            return
+        zone = self._focus_zone()
+        for step in (1, 2, 3):
+            nxt = (zone + direction * step) % 3
+            if nxt == 0:
+                self._focus_url_entry()
+                return
+            if nxt == 1 and self._focus_sidebar():
+                return
+            if nxt == 2:
+                self._focus_page()
+                return
+
+    def _show_menu_from_keyboard(self):
+        if self._fs_mode:
+            self.set_game_fullscreen(False)
+        self._show_menu(getattr(self, 'menu_btn', None))
+
+    def _show_shortcuts(self):
+        self._message("Raccourcis clavier", a11y.shortcuts_text())
+
+    def _on_window_key_press(self, _win, event):
+        key = event.keyval
+        mods = event.state & Gtk.accelerator_get_default_mod_mask()
+        # Alt seul (appuyé puis relâché) ouvre le menu, comme sous Windows.
+        if key in (Gdk.KEY_Alt_L, Gdk.KEY_Alt_R) and not (mods & ~Gdk.ModifierType.MOD1_MASK):
+            self._alt_alone = True
+            return False
+        self._alt_alone = False
+        if key == Gdk.KEY_Escape and not mods and self._fs_mode:
+            self.set_game_fullscreen(False)
+            return True
+        return False
+
+    def _on_window_key_release(self, _win, event):
+        if event.keyval in (Gdk.KEY_Alt_L, Gdk.KEY_Alt_R) and getattr(self, '_alt_alone', False):
+            self._alt_alone = False
+            self._show_menu_from_keyboard()
+            return True
+        self._alt_alone = False
+        return False
+
+    def _on_window_key_after(self, _win, event):
+        """Échap que la page n'a pas utilisé : arrêter le chargement."""
+        if event.keyval == Gdk.KEY_Escape and not (event.state & Gtk.accelerator_get_default_mod_mask()):
+            self._on_escape()
+            return True
+        return False
+
+    def _on_url_entry_key(self, entry, event):
+        if event.keyval != Gdk.KEY_Escape:
+            return False
+        tab = self.current_tab()
+        current = (getattr(tab, '_internal_uri', '') or tab.uri) if tab else ''
+        if entry.get_text() != current:
+            entry.set_text(current or '')       # 1er Échap : annule la saisie
+            entry.select_region(0, -1)
+        else:
+            self._focus_page()                  # 2e Échap : retour à la page
+        return True
+
+    def _on_bm_tree_key(self, tree, event):
+        """Flèches → / ← : ouvrir / fermer un dossier ; Suppr : supprimer ; F2 : modifier."""
+        key = event.keyval
+        if event.state & Gtk.accelerator_get_default_mod_mask():
+            return False
+        path, _col = tree.get_cursor()
+        if path is None:
+            return False
+        it = self.bm_store.get_iter(path)
+        is_folder = self.bm_store[it][2] == 'folder'
+        if key == Gdk.KEY_Right and is_folder:
+            if not tree.row_expanded(path):
+                tree.expand_row(path, False)
+            elif self.bm_store.iter_has_child(it):
+                child = path.copy()
+                child.down()
+                tree.set_cursor(child)
+            return True
+        if key == Gdk.KEY_Left:
+            if is_folder and tree.row_expanded(path):
+                tree.collapse_row(path)
+            elif path.get_depth() > 1:
+                parent = path.copy()
+                parent.up()
+                tree.set_cursor(parent)
+            return True
+        if key in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete):
+            self._delete_selected_bookmark()
+            return True
+        if key == Gdk.KEY_F2:
+            self._edit_selected_bookmark()
+            return True
+        return False
+
+    def _update_window_title(self):
+        tab = self.current_tab()
+        title = (tab.title or '').strip() if tab else ''
+        prefix = 'Onglet privé — ' if (tab and tab.private) else ''
+        try:
+            if title == 'Private Browser':
+                title = ''
+            self.set_title(prefix + (title + ' — ' if title else '') + 'Private Browser')
+        except Exception:
+            pass
 
     def set_game_fullscreen(self, on: bool):
         """Plein écran du navigateur : la page occupe toute la fenêtre (barres masquées)."""
@@ -3623,6 +3832,8 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
 
     def update_tab_label(self, tab: BrowserTab):
         self._refresh_sidebar()
+        if tab is self.current_tab():
+            self._update_window_title()
 
     def _normalize_url(self, text: str) -> str:
         t = (text or "").strip()
@@ -3664,6 +3875,7 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
 
     def _on_url_activate(self, _entry):
         self.open_url(self.url_entry.get_text())
+        self._focus_page()   # comme les autres navigateurs : on continue dans la page
 
     def _update_yt_alt_buttons(self, url: str):
         box = getattr(self, 'yt_alt_box', None)
@@ -3787,9 +3999,12 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         host = host or "-"
         try:
             self.shield_btn.set_label(f"🛡 {tab.blocked_requests}")
-            self.shield_btn.set_tooltip_text(f"Blocked on this tab: {tab.blocked_requests}. Click for site controls.")
+            self.shield_btn.set_tooltip_text(f"Bloqués sur cet onglet : {tab.blocked_requests}. Cliquer pour les réglages du site.")
+            n = tab.blocked_requests
+            self._a11y_name(self.shield_btn, f"Protections de ce site, {n} élément{'s' if n > 1 else ''} bloqué{'s' if n > 1 else ''}")
         except Exception:
             pass
+        self._update_window_title()
         self.status.set_text(
             f"Mode: {priv} | DNS: {dns} | Adblock: {ab} ({filt}) | Site: {host} | Blocked tab: {tab.blocked_requests} | Total: {self.settings.blocked_count}"
         )
@@ -3845,9 +4060,10 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         add_item(m_view, "Soutenir le projet", lambda: self.open_url('pb://donate'))
         add_item(m_view, "Vidéos (pb://videos, expérimental)", lambda: self.open_url('pb://videos'))
         add_item(m_view, "Plein écran (F11)", lambda: self.set_game_fullscreen(not self._fs_mode))
-        add_item(m_view, "Zoom + (basique)", lambda: self._adjust_zoom(0.1))
-        add_item(m_view, "Zoom - (basique)", lambda: self._adjust_zoom(-0.1))
-        add_item(m_view, "Zoom normal", lambda: self._reset_zoom())
+        add_item(m_view, "Zoom avant (Ctrl+)", lambda: self._adjust_zoom(0.1))
+        add_item(m_view, "Zoom arrière (Ctrl-)", lambda: self._adjust_zoom(-0.1))
+        add_item(m_view, "Zoom par défaut (Ctrl+0)", lambda: self._reset_zoom())
+        add_item(m_view, "Taille du texte, zoom et contraste...", self._readability_dialog)
 
         # Historique
         m_hist = add_submenu(menu, "Historique")
@@ -3893,6 +4109,7 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         m_settings = add_submenu(menu, self.t('menu.settings'))
         add_item(m_settings, "Niveau de protection (Standard/Strict/Off)", self._set_protection_level)
         add_item(m_settings, "Thème visuel...", self._choose_theme)
+        add_item(m_settings, "Taille du texte, zoom et contraste...", self._readability_dialog)
         add_item(m_settings, "Activer/Désactiver l'adblock", self._toggle_adblock)
         add_item(m_settings, "Activer/Désactiver HTTPS-only", self._toggle_https_only)
         add_item(m_settings, "Choisir le moteur de recherche", self._choose_search_engine)
@@ -3904,6 +4121,7 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
 
         # Aide
         m_help = add_submenu(menu, "Aide")
+        add_item(m_help, "Raccourcis clavier (F1)", self._show_shortcuts)
         add_item(m_help, "Esprit du projet (FR/EN)", lambda: self.open_url('pb://about?lang=fr'))
         add_item(m_help, "About / Project vision (EN)", lambda: self.open_url('pb://about?lang=en'))
         add_item(m_help, "Assistant de démarrage (Nostr, Lightning, e-mail)", lambda: self.open_url('pb://welcome'))
@@ -4508,7 +4726,7 @@ function pbDmAttach(){
                 nsec_block = f"""
                 <details class='card'>
                   <summary><strong>{html.escape(tr('Afficher ma clé de secours', 'Show my recovery key'))}</strong></summary>
-                  <p class='small' style='color:#991b1b'>{html.escape(tr('Ne montrez cette clé à personne. Elle permet de récupérer votre profil.', 'Never show this key to anyone. It is used to recover your profile.'))}</p>
+                  <p class='small' style='color:color-mix(in srgb, var(--danger) 70%, var(--text))'>{html.escape(tr('Ne montrez cette clé à personne. Elle permet de récupérer votre profil.', 'Never show this key to anyone. It is used to recover your profile.'))}</p>
                   <div class='addr'><code id='backup-secret'>{html.escape(nsec)}</code>
                   <button class='btn' type='button' onclick="pbCopyText('backup-secret')">{html.escape(tr('Copier', 'Copy'))}</button></div>
                 </details>"""
@@ -4574,18 +4792,18 @@ function pbCopyText(id){
 <html lang="{html.escape(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}</title>{self._page_style()}
 <style>
-body{{margin:0;font-family:sans-serif;background:#f6f7fb;color:#1f2937}}
+body{{margin:0;font-family:sans-serif;background:var(--bg);color:var(--text)}}
 .wrap{{max-width:900px;margin:0 auto;padding:24px}}
-.card{{background:#fff;border:1px solid #d9deea;border-radius:16px;padding:20px;box-shadow:0 6px 20px rgba(0,0,0,.04);margin-bottom:14px}}
+.card{{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;box-shadow:0 6px 20px rgba(0,0,0,.04);margin-bottom:14px}}
 h1{{margin:0 0 10px;font-size:28px}} h2{{margin:0 0 10px;font-size:19px}}
-p,li{{line-height:1.6}} .small{{font-size:13px;color:#5b6472}}
-.notice{{padding:10px 12px;border-radius:10px;margin:10px 0;border:1px solid #d9deea;background:#f8fafc}}
-.notice.warn{{background:#fff8e6;border-color:#f2dfae}}
-.notice.ok{{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}}
+p,li{{line-height:1.6}} .small{{font-size:13px;color:var(--muted)}}
+.notice{{padding:10px 12px;border-radius:10px;margin:10px 0;border:1px solid var(--border);background:var(--surface2)}}
+.notice.warn{{background:color-mix(in srgb, #f59e0b 14%, var(--surface));border-color:color-mix(in srgb, #f59e0b 45%, var(--surface))}}
+.notice.ok{{background:color-mix(in srgb, #16a34a 14%, var(--surface));border-color:color-mix(in srgb, #16a34a 45%, var(--surface));color:color-mix(in srgb, #16a34a 70%, var(--text))}}
 .addr{{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}}
-.addr code{{background:#f3f4f6;padding:10px 12px;border-radius:10px;word-break:break-all;font-size:15px}}
-.btn{{display:inline-block;padding:12px 16px;border-radius:12px;border:1px solid #cfd6e4;background:#f8fafc;color:#1f2937;text-decoration:none;font-weight:700;font-size:15px;cursor:pointer}}
-.btn.primary{{background:#2563eb;border-color:#2563eb;color:#fff}}
+.addr code{{background:var(--surface2);padding:10px 12px;border-radius:10px;word-break:break-all;font-size:15px}}
+.btn{{display:inline-block;padding:12px 16px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:700;font-size:15px;cursor:pointer}}
+.btn.primary{{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}}
 details.card summary{{cursor:pointer;font-size:18px}}
 </style></head><body><div class="wrap">
 {self._local_nav(lang)}
@@ -4659,14 +4877,14 @@ code{{font-family:monospace;font-size:14px;word-break:break-all}}
 <html lang="{html.escape(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(tr('QR de récupération', 'Recovery QR'))}</title>{self._page_style()}
 <style>
-body{{margin:0;font-family:sans-serif;background:#f6f7fb;color:#1f2937}}
+body{{margin:0;font-family:sans-serif;background:var(--bg);color:var(--text)}}
 .wrap{{max-width:720px;margin:0 auto;padding:24px}}
-.card{{background:#fff;border:1px solid #d9deea;border-radius:16px;padding:20px;box-shadow:0 6px 20px rgba(0,0,0,.04);margin-bottom:14px;text-align:center}}
+.card{{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;box-shadow:0 6px 20px rgba(0,0,0,.04);margin-bottom:14px;text-align:center}}
 .qr{{display:inline-block;padding:10px;background:#fff;border:1px solid #d9deea;border-radius:14px}}
-.warn{{background:#fff8e6;border:1px solid #f2dfae;border-radius:10px;padding:10px 12px;text-align:left;margin:10px 0}}
-.small{{font-size:13px;color:#5b6472;text-align:left}}
-code{{background:#f3f4f6;padding:8px 10px;border-radius:8px;word-break:break-all;display:block;text-align:left;margin-top:8px}}
-.btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid #cfd6e4;background:#f8fafc;color:#1f2937;text-decoration:none;font-weight:600}}
+.warn{{background:color-mix(in srgb, #f59e0b 14%, var(--surface));border:1px solid color-mix(in srgb, #f59e0b 45%, var(--surface));border-radius:10px;padding:10px 12px;text-align:left;margin:10px 0}}
+.small{{font-size:13px;color:var(--muted);text-align:left}}
+code{{background:var(--surface2);padding:8px 10px;border-radius:8px;word-break:break-all;display:block;text-align:left;margin-top:8px}}
+.btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:600}}
 </style></head><body><div class="wrap">
 {self._local_nav(lang)}
 <div class="card">
@@ -4720,7 +4938,7 @@ code{{background:#f3f4f6;padding:8px 10px;border-radius:8px;word-break:break-all
         )
         qr = self._nostr_qr_data_uri(lud16) if lud16 else ""
         qr_html = (
-            f"<img src='{qr}' alt='QR {html.escape(lud16, quote=True)}' style='width:190px;height:190px;border-radius:14px;border:1px solid var(--border);background:#fff;padding:8px'/>"
+            f"<img src='{qr}' alt='QR {html.escape(lud16, quote=True)}' style='width:190px;height:190px;border-radius:14px;border:1px solid var(--border);background:var(--surface);padding:8px'/>"
             if qr else "<div class='note'>QR indisponible</div>"
         )
         zap_html = ""
@@ -4783,7 +5001,7 @@ code{{background:#f3f4f6;padding:8px 10px;border-radius:8px;word-break:break-all
         if btc:
             btc_qr = self._nostr_qr_data_uri("bitcoin:" + btc)
             btc_qr_html = (f"<img src='{btc_qr}' alt='QR bitcoin' style='width:190px;height:190px;border-radius:14px;"
-                           "border:1px solid var(--border);background:#fff;padding:8px'/>") if btc_qr else ""
+                           "border:1px solid var(--border);background:var(--surface);padding:8px'/>") if btc_qr else ""
             btc_html = (
                 "<div class='card'>"
                 f"<h2>{html.escape(tr('Don en bitcoin (on-chain)', 'Bitcoin donation (on-chain)'))}</h2>"
@@ -4822,17 +5040,17 @@ function pbDonateCopy(id){
   <title>{html.escape(title)}</title>
   {self._page_style()}
   <style>
-    body{{margin:0;font-family:sans-serif;background:#f6f7fb;color:#1f2937}}
+    body{{margin:0;font-family:sans-serif;background:var(--bg);color:var(--text)}}
     .wrap{{max-width:900px;margin:0 auto;padding:24px}}
-    .card{{background:#fff;border:1px solid #d9deea;border-radius:16px;padding:20px;box-shadow:0 6px 20px rgba(0,0,0,.04);margin-bottom:14px}}
+    .card{{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;box-shadow:0 6px 20px rgba(0,0,0,.04);margin-bottom:14px}}
     h1{{margin:0 0 8px;font-size:28px}} h2{{margin:0 0 10px;font-size:18px}}
-    p,li{{line-height:1.55}} .muted{{color:#5b6472}}
+    p,li{{line-height:1.55}} .muted{{color:var(--muted)}}
     .addr{{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}}
-    .addr code{{background:#f3f4f6;padding:10px 12px;border-radius:10px;font-size:16px;word-break:break-all}}
-    .btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid #cfd6e4;background:#f8fafc;color:#1f2937;text-decoration:none;font-weight:600;cursor:pointer}}
-    .btn.primary{{background:#2563eb;border-color:#2563eb;color:#fff}}
+    .addr code{{background:var(--surface2);padding:10px 12px;border-radius:10px;font-size:16px;word-break:break-all}}
+    .btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:600;cursor:pointer}}
+    .btn.primary{{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}}
     .qr{{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:12px}}
-    .note{{font-size:13px;color:#5b6472}}
+    .note{{font-size:13px;color:var(--muted)}}
     ul{{margin:8px 0 0 20px;padding:0}}
   </style>
 </head>
@@ -5100,44 +5318,44 @@ function pbDonateCopy(id){
   <title>{html.escape(title)}</title>
   {self._page_style()}
   <style>
-    body{{margin:0;font-family:sans-serif;background:#f6f7fb;color:#1f2937}}
+    body{{margin:0;font-family:sans-serif;background:var(--bg);color:var(--text)}}
     .wrap{{max-width:980px;margin:0 auto;padding:24px}}
-    .card{{background:#fff;border:1px solid #d9deea;border-radius:16px;padding:18px;box-shadow:0 6px 20px rgba(0,0,0,.04);margin-bottom:14px}}
+    .card{{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:18px;box-shadow:0 6px 20px rgba(0,0,0,.04);margin-bottom:14px}}
     h1{{margin:0 0 8px;font-size:28px}} h2{{margin:0 0 10px;font-size:18px}}
-    p,li{{line-height:1.55}} .muted{{color:#5b6472}}
-    .notice{{padding:10px 12px;border-radius:10px;margin:10px 0;border:1px solid #d9deea;background:#f8fafc}}
-    .notice.ok{{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}}
-    .notice.err{{background:#fef2f2;border-color:#fecaca;color:#991b1b}}
-    .warn{{background:#fff8e6;border:1px solid #f2dfae;border-radius:10px;padding:10px 12px}}
+    p,li{{line-height:1.55}} .muted{{color:var(--muted)}}
+    .notice{{padding:10px 12px;border-radius:10px;margin:10px 0;border:1px solid var(--border);background:var(--surface2)}}
+    .notice.ok{{background:color-mix(in srgb, #16a34a 14%, var(--surface));border-color:color-mix(in srgb, #16a34a 45%, var(--surface));color:color-mix(in srgb, #16a34a 70%, var(--text))}}
+    .notice.err{{background:color-mix(in srgb, var(--danger) 12%, var(--surface));border-color:color-mix(in srgb, var(--danger) 40%, var(--surface));color:color-mix(in srgb, var(--danger) 70%, var(--text))}}
+    .warn{{background:color-mix(in srgb, #f59e0b 14%, var(--surface));border:1px solid color-mix(in srgb, #f59e0b 45%, var(--surface));border-radius:10px;padding:10px 12px}}
     label{{display:block;font-weight:600;margin:10px 0 6px}}
-    input[type=text]{{width:100%;max-width:520px;padding:12px 14px;border:1px solid #cfd6e4;border-radius:10px;font-size:16px}}
+    input[type=text]{{width:100%;max-width:520px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;font-size:16px}}
     .row{{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}}
-    .btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid #cfd6e4;background:#f8fafc;color:#1f2937;text-decoration:none;font-weight:600}}
-    .btn.primary{{background:#2563eb;border-color:#2563eb;color:#fff}}
+    .btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:600}}
+    .btn.primary{{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}}
     .btn.smallbtn{{padding:6px 10px;font-size:13px}}
-    .small{{font-size:13px;color:#5b6472}}
+    .small{{font-size:13px;color:var(--muted)}}
     ul.links{{margin:8px 0 0 20px;padding:0}}
-    .idcard{{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid #e5e7eb;border-radius:12px;margin:10px 0;background:#fafbff}}
-    .idcard.is-active{{border-color:#93c5fd;background:#f0f7ff}}
-    .avatar{{width:56px;height:56px;border-radius:14px;border:1px solid #d9deea;background:#fff;flex:0 0 auto}}
-    .avatar.ph{{background:#eef2f7}}
+    .idcard{{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid var(--border);border-radius:12px;margin:10px 0;background:var(--surface)}}
+    .idcard.is-active{{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 10%, var(--surface))}}
+    .avatar{{width:56px;height:56px;border-radius:14px;border:1px solid var(--border);background:var(--surface);flex:0 0 auto}}
+    .avatar.ph{{background:var(--surface2)}}
     .idmeta{{flex:1;min-width:0}}
     .idname{{font-weight:700;margin-bottom:4px}}
     .idactions{{flex:0 0 auto}}
-    .badge{{display:inline-block;font-size:12px;padding:3px 8px;border-radius:999px;border:1px solid #d9deea;margin-left:6px;background:#f8fafc;color:#374151}}
-    .badge.ok{{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}}
-    .badge.warn{{background:#fff7ed;border-color:#fed7aa;color:#9a3412}}
-    .badge.active{{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}}
-    code{{background:#f3f4f6;padding:2px 6px;border-radius:6px;word-break:break-all}}
-    .step{{display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-bottom:1px solid #eef0f4}}
+    .badge{{display:inline-block;font-size:12px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);margin-left:6px;background:var(--surface2);color:var(--text)}}
+    .badge.ok{{background:color-mix(in srgb, #16a34a 14%, var(--surface));border-color:color-mix(in srgb, #16a34a 45%, var(--surface));color:color-mix(in srgb, #16a34a 70%, var(--text))}}
+    .badge.warn{{background:color-mix(in srgb, #ea580c 12%, var(--surface));border-color:color-mix(in srgb, #ea580c 40%, var(--surface));color:color-mix(in srgb, #ea580c 70%, var(--text))}}
+    .badge.active{{background:color-mix(in srgb, var(--accent) 10%, var(--surface));border-color:color-mix(in srgb, var(--accent) 45%, var(--surface));color:var(--accent)}}
+    code{{background:var(--surface2);padding:2px 6px;border-radius:6px;word-break:break-all}}
+    .step{{display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-bottom:1px solid var(--border)}}
     .step:last-child{{border-bottom:0;padding-bottom:0}}
-    .stepn{{width:30px;height:30px;border-radius:999px;background:#2563eb;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:0 0 auto}}
+    .stepn{{width:30px;height:30px;border-radius:999px;background:var(--accent);color:var(--accent-text);display:flex;align-items:center;justify-content:center;font-weight:700;flex:0 0 auto}}
     .stepb{{flex:1;min-width:0}}
     .stept{{font-weight:700;font-size:16px;margin-bottom:2px}}
-    .oktext{{color:#166534}}
+    .oktext{{color:color-mix(in srgb, #16a34a 70%, var(--text))}}
     details.card summary{{cursor:pointer}}
     .kv{{display:flex;gap:10px;align-items:flex-start;margin:8px 0;flex-wrap:wrap}}
-    .kv .k{{min-width:220px;color:#5b6472;font-weight:600}}
+    .kv .k{{min-width:220px;color:var(--muted);font-weight:600}}
     .kv .v{{word-break:break-all}}
   </style>
 </head>
@@ -5191,8 +5409,10 @@ function pbDonateCopy(id){
         msg_html = ""
         if msg:
             cls = "ok" if ok == "1" else "err"
-            color = "#065f46" if cls == "ok" else "#991b1b"
-            bg = "#ecfdf5" if cls == "ok" else "#fef2f2"
+            color = ("color-mix(in srgb, #16a34a 70%, var(--text))" if cls == "ok"
+                     else "color-mix(in srgb, var(--danger) 70%, var(--text))")
+            bg = ("color-mix(in srgb, #16a34a 14%, var(--surface))" if cls == "ok"
+                  else "color-mix(in srgb, var(--danger) 12%, var(--surface))")
             msg_html = f"<div class='notice' style='background:{bg};color:{color}'>{html.escape(msg)}</div>"
 
         # ---- Étape 1 : identité Nostr
@@ -5224,7 +5444,7 @@ function pbDonateCopy(id){
                 avatar_html = ""
             warn = ""
             if not (getattr(ident, "backup_done_at", "") or "").strip():
-                warn = (f"<div class='notice' style='background:#fff7ed;color:#9a3412'>⚠ "
+                warn = (f"<div class='notice' style='background:color-mix(in srgb, #ea580c 12%, var(--surface));color:color-mix(in srgb, #ea580c 70%, var(--text))'>⚠ "
                         + html.escape(tr("Notez votre clé de secours pour ne pas perdre ce profil.",
                                          "Write down your recovery key so you do not lose this profile."))
                         + f" <a href='pb://backup'>{html.escape(tr('Sauvegarder', 'Back up'))}</a></div>")
@@ -5289,28 +5509,29 @@ function pbDonateCopy(id){
         return f"""<!doctype html>
 <html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(tr("Bienvenue dans Private Browser", "Welcome to Private Browser"))}</title>
+{self._page_style()}
 <style>
-  :root{{--bg:#f6f8fc;--card:#ffffff;--text:#1f2937;--muted:#5b6472;--accent:#2563eb}}
+  :root{{--card:var(--surface)}}
   body{{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.5}}
   .wrap{{max-width:860px;margin:0 auto;padding:20px 16px 48px}}
-  .card{{background:var(--card);border:1px solid #e5e7eb;border-radius:14px;padding:18px 20px;margin:14px 0}}
+  .card{{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px 20px;margin:14px 0}}
   h1{{margin:0 0 6px;font-size:26px}} h2{{margin:0;font-size:18px}}
   .muted{{color:var(--muted)}} .small{{font-size:13px;color:var(--muted)}}
   label{{display:block;font-weight:600;margin:10px 0 6px}}
-  input[type=text]{{width:100%;max-width:520px;padding:12px 14px;border:1px solid #cfd6e4;border-radius:10px;font-size:16px}}
+  input[type=text]{{width:100%;max-width:520px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;font-size:16px}}
   .row{{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}}
-  .btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid #cfd6e4;background:#f8fafc;color:#1f2937;text-decoration:none;font-weight:600}}
-  .btn.primary{{background:#2563eb;border-color:#2563eb;color:#fff}}
-  .step{{display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-bottom:1px solid #eef0f4}}
+  .btn{{display:inline-block;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:600}}
+  .btn.primary{{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}}
+  .step{{display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-bottom:1px solid var(--border)}}
   .step:last-child{{border-bottom:0}}
-  .stepn{{width:32px;height:32px;border-radius:999px;background:#2563eb;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:0 0 auto}}
+  .stepn{{width:32px;height:32px;border-radius:999px;background:var(--accent);color:var(--accent-text);display:flex;align-items:center;justify-content:center;font-weight:700;flex:0 0 auto}}
   .stepb{{flex:1;min-width:0}} .stept{{font-weight:700;font-size:17px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}}
-  .idcard{{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid #93c5fd;border-radius:12px;margin:8px 0;background:#f0f7ff}}
+  .idcard{{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid var(--accent);border-radius:12px;margin:8px 0;background:color-mix(in srgb, var(--accent) 10%, var(--surface))}}
   .idmeta{{flex:1;min-width:0}} .idname{{font-weight:700}}
-  .badge{{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid #d9deea;background:#f8fafc;color:#374151}}
-  .badge.ok{{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}} .badge.warn{{background:#fff7ed;border-color:#fed7aa;color:#9a3412}}
+  .badge{{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);color:var(--text)}}
+  .badge.ok{{background:color-mix(in srgb, #16a34a 14%, var(--surface));border-color:color-mix(in srgb, #16a34a 45%, var(--surface));color:color-mix(in srgb, #16a34a 70%, var(--text))}} .badge.warn{{background:color-mix(in srgb, #ea580c 12%, var(--surface));border-color:color-mix(in srgb, #ea580c 40%, var(--surface));color:color-mix(in srgb, #ea580c 70%, var(--text))}}
   .notice{{padding:10px 12px;border-radius:10px;margin:10px 0;font-size:14px}}
-  code{{background:#f3f4f6;padding:2px 6px;border-radius:6px;word-break:break-all;font-size:13px}}
+  code{{background:var(--surface2);padding:2px 6px;border-radius:6px;word-break:break-all;font-size:13px}}
   .nav, .footer{{font-size:13px;color:var(--muted)}}
   .footer{{margin-top:20px;text-align:center}}
 </style></head>
@@ -11388,20 +11609,159 @@ document.addEventListener('play', function(e){
                     pass
             self._message("WebKit filters", "WebKit content filters: OFF.\nDomain-based blocking remains active.")
 
-    def _adjust_zoom(self, delta: float):
+    # --- zoom et taille du texte ------------------------------------------------------------------
+    ZOOM_STEPS = (0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
+
+    def _zoom_host(self, tab) -> str:
+        """Site dont le zoom est retenu (http/https, jamais en navigation privée)."""
+        if tab is None or tab.private:
+            return ''
+        uri = tab.uri or ''
+        return domain_from_url(uri) if uri.startswith(('http://', 'https://')) else ''
+
+    def _zoom_for(self, tab) -> float:
+        z = self.settings.site_zoom.get(self._zoom_host(tab)) if self._zoom_host(tab) else None
         try:
-            view = self.current_webview()
-            level = view.get_zoom_level() + delta
-            level = max(0.5, min(3.0, level))
-            view.set_zoom_level(level)
+            return max(0.3, min(5.0, float(z if z else self.settings.default_zoom or 1.0)))
+        except (TypeError, ValueError):
+            return 1.0
+
+    def _apply_zoom(self, tab):
+        try:
+            z = self._zoom_for(tab)
+            if abs(tab.webview.get_zoom_level() - z) > 0.001:
+                tab.webview.set_zoom_level(z)
         except Exception:
             pass
 
-    def _reset_zoom(self):
+    def _announce(self, text: str):
+        """Message court dans la barre d'état (zoom, etc.)."""
         try:
-            self.current_webview().set_zoom_level(1.0)
+            self.status.set_text(text)
         except Exception:
             pass
+
+    def _set_zoom(self, tab, level: float):
+        level = max(self.ZOOM_STEPS[0], min(self.ZOOM_STEPS[-1], level))
+        tab.webview.set_zoom_level(level)
+        host = self._zoom_host(tab)
+        if host:
+            if abs(level - float(self.settings.default_zoom or 1.0)) < 0.001:
+                self.settings.site_zoom.pop(host, None)
+            else:
+                self.settings.site_zoom[host] = round(level, 2)
+            self._save_settings_quiet()
+        self._announce(f"Zoom {round(level * 100)} %" + (f" pour {host}" if host else ""))
+
+    def _adjust_zoom(self, delta: float):
+        tab = self.current_tab()
+        if tab is None:
+            return
+        try:
+            cur = tab.webview.get_zoom_level()
+        except Exception:
+            cur = 1.0
+        if delta > 0:
+            nxt = next((z for z in self.ZOOM_STEPS if z > cur + 0.001), self.ZOOM_STEPS[-1])
+        else:
+            nxt = next((z for z in reversed(self.ZOOM_STEPS) if z < cur - 0.001), self.ZOOM_STEPS[0])
+        self._set_zoom(tab, nxt)
+
+    def _reset_zoom(self):
+        """Ctrl+0 : revenir au zoom par défaut (celui des paramètres)."""
+        tab = self.current_tab()
+        if tab is not None:
+            self._set_zoom(tab, float(self.settings.default_zoom or 1.0))
+
+    def _apply_text_settings(self, wk_settings):
+        """Réglages WebKit : texte seul agrandi, taille minimale des caractères."""
+        try:
+            wk_settings.set_zoom_text_only(bool(self.settings.zoom_text_only))
+        except Exception:
+            pass
+        try:
+            wk_settings.set_minimum_font_size(int(self.settings.min_font_size or 0))
+        except Exception:
+            pass
+
+    def _apply_readability_all(self):
+        for tab in list(self._tabs):
+            try:
+                self._apply_text_settings(tab.webview.get_settings())
+                self._apply_zoom(tab)
+            except Exception:
+                pass
+
+    def _readability_dialog(self):
+        """Paramètres › Taille du texte et zoom."""
+        st = self.settings
+        dialog = Gtk.Dialog(title="Taille du texte, zoom et contraste", transient_for=self, flags=0)
+        dialog.add_button("Annuler", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Enregistrer", Gtk.ResponseType.OK)
+        box = dialog.get_content_area()
+        box.set_border_width(12)
+        box.set_spacing(8)
+
+        zoom_values = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
+        zoom_lbl = Gtk.Label(label="Zoom par défaut de toutes les pages", xalign=0)
+        zoom_cb = Gtk.ComboBoxText()
+        for z in zoom_values:
+            zoom_cb.append_text(f"{round(z * 100)} %")
+        cur = float(st.default_zoom or 1.0)
+        zoom_cb.set_active(min(range(len(zoom_values)), key=lambda i: abs(zoom_values[i] - cur)))
+        box.pack_start(zoom_lbl, False, False, 0)
+        box.pack_start(zoom_cb, False, False, 0)
+
+        text_only = Gtk.CheckButton(label="Agrandir seulement le texte (pas les images ni la mise en page)")
+        text_only.set_active(bool(st.zoom_text_only))
+        box.pack_start(text_only, False, False, 0)
+        if 'ui_qt' in type(self).__module__ or getattr(sys.modules.get('gi'), '_pb_stub', False):
+            note = Gtk.Label(label="Sous Windows, la page entière est agrandie.", xalign=0)
+            box.pack_start(note, False, False, 0)
+
+        font_values = [0, 12, 14, 16, 18, 20, 24]
+        font_lbl = Gtk.Label(label="Taille minimale des caractères", xalign=0)
+        font_cb = Gtk.ComboBoxText()
+        for v in font_values:
+            font_cb.append_text("Aucune" if v == 0 else f"{v} pixels")
+        mf = int(st.min_font_size or 0)
+        font_cb.set_active(min(range(len(font_values)), key=lambda i: abs(font_values[i] - mf)))
+        box.pack_start(font_lbl, False, False, 0)
+        box.pack_start(font_cb, False, False, 0)
+
+        follow_hc = Gtk.CheckButton(label="Suivre le mode « Contraste élevé » du système "
+                                          "(thème contraste élevé automatique)")
+        follow_hc.set_active(bool(getattr(st, 'high_contrast_auto', True)))
+        box.pack_start(follow_hc, False, False, 0)
+
+        n = len(st.site_zoom)
+        forget = Gtk.CheckButton(label=f"Oublier le zoom retenu pour chaque site ({n} site{'s' if n > 1 else ''})")
+        forget.set_sensitive(n > 0)
+        box.pack_start(forget, False, False, 0)
+        hint = Gtk.Label(label="Ctrl+ et Ctrl- changent le zoom du site affiché, qui est retenu. "
+                               "Ctrl+0 revient au zoom par défaut.\n"
+                               "Les menus et les fenêtres suivent la taille du texte du système "
+                               "(Accessibilité › Taille du texte).", xalign=0)
+        hint.set_line_wrap(True)
+        box.pack_start(hint, False, False, 0)
+
+        dialog.show_all()
+        resp = dialog.run()
+        if resp == Gtk.ResponseType.OK:
+            i = zoom_cb.get_active()
+            if 0 <= i < len(zoom_values):
+                st.default_zoom = zoom_values[i]
+            st.zoom_text_only = bool(text_only.get_active())
+            j = font_cb.get_active()
+            if 0 <= j < len(font_values):
+                st.min_font_size = font_values[j]
+            if forget.get_active():
+                st.site_zoom = {}
+            st.high_contrast_auto = bool(follow_hc.get_active())
+            self._save_settings_quiet()
+            self._apply_readability_all()
+            self._announce(f"Zoom par défaut {round(st.default_zoom * 100)} %")
+        dialog.destroy()
 
     def _next_tab(self):
         n = self.notebook.get_n_pages()
@@ -11629,7 +11989,10 @@ document.addEventListener('play', function(e){
             keyval = event.keyval
         except Exception:
             return False
-        if keyval not in (Gdk.KEY_Delete, Gdk.KEY_BackSpace):
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter):
+            self._focus_page()
+            return True
+        if keyval not in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete, Gdk.KEY_BackSpace):
             return False
         model, it = tree.get_selection().get_selected()
         if it is not None:
@@ -12510,11 +12873,11 @@ document.addEventListener('play', function(e){
 
     def _choose_theme(self):
         themes = list_themes(self.base_dir)
-        dialog = Gtk.Dialog(title="Theme / Thème", transient_for=self, flags=0)
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog = Gtk.Dialog(title="Thème visuel", transient_for=self, flags=0)
+        dialog.add_button("Annuler", Gtk.ResponseType.CANCEL)
         dialog.add_button("Exporter...", Gtk.ResponseType.HELP)
         dialog.add_button("Importer...", Gtk.ResponseType.APPLY)
-        dialog.add_button("Apply", Gtk.ResponseType.OK)
+        dialog.add_button("Appliquer", Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
@@ -12526,7 +12889,8 @@ document.addEventListener('play', function(e){
         combo.set_active_id(current if current in ids else ('nordic-frost' if 'nordic-frost' in ids else (themes[0].id if themes else 'nordic-frost')))
         box.pack_start(Gtk.Label(label="Choisir un thème visuel :"), False, False, 0)
         box.pack_start(combo, False, False, 0)
-        box.pack_start(Gtk.Label(label="Un fichier par thème (JSON). Ex: nordic-frost.theme.json. Vous pouvez exporter/importer."), False, False, 0)
+        box.pack_start(Gtk.Label(label="Pour une meilleure lisibilité : « Contraste élevé — noir » ou « — blanc ».", xalign=0), False, False, 0)
+        box.pack_start(Gtk.Label(label="Un fichier par thème (JSON). Ex: nordic-frost.theme.json. Vous pouvez exporter/importer.", xalign=0), False, False, 0)
         dialog.show_all()
         while True:
             resp = dialog.run()
@@ -12566,18 +12930,71 @@ document.addEventListener('play', function(e){
             if resp != Gtk.ResponseType.OK:
                 dialog.destroy()
                 return
-            # Apply
+            # Appliquer
             self.settings.theme_id = tid
+            self.settings.theme_before_contrast = ''   # choix explicite : on ne le remplacera plus
             self._save_settings_quiet()
-            self._apply_theme()
-            tab = self.current_tab()
-            if tab:
-                uri = tab.uri
+            dialog.destroy()
+            self._set_theme_now(tid)
+            self._announce(f"Thème appliqué : {get_theme(self.base_dir, tid).name}")
+            return
+
+    def _sync_high_contrast(self, on: bool, dark: bool = True):
+        """Le système passe en contraste élevé (ou en sort) : suivre, si l'option est active."""
+        st = self.settings
+        if not getattr(st, 'high_contrast_auto', True):
+            return
+        cur = getattr(st, 'theme_id', '') or ''
+        is_hc = cur.startswith('contraste-eleve')
+        if on and not is_hc:
+            st.theme_before_contrast = cur or 'nordic-frost'
+            tid = 'contraste-eleve-noir' if dark else 'contraste-eleve-blanc'
+            self._set_theme_now(tid)
+            self._save_settings_quiet()
+            self._announce("Contraste élevé du système : thème " + get_theme(self.base_dir, tid).name)
+        elif not on and is_hc and st.theme_before_contrast:
+            tid = st.theme_before_contrast
+            st.theme_before_contrast = ''
+            self._set_theme_now(tid)
+            self._save_settings_quiet()
+            self._announce("Thème rétabli : " + get_theme(self.base_dir, tid).name)
+
+    def _watch_desktop_contrast(self):
+        """Linux : réglage « Contraste élevé » du bureau (GNOME, Cinnamon, MATE…)."""
+        try:
+            src = Gio.SettingsSchemaSource.get_default()
+            if src is None or src.lookup('org.gnome.desktop.a11y.interface', True) is None:
+                return
+            gs = Gio.Settings.new('org.gnome.desktop.a11y.interface')
+            if 'high-contrast' not in gs.list_keys():
+                return
+        except Exception:
+            return
+        self._a11y_gsettings = gs   # garder la référence (sinon plus de signal)
+
+        def check(*_a):
+            on = bool(gs.get_boolean('high-contrast'))
+            try:
+                dark = bool(Gtk.Settings.get_default().get_property('gtk-application-prefer-dark-theme'))
+                name = (Gtk.Settings.get_default().get_property('gtk-theme-name') or '').lower()
+                dark = dark or 'inverse' in name or 'dark' in name
+            except Exception:
+                dark = True
+            self._sync_high_contrast(on, dark)
+        gs.connect('changed::high-contrast', check)
+        GLib.idle_add(lambda: (check(), False)[1])
+
+    def _set_theme_now(self, tid: str):
+        """Applique le thème à l'interface et recharge les pages internes ouvertes."""
+        self.settings.theme_id = tid
+        self._apply_theme()
+        for tab in list(self._tabs):
+            try:
+                uri = getattr(tab, '_internal_uri', '') or tab.uri or ''
                 if uri.startswith('pb://'):
                     tab.load(uri)
-            dialog.destroy()
-            self._message("Theme", f"Theme applied: {get_theme(self.base_dir, tid).name}")
-            return
+            except Exception:
+                pass
 
 
 ICONS_DIR = Path(__file__).resolve().parent / "icons"

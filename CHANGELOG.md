@@ -2,6 +2,41 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## Non publié
+
+### Accessibilité
+- **Tout le navigateur au clavier**, sous Linux et sous Windows : Tab / Maj+Tab, flèches, Entrée,
+  Échap, Alt. **F6 / Maj+F6** passe de la barre d'adresse aux onglets (ou favoris) puis à la page ;
+  **Alt seul** ou **F10** ouvre le menu (premier élément sélectionné) ; **F1** affiche la liste des
+  raccourcis (aussi dans le menu Aide). Nouveaux raccourcis : Alt+D, Alt+←/→, Alt+Début, F5,
+  Ctrl+Maj+P, Ctrl+B, F3 / Maj+F3 (Windows).
+- **Échap n'est plus intercepté** : il va d'abord à la page (fermer une fenêtre dans un site) ; il
+  sert au navigateur seulement pour quitter le plein écran, fermer la recherche ou annuler la saisie
+  dans la barre d'adresse (2ᵉ Échap : retour à la page).
+- **Lecteurs d'écran (NVDA, Narrateur, Orca)** : chaque bouton a un vrai nom en français (« Page
+  précédente », « Menu principal », « Protections de ce site, 3 éléments bloqués »…) au lieu du
+  symbole affiché ; le titre de la fenêtre suit la page ; dans toutes les fenêtres de dialogue, les
+  champs sont reliés à leur étiquette (« Nom, texte modifiable »).
+- **Windows** : les boutons de la barre d'outils sont atteignables avec Tab, Entrée les active,
+  ← / → passent d'un bouton à l'autre ; dans les listes, Entrée ouvre l'élément ; le texte des
+  messages est lu à l'ouverture.
+- **Linux** : dans les favoris, → / ← ouvrent / ferment un dossier, F2 modifie, Suppr supprime ;
+  dans la liste des onglets, Entrée va à la page. Après Entrée dans la barre d'adresse, le focus
+  passe à la page.
+- **Pages internes** (pb://) : langue déclarée (bonne voix de synthèse) et contour de focus bien
+  visible sur tous les thèmes.
+- **Taille du texte, zoom et contraste** (Paramètres, ou menu Affichage) : zoom par défaut de toutes
+  les pages (80 à 300 %), zoom retenu par site (jamais en navigation privée ; Ctrl+0 revient au zoom
+  par défaut), option « agrandir seulement le texte » (Linux), taille minimale des caractères.
+- **Thèmes « Contraste élevé — noir » et « — blanc »** (niveau WCAG AAA) : couleurs imposées dans
+  toutes les pages internes, liens soulignés, focus épais ; les QR codes restent scannables.
+  Bascule automatique quand Windows ou le bureau Linux passe en contraste élevé (désactivable),
+  retour au thème précédent ensuite.
+- **Version Windows** : l'interface (barre d'outils, onglets, menus, fenêtres) suit maintenant le
+  thème choisi ; cases à cocher et listes lisibles dans les thèmes sombres.
+- Les pages Zaps, Assistant de démarrage, Sauvegarde et Soutenir suivent maintenant le thème
+  (elles restaient claires avec un thème sombre) ; listes déroulantes lisibles dans tous les thèmes.
+
 ## 0.3.2-beta — 2026-12-17
 
 ### Nouveautés

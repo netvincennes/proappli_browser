@@ -88,6 +88,28 @@ Pendant la bêta, la clé Nostr (nsec) et les mots de passe mail y sont enregist
 **Sites et Nostr (NIP-07)** : un site qui veut connaître votre clé publique ou signer en votre nom doit
 vous le demander. Les autorisations « toujours » sont dans `profiles/default/nip07_sites.json`.
 
+## Accessibilité (clavier et lecteurs d'écran)
+
+Tout le navigateur s'utilise au clavier, et il est compatible avec NVDA et le Narrateur (Windows)
+et Orca (Linux). Raccourcis principaux (liste complète : **F1**) :
+
+| Touche | Action |
+|---|---|
+| Tab / Maj+Tab | élément suivant / précédent |
+| F6 / Maj+F6 | zone suivante / précédente : barre d'adresse, onglets, page |
+| Alt (seul) ou F10 | menu principal (flèches, Entrée, Échap) |
+| Échap | fermer ce qui est ouvert ; dans la barre d'adresse : annuler, puis revenir à la page |
+| Ctrl+L ou Alt+D | barre d'adresse |
+| Alt+← / Alt+→ / Alt+Début | précédente / suivante / accueil |
+| Ctrl+T, Ctrl+Maj+P, Ctrl+W | nouvel onglet, onglet privé, fermer |
+| Ctrl+Tab / Ctrl+Maj+Tab | onglet suivant / précédent |
+
+Sous Linux, l'accessibilité doit être activée dans le bureau (c'est le cas dès qu'Orca est lancé).
+
+Lisibilité : **Paramètres › Taille du texte, zoom et contraste** (zoom par défaut, zoom retenu par
+site, taille minimale des caractères) et **Paramètres › Thème visuel** (« Contraste élevé — noir »
+ou « — blanc », appliqués automatiquement si le système est en contraste élevé).
+
 ## Architecture
 
 - `core/` : logique réutilisable (configuration, filtrage, DNS DoH, Nostr…)

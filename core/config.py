@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
-from typing import List
+from typing import Dict, List
 
 DEFAULT_HOME = "pb://home"
 DEFAULT_ADGUARD_DOH = "https://dns.adguard-dns.com/dns-query"
@@ -27,6 +27,13 @@ class Settings:
     protection_level: str = "standard"  # standard|strict|off
     clean_on_exit: bool = False
     theme_id: str = "nordic-frost"
+    # Lisibilité (Paramètres › Taille du texte et zoom)
+    default_zoom: float = 1.0          # zoom de toutes les pages et des nouveaux onglets
+    zoom_text_only: bool = False       # agrandir le texte seulement (Linux ; Windows : page entière)
+    min_font_size: int = 0             # taille minimale des caractères en pixels (0 = aucune)
+    site_zoom: Dict[str, float] = field(default_factory=dict)   # zoom retenu par site (jamais en privé)
+    high_contrast_auto: bool = True    # Windows : suivre le mode « Contraste élevé » du système
+    theme_before_contrast: str = ""    # thème à remettre quand le système quitte le contraste élevé
     enabled_blocklists: List[str] = field(default_factory=lambda: ["ads-trackers", "phishing-local"])
     custom_blocklist_url: str = ""
     phishing_blocklist_url: str = "https://phishing.army/download/phishing_army_blocklist_extended.txt"

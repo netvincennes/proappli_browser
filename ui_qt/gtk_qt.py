@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QDialog,
     QFileDialog,
     QFrame,
@@ -193,7 +194,10 @@ class Widget:
         return types.SimpleNamespace(add_class=_noop, remove_class=_noop, add_provider=_noop)
 
     def get_accessible(self):
-        return types.SimpleNamespace(set_name=_noop, set_description=_noop)
+        w = self.w
+        return types.SimpleNamespace(set_name=lambda n: w.setAccessibleName(str(n or '')),
+                                     set_description=lambda d: w.setAccessibleDescription(str(d or '')),
+                                     get_name=lambda: w.accessibleName())
 
     def set_data(self, k, v):
         self._data[k] = v
@@ -209,6 +213,27 @@ def _qw(child):
     return child.w if isinstance(child, Widget) else child
 
 
+def _input_of(child):
+    """Le champ de saisie d'un widget (lui-même, ou dans une zone de défilement)."""
+    w = _qw(child)
+    if isinstance(w, QScrollArea) and w.widget() is not None:
+        w = w.widget()
+    if isinstance(w, (QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QDoubleSpinBox)):
+        return w
+    return None
+
+
+def _link_label(label, child):
+    lab = _qw(label)
+    inp = _input_of(child)
+    if not isinstance(lab, QLabel) or inp is None or lab.buddy() is not None:
+        return
+    lab.setBuddy(inp)
+    text = (lab.text() or '').strip().rstrip(':').strip()
+    if text and not inp.accessibleName():
+        inp.setAccessibleName(re.sub(r'<[^>]+>', '', text))
+
+
 # --- conteneurs ---------------------------------------------------------------------------------
 class Box(Widget):
     def __init__(self, orientation=Orientation.HORIZONTAL, spacing=0, **kw):
@@ -221,6 +246,8 @@ class Box(Widget):
 
     def pack_start(self, child, expand=False, fill=False, padding=0):
         self.lay.insertWidget(self.lay.count() - self._end, _qw(child), 1 if expand else 0)
+        if self.children:
+            _link_label(self.children[-1], child)
         self.children.append(child)
 
     def pack_end(self, child, expand=False, fill=False, padding=0):
@@ -267,6 +294,10 @@ class Grid(Widget):
 
     def attach(self, child, left, top, width=1, height=1):
         self.lay.addWidget(_qw(child), int(top), int(left), int(height), int(width))
+        if int(left) > 0:
+            item = self.lay.itemAtPosition(int(top), int(left) - 1)
+            if item is not None and item.widget() is not None:
+                _link_label(item.widget(), child)
         self.children.append(child)
 
     def add(self, child):
@@ -410,7 +441,9 @@ class Label(Widget):
     def set_selectable(self, v):
         if v:
             self.w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
-                                           | Qt.TextInteractionFlag.LinksAccessibleByMouse)
+                                           | Qt.TextInteractionFlag.TextSelectableByKeyboard
+                                           | Qt.TextInteractionFlag.LinksAccessibleByMouse
+                                           | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
 
     def set_xalign(self, x):
         self.w.setAlignment((Qt.AlignmentFlag.AlignLeft if x < .3 else Qt.AlignmentFlag.AlignRight
@@ -442,6 +475,8 @@ class Entry(Widget):
 
     def set_placeholder_text(self, t):
         self.w.setPlaceholderText(str(t or ''))
+        if t and not self.w.accessibleName():
+            self.w.setAccessibleName(str(t))
 
     def set_visibility(self, v):
         self.w.setEchoMode(QLineEdit.EchoMode.Normal if v else QLineEdit.EchoMode.Password)
@@ -639,6 +674,7 @@ class TextBuffer:
 class TextView(Widget):
     def __init__(self, **kw):
         super().__init__(QPlainTextEdit())
+        self.w.setTabChangesFocus(True)
         self.buffer = TextBuffer(self.w)
 
     def get_buffer(self):
@@ -953,7 +989,7 @@ class TreeView(Widget):
     def _hook(self, signal):
         if signal == 'row-activated' and not getattr(self, '_h', False):
             self._h = True
-            self.w.itemDoubleClicked.connect(
+            self.w.itemActivated.connect(   # double-clic ou Entrée
                 lambda item, col: self._emit('row-activated', (self.w.indexOfTopLevelItem(item),),
                                              self.columns[col] if col < len(self.columns) else None))
 
@@ -1016,9 +1052,22 @@ class Menu(Widget):
         return m
 
     def popup_at_pointer(self, *_):
-        self._build(QApplication.activeWindow()).exec(QCursor.pos())
+        self._exec(QCursor.pos())
 
-    popup_at_widget = popup_at_pointer
+    def popup_at_widget(self, widget=None, *_):
+        w = _qw(widget) if widget is not None else None
+        if isinstance(w, QWidget) and w.isVisible():
+            self._exec(w.mapToGlobal(w.rect().bottomLeft()))
+        else:
+            self._exec(QCursor.pos())
+
+    def _exec(self, pos):
+        m = self._build(QApplication.activeWindow())
+        acts = [a for a in m.actions() if not a.isSeparator()]
+        if acts:
+            m.setActiveAction(acts[0])
+        m.exec(pos)
+
     popup = popup_at_pointer
 
 
@@ -1047,7 +1096,7 @@ class Dialog(Widget):
 
     def add_button(self, label, response):
         b = Button(label)
-        b.w.setAutoDefault(False)
+        b.w.setAutoDefault(True)    # Entrée active le bouton qui a le focus
         b.w.clicked.connect(lambda *_: self.response(response))
         self._btns.addWidget(b.w)
         if response in (ResponseType.OK, ResponseType.ACCEPT, ResponseType.YES) and self._default is None:
@@ -1140,6 +1189,9 @@ class MessageDialog(Dialog):
         self.secondary.setWordWrap(True)
         self.secondary.setOpenExternalLinks(True)
         self.secondary.hide()
+        for lab in (self.primary, self.secondary):
+            lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
+                                        | Qt.TextInteractionFlag.TextSelectableByKeyboard)
         self.content.lay.addWidget(self.primary)
         self.content.lay.addWidget(self.secondary)
         self.w.setMinimumWidth(420)
@@ -1160,6 +1212,19 @@ class MessageDialog(Dialog):
         self.secondary.setTextFormat(Qt.TextFormat.PlainText)
         self.secondary.setText(str(t or ''))
         self.secondary.setVisible(bool(t))
+
+    def _describe(self):
+        # NVDA lit la description de la fenêtre de dialogue à son ouverture.
+        text = '\n'.join(t for t in (self.primary.text(), self.secondary.text()) if t)
+        self.w.setAccessibleDescription(re.sub(r'<[^>]+>', ' ', text))
+
+    def run(self):
+        self._describe()
+        return super().run()
+
+    def show_all(self):
+        self._describe()
+        return super().show_all()
 
     def format_secondary_markup(self, m):
         self.secondary.setTextFormat(Qt.TextFormat.RichText)

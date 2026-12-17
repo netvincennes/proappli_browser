@@ -1,0 +1,22 @@
+{
+  "id": "contraste-eleve-noir",
+  "name": "Contraste élevé — noir",
+  "bg": "#000000",
+  "sidebar": "#000000",
+  "surface": "#000000",
+  "surface2": "#0D0D0D",
+  "text": "#FFFFFF",
+  "muted": "#E6E6E6",
+  "accent": "#FFE600",
+  "accent_text": "#000000",
+  "border": "#FFFFFF",
+  "danger": "#FF9C9C",
+  "radius": "4px",
+  "button_radius": "4px",
+  "border_width": "2px",
+  "shadow": "none",
+  "font_ui": "\"Atkinson Hyperlegible\",\"Luciole\",\"Noto Sans\",\"DejaVu Sans\",\"Verdana\",sans-serif",
+  "font_mono": "\"DejaVu Sans Mono\",\"Noto Sans Mono\",\"Consolas\",monospace",
+  "font_title": "\"Atkinson Hyperlegible\",\"Luciole\",\"Noto Sans\",\"DejaVu Sans\",\"Verdana\",sans-serif",
+  "high_contrast": true
+}

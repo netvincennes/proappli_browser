@@ -31,6 +31,8 @@ class Theme:
     font_ui: str
     font_mono: str
     font_title: str
+    # facultatif : renforce la lisibilité (liens soulignés, pas d'ombres, focus épais)
+    high_contrast: bool = False
 
 
 REQUIRED_KEYS = {
@@ -65,6 +67,8 @@ def _theme_from_dict(data: dict) -> Theme:
     clean = {k: str(data[k]) for k in REQUIRED_KEYS}
     clean["id"] = tid
     clean["name"] = name
+    hc = data.get("high_contrast", False)
+    clean["high_contrast"] = hc is True or str(hc).lower() in ("1", "true", "yes", "oui")
     return Theme(**clean)
 
 
@@ -255,6 +259,10 @@ button.sidebar-newtab:hover {{
 label {{
   color: {theme.text};
 }}
+button:active label, button:checked label, menuitem:hover label, menuitem:hover accellabel,
+treeview:selected, row:selected label {{
+  color: {theme.accent_text};
+}}
 scrolledwindow, viewport {{
   background: transparent;
 }}
@@ -264,6 +272,28 @@ scrolledwindow, viewport {{
   border-top: {theme.border_width} solid {theme.border};
   font-family: {theme.font_mono};
 }}
+button:focus, entry:focus, treeview:focus, list:focus, row:focus, combobox:focus, checkbutton:focus {{
+  outline-color: {theme.accent};
+  outline-style: solid;
+  outline-width: 2px;
+  outline-offset: 1px;
+}}
+""" + (_gtk_high_contrast_css(theme) if theme.high_contrast else "")
+
+
+def _gtk_high_contrast_css(theme: Theme) -> str:
+    return f"""
+* {{ box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; }}
+button, entry, treeview, menu, .menu, .popup {{ border-width: 2px; border-color: {theme.border}; }}
+button:hover, menuitem:hover, row:hover {{ background: {theme.accent}; color: {theme.accent_text}; }}
+button:hover label, menuitem:hover label {{ color: {theme.accent_text}; }}
+button:focus, entry:focus, treeview:focus, list:focus, row:focus, combobox:focus, checkbutton:focus {{
+  outline-width: 3px;
+}}
+button:disabled, button:disabled label {{ color: {theme.muted}; border-style: dashed; }}
+selection, *:selected {{ background: {theme.accent}; color: {theme.accent_text}; }}
+.sidebar-tabs, .sidebar-bookmarks, .sidebar-mail {{ background: {theme.sidebar}; }}
+#pb-side-tabs:checked, #pb-side-bookmarks:checked {{ background: {theme.accent}; }}
 """
 
 
@@ -328,4 +358,106 @@ audio {{ width:100%; margin-top:8px; }}
 .row {{ display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }}
 ul {{ padding-left:20px; }}
 code, pre {{ font-family: var(--font-mono); }}
+select {{ -webkit-appearance: none; appearance: none; background-color: var(--surface2); color: var(--text);
+  border: var(--border-width) solid var(--border); padding-right: 30px !important;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text) 50%), linear-gradient(135deg, var(--text) 50%, transparent 50%) !important;
+  background-position: calc(100% - 16px) 55%, calc(100% - 11px) 55% !important;
+  background-size: 5px 5px, 5px 5px !important; background-repeat: no-repeat !important; }}
+select option {{ background: var(--surface); color: var(--text); }}
+""" + (_page_high_contrast_css() if theme.high_contrast else "")
+
+
+def _page_high_contrast_css() -> str:
+    """Contraste élevé : couleurs forcées, comme le mode « Contraste élevé » de Windows.
+
+    Toutes les couleurs des pages internes (y compris celles écrites en dur) sont remplacées par
+    celles du thème : fond uni, texte, bordures, liens soulignés, boutons encadrés."""
+    return """
+html, body { background: var(--bg) !important; color: var(--text) !important; }
+body *:not(img):not(svg):not(svg *):not(video):not(canvas):not(iframe):not(picture):not(audio):not(select) {
+  background-color: var(--bg) !important; background-image: none !important;
+  color: var(--text) !important; border-color: var(--border) !important;
+  box-shadow: none !important; text-shadow: none !important; opacity: 1 !important; filter: none !important; }
+body a, body a * { color: var(--accent) !important; }
+body a { text-decoration: underline !important; }
+body a.btn, body a.navicon, body a[class*="btn"], body a[class*="chip"], body a.card, body a.open { text-decoration: none !important; }
+body button, body .btn, body [class*="btn"], body .chip, body input[type=submit], body input[type=button],
+body select, body summary, body .navicon {
+  border: 2px solid var(--border) !important; }
+body input, body select, body textarea { border: 2px solid var(--border) !important; color: var(--text) !important; }
+body .card, body .box, body details, body [class*="card"], body [class*="tile"] { border: 2px solid var(--border) !important; }
+body button:hover, body .btn:hover, body a:hover, body .navicon:hover, body summary:hover {
+  background-color: var(--accent) !important; color: var(--accent-text) !important; }
+body button:hover *, body .btn:hover *, body a:hover *, body .navicon:hover * { color: var(--accent-text) !important; }
+body [aria-current], body [aria-selected="true"], body .active, body .selected, body .on {
+  background-color: var(--accent) !important; color: var(--accent-text) !important; }
+body [aria-current] *, body [aria-selected="true"] *, body .active *, body .selected *, body .on * {
+  background-color: transparent !important; color: var(--accent-text) !important; }
+body :disabled, body [aria-disabled="true"] { color: var(--muted) !important; border-style: dashed !important; }
+body ::placeholder { color: var(--muted) !important; opacity: 1 !important; }
+body ::selection { background: var(--accent) !important; color: var(--accent-text) !important; }
+html body :focus-visible { outline: 3px solid var(--accent) !important; outline-offset: 2px !important; }
+body select { background-color: var(--bg) !important; color: var(--text) !important; }
+body .navmenu, body details:has(> summary.navicon) { border: none !important; }
+body .qr img, body img[alt="QR"] { background: #fff !important; padding: 14px !important; }
+"""
+
+
+def qt_stylesheet(theme: Theme) -> str:
+    """Feuille de style Qt (version Windows) : mêmes couleurs que l'interface GTK.
+
+    Les polices restent celles du système (taille du texte réglée dans Windows › Accessibilité).
+    Le focus est toujours marqué par une bordure de la couleur d'accent."""
+    t = theme
+    hc = t.high_contrast
+    bw = "2px" if hc else (t.border_width or "1px")
+    fw = "3px" if hc else "2px"
+    r = "4px" if hc else "6px"
+    return f"""
+QWidget {{ background-color: {t.bg}; color: {t.text}; }}
+QLabel, QCheckBox, QRadioButton {{ background: transparent; }}
+QToolBar {{ background: {t.sidebar}; border: none; border-bottom: {bw} solid {t.border}; spacing: 4px; padding: 3px; }}
+QStatusBar {{ background: {t.sidebar}; color: {t.muted}; border-top: {bw} solid {t.border}; }}
+QStatusBar QLabel {{ color: {t.text}; }}
+QLineEdit, QPlainTextEdit, QTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
+  background: {t.surface}; color: {t.text}; border: {bw} solid {t.border}; border-radius: {r};
+  padding: 4px 8px; selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
+QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
+  border: {fw} solid {t.accent}; }}
+QComboBox QAbstractItemView {{ background: {t.surface}; color: {t.text};
+  selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
+QPushButton, QToolButton {{ background: {t.surface2}; color: {t.text}; border: {bw} solid {t.border};
+  border-radius: {r}; padding: 5px 10px; }}
+QToolBar QToolButton {{ padding: 4px 8px; }}
+QPushButton:hover, QToolButton:hover {{ border-color: {t.accent};{f" background: {t.accent}; color: {t.accent_text};" if hc else ""} }}
+QPushButton:focus, QToolButton:focus {{ border: {fw} solid {t.accent}; }}
+QPushButton:pressed, QToolButton:pressed, QToolButton:checked {{ background: {t.accent}; color: {t.accent_text}; }}
+QPushButton:default {{ border-color: {t.accent}; }}
+QPushButton:disabled, QToolButton:disabled {{ color: {t.muted};{" border-style: dashed;" if hc else ""} }}
+QCheckBox:focus, QRadioButton:focus {{ border: {fw} solid {t.accent}; border-radius: {r}; padding: 2px; }}
+QCheckBox::indicator, QRadioButton::indicator {{ width: 14px; height: 14px; border: 2px solid {t.text};
+  background: {t.surface}; }}
+QCheckBox::indicator {{ border-radius: 3px; }}
+QRadioButton::indicator {{ border-radius: 9px; }}
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {{ background: {t.accent}; border-color: {t.accent};
+  image: none; }}
+QCheckBox::indicator:checked {{ border: 4px double {t.text}; }}
+QCheckBox:disabled, QRadioButton:disabled, QLabel:disabled {{ color: {t.muted}; }}
+QCheckBox::indicator:disabled {{ border-style: dashed; }}
+QTabWidget::pane {{ border: none; border-top: {bw} solid {t.border}; }}
+QTabBar::tab {{ background: {t.surface2}; color: {t.text}; border: {bw} solid {t.border}; border-bottom: none;
+  padding: 6px 12px; margin-right: 2px; border-top-left-radius: {r}; border-top-right-radius: {r}; }}
+QTabBar::tab:selected {{ background: {t.bg}; border-top: {fw} solid {t.accent}; font-weight: bold; }}
+QTabBar:focus {{ border: {fw} solid {t.accent}; }}
+QMenu {{ background: {t.surface}; color: {t.text}; border: {bw} solid {t.border}; padding: 4px; }}
+QMenu::item {{ padding: 6px 28px 6px 14px; }}
+QMenu::item:selected {{ background: {t.accent}; color: {t.accent_text}; }}
+QMenu::separator {{ height: 1px; background: {t.border}; margin: 4px 8px; }}
+QTreeWidget, QTreeView, QListWidget, QListView, QTableView {{
+  background: {t.surface}; color: {t.text}; border: {bw} solid {t.border};
+  alternate-background-color: {t.surface2}; selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
+QTreeWidget:focus, QTreeView:focus, QListWidget:focus, QListView:focus {{ border: {fw} solid {t.accent}; }}
+QHeaderView::section {{ background: {t.surface2}; color: {t.text}; border: none; border-bottom: {bw} solid {t.border}; padding: 4px; }}
+QToolTip {{ background: {t.surface}; color: {t.text}; border: 1px solid {t.border}; }}
+QScrollArea {{ border: none; }}
 """

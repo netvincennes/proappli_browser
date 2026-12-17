@@ -27,7 +27,7 @@ from ui_qt import gi_stub  # noqa: E402
 
 gi_stub.install()
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMarginsF, Qt, QTimer, QUrl  # noqa: E402
+from PySide6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QMarginsF, QObject, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPageLayout, QPageSize  # noqa: E402
 from PySide6.QtWebEngineCore import (  # noqa: E402
     QWebEngineDownloadRequest,
@@ -41,7 +41,11 @@ from PySide6.QtWebEngineCore import (  # noqa: E402
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
+    QAbstractButton,
     QApplication,
+    QCheckBox,
+    QDialog,
+    QRadioButton,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -57,6 +61,8 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 import ui_linux.app as gtkapp  # noqa: E402  (sans GTK grâce à gi_stub)
+from ui_linux import a11y  # noqa: E402
+from ui_qt import gtk_qt  # noqa: E402
 from ui_qt import geo_qt  # noqa: E402
 
 geo_qt.install()   # position : service du système (Windows) au lieu de GeoClue (Linux)
@@ -356,6 +362,21 @@ class Host(gtkapp.PrivateBrowser):
     def _refresh_bookmarks_sidebar(self, *a, **k):
         return None
 
+    # --- lisibilité : zoom et taille minimale (logique commune dans ui_linux.app) ---
+    def _announce(self, text: str):
+        self._qt_window.status.showMessage(text, 4000)
+
+    def _apply_text_settings(self, *_a):
+        pass   # Qt : réglé sur les profils (taille minimale) ; pas de zoom « texte seul » dans Chromium
+
+    def _apply_readability_all(self):
+        self._qt_window.apply_readability()
+
+    def _apply_theme(self):
+        win = getattr(self, '_qt_window', None)
+        if win is not None and hasattr(win, 'toolbar'):
+            win.apply_theme()
+
     def _message(self, title, text, *a, **k):
         QMessageBox.information(self._qt_window, str(title), str(text))
 
@@ -615,6 +636,82 @@ class Page(QWebEnginePage):
         return view.page()
 
 
+class KeyboardHelper(QObject):
+    """Touches communes à toute l'application (Windows : NVDA, Narrateur ; Linux : Orca).
+
+    - Alt seul (appuyé puis relâché) ou F10 : menu principal.
+    - Entrée active le bouton qui a le focus (Qt ne le fait par défaut qu'avec Espace).
+    - Flèches gauche / droite : passer d'un bouton à l'autre dans la barre d'outils.
+    - Échap : fermer ce qui est ouvert dans le navigateur, sinon laissé à la page.
+    - Suppr sur la barre d'onglets : fermer l'onglet.
+    """
+
+    ENTER = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+
+    def __init__(self, win: 'MainWindow'):
+        super().__init__(win)
+        self.win = win
+        self.alt_alone = False
+
+    def eventFilter(self, obj, ev):
+        t = ev.type()
+        if t == QEvent.Type.ShortcutOverride:
+            # Alt+← etc. : le raccourci est traité avant la touche, qui n'arrive jamais ici.
+            if ev.key() != Qt.Key.Key_Alt:
+                self.alt_alone = False
+            return False
+        if t not in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease, QEvent.Type.FocusOut,
+                     QEvent.Type.MouseButtonPress):
+            return False
+        if t != QEvent.Type.KeyPress and t != QEvent.Type.KeyRelease:
+            self.alt_alone = False
+            return False
+        fw = QApplication.focusWidget()
+        if fw is None or fw.window() is not self.win:
+            return False
+        key, mods = ev.key(), ev.modifiers()
+        if t == QEvent.Type.KeyRelease:
+            if key == Qt.Key.Key_Alt and self.alt_alone and not ev.isAutoRepeat():
+                self.alt_alone = False
+                QTimer.singleShot(0, self.win.show_main_menu)
+                return True
+            return False
+        # KeyPress
+        if key == Qt.Key.Key_Alt:
+            self.alt_alone = not ev.isAutoRepeat() and mods in (Qt.KeyboardModifier.AltModifier,
+                                                               Qt.KeyboardModifier.NoModifier)
+            return False
+        self.alt_alone = False
+        plain = not (mods & ~Qt.KeyboardModifier.KeypadModifier)
+        if key == Qt.Key.Key_Escape and plain:
+            return self.win._escape(fw)
+        if key in self.ENTER and plain and isinstance(fw, QAbstractButton) \
+                and not isinstance(fw, (QCheckBox, QRadioButton)) \
+                and not (isinstance(fw, QPushButton) and isinstance(fw.window(), QDialog)):
+            fw.animateClick()
+            return True
+        bar = self.win.toolbar
+        if key in (Qt.Key.Key_Left, Qt.Key.Key_Right) and plain and isinstance(fw, QAbstractButton) \
+                and bar.isAncestorOf(fw):
+            items = [w for w in bar.findChildren(QWidget)
+                     if w.parent() is bar and w.isVisible() and w.focusPolicy() & Qt.FocusPolicy.TabFocus]
+            items.sort(key=lambda w: w.x())
+            if fw in items:
+                i = items.index(fw) + (1 if key == Qt.Key.Key_Right else -1)
+                items[i % len(items)].setFocus(Qt.FocusReason.TabFocusReason)
+                return True
+        if key in (Qt.Key.Key_Delete,) and plain and fw is self.win.tabs.tabBar():
+            self.win.close_tab(self.win.tabs.currentIndex())
+            return True
+        if key in self.ENTER and fw is self.win.find_edit and mods & Qt.KeyboardModifier.ShiftModifier:
+            self.win._find(self.win.find_edit.text(), back=True)
+            return True
+        if key in self.ENTER and plain and fw is self.win.tabs.tabBar():
+            self.win.focus_page()
+            return True
+        return False
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -651,21 +748,28 @@ class MainWindow(QMainWindow):
         bar = QToolBar('Navigation')
         bar.setMovable(False)
         self.addToolBar(bar)
+        self.toolbar = bar
         self.address = QLineEdit()
         self.address.setPlaceholderText('Rechercher ou saisir une adresse')
+        self.address.setAccessibleName("Barre d'adresse")
         self.address.returnPressed.connect(self._go)
 
-        def act(text, tip, fn, keys=None):
+        def act(text, name, fn, keys=None):
+            """Bouton de barre d'outils : symbole affiché, vrai nom pour NVDA / Orca, atteignable par Tab."""
             a = QAction(text, self)
-            a.setToolTip(tip)
+            a.setToolTip(name + (f' ({keys[0]})' if keys else ''))
             a.triggered.connect(fn)
             if keys:
                 a.setShortcuts([QKeySequence(k) for k in keys])
             bar.addAction(a)
+            b = bar.widgetForAction(a)
+            if b is not None:
+                b.setAccessibleName(name)
+                b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             return a
 
-        act('◀', 'Précédent', lambda: self.view() and self.view().back(), ['Alt+Left'])
-        act('▶', 'Suivant', lambda: self.view() and self.view().forward(), ['Alt+Right'])
+        act('◀', 'Page précédente', lambda: self.view() and self.view().back(), ['Alt+Left'])
+        act('▶', 'Page suivante', lambda: self.view() and self.view().forward(), ['Alt+Right'])
         act('⟳', 'Recharger', lambda: self.current_qt_tab() and self.current_qt_tab().webview.reload(), ['F5', 'Ctrl+R'])
         act('⌂', 'Accueil', lambda: self.load_in_current('pb://home'), ['Alt+Home'])
         bar.addWidget(self.address)
@@ -673,12 +777,15 @@ class MainWindow(QMainWindow):
         self.shield = QToolButton()
         self.shield.setText('🛡 0')
         self.shield.setToolTip('Pisteurs bloqués sur cette page. Cliquer pour les réglages du site.')
-        self.shield.clicked.connect(lambda: self.host._show_site_menu(None))
+        self.shield.setAccessibleName('Protections de ce site, 0 élément bloqué')
+        self.shield.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.shield.clicked.connect(lambda: self.host._show_site_menu(gtk_qt.Widget(self.shield)))
         bar.addWidget(self.shield)
         act('🎮', 'Jeux', lambda: self.new_tab('pb://play'))
         act('🔑', 'Mots de passe', lambda: self.new_tab('pb://passwords'))
         act('♥', 'Soutenir le projet', lambda: self.new_tab('pb://donate'))
-        act('☰', 'Menu', lambda: self.host._show_menu(None), ['Alt+M'])
+        self.menu_action = act('☰', 'Menu principal', self.show_main_menu, ['Alt+M'])
+        self.tabs.setAccessibleName('Onglets')
 
         # Recherche dans la page (Ctrl+F)
         self.findbar = QWidget()
@@ -686,13 +793,19 @@ class MainWindow(QMainWindow):
         fl.setContentsMargins(6, 2, 6, 2)
         self.find_edit = QLineEdit()
         self.find_edit.setPlaceholderText('Rechercher dans la page')
+        self.find_edit.setAccessibleName('Rechercher dans la page')
         self.find_edit.textChanged.connect(lambda s: self._find(s))
         self.find_edit.returnPressed.connect(lambda: self._find(self.find_edit.text()))
         prev_b, next_b, close_b = QPushButton('▲'), QPushButton('▼'), QPushButton('✕')
+        for b, name in ((prev_b, 'Résultat précédent (Maj+F3)'), (next_b, 'Résultat suivant (F3)'),
+                        (close_b, 'Fermer la recherche (Échap)')):
+            b.setAccessibleName(name.split(' (')[0])
+            b.setToolTip(name)
         prev_b.clicked.connect(lambda: self._find(self.find_edit.text(), back=True))
         next_b.clicked.connect(lambda: self._find(self.find_edit.text()))
         close_b.clicked.connect(self._close_find)
         self.find_info = QLabel('')
+        self.find_info.setAccessibleName('Résultats de la recherche')
         for w in (QLabel('🔍'), self.find_edit, prev_b, next_b, self.find_info, close_b):
             fl.addWidget(w)
         fl.addStretch(1)
@@ -702,9 +815,16 @@ class MainWindow(QMainWindow):
         self.status.addPermanentWidget(self.findbar, 1)
 
         for keys, fn in ((['Ctrl+W'], lambda: self.close_tab(self.tabs.currentIndex())),
-                         (['Ctrl+L', 'F6'], lambda: (self.address.setFocus(), self.address.selectAll())),
+                         (['Ctrl+L'], lambda: (self.address.setFocus(), self.address.selectAll())),
+                         (['Alt+D'], lambda: (self.address.setFocus(), self.address.selectAll())),
                          (['Ctrl+F'], self._open_find),
-                         (['Escape'], self._escape),
+                         (['F3'], lambda: self._find_again(False)),
+                         (['Shift+F3'], lambda: self._find_again(True)),
+                         (['F6'], lambda: self.cycle_focus(1)),
+                         (['Shift+F6'], lambda: self.cycle_focus(-1)),
+                         (['F10'], self.show_main_menu),
+                         (['F1'], lambda: self.host._show_shortcuts()),
+                         (['Ctrl+B'], lambda: self.load_in_current('pb://home')),
                          (['F11'], lambda: self.set_fullscreen(not self.isFullScreen())),
                          (['Ctrl+Shift+P', 'Ctrl+Shift+N'], lambda: self.new_tab(self.host.settings.home_url or 'pb://home', private=True)),
                          (['Ctrl+Tab'], self.host._next_tab),
@@ -720,7 +840,111 @@ class MainWindow(QMainWindow):
             a.triggered.connect(fn)
             self.addAction(a)
 
+        # Filtre posé sur la fenêtre native (pas sur toute l'application : Qt WebEngine planterait).
+        # Il voit toutes les touches de la fenêtre avant les widgets, page web comprise.
+        self.keys = KeyboardHelper(self)
+        self._key_window = None
+        self.apply_theme()
+        self._watch_contrast()
         self.new_tab(self.host.settings.home_url or 'pb://home')
+
+    # --- thème et contraste élevé ---
+    def apply_theme(self) -> None:
+        from core.themes import get_theme, qt_stylesheet
+        theme = get_theme(Path(self.host.base_dir), getattr(self.host.settings, 'theme_id', 'nordic-frost'))
+        QApplication.instance().setStyleSheet(qt_stylesheet(theme))
+
+    def _watch_contrast(self) -> None:
+        """Windows › Accessibilité › Contraste élevé (ou le réglage du bureau sous Linux)."""
+        try:
+            from PySide6.QtGui import QGuiApplication
+            acc = QGuiApplication.styleHints().accessibility()
+            acc.contrastPreferenceChanged.connect(lambda *_: self._check_contrast())
+        except Exception:
+            return
+        QTimer.singleShot(0, self._check_contrast)
+
+    def _check_contrast(self) -> None:
+        from PySide6.QtGui import QGuiApplication
+        try:
+            hints = QGuiApplication.styleHints()
+            on = hints.accessibility().contrastPreference() == Qt.ContrastPreference.HighContrast
+            dark = (hints.colorScheme() == Qt.ColorScheme.Dark
+                    or QGuiApplication.palette().window().color().lightness() < 128)
+        except Exception:
+            return
+        self.host._sync_high_contrast(on, dark)
+
+    # --- lisibilité ---
+    def _apply_min_font(self, prof: QWebEngineProfile) -> None:
+        from PySide6.QtWebEngineCore import QWebEngineSettings
+        px = int(self.host.settings.min_font_size or 0)
+        st = prof.settings()
+        st.setFontSize(QWebEngineSettings.FontSize.MinimumFontSize, px)
+        st.setFontSize(QWebEngineSettings.FontSize.MinimumLogicalFontSize, max(px, 6))
+
+    def apply_readability(self) -> None:
+        for prof in (self.profile, self.private_profile):
+            if prof is not None:
+                self._apply_min_font(prof)
+        for tab in list(self.host._tabs):
+            self.host._apply_zoom(tab)
+
+    # --- accessibilité clavier ---
+    def _install_key_filter(self) -> None:
+        h = self.windowHandle()
+        if h is not None and h is not self._key_window:
+            h.installEventFilter(self.keys)
+            self._key_window = h
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self._install_key_filter()
+
+    def event(self, ev):
+        # La fenêtre native est recréée quand la première page web (Chromium) s'y insère.
+        if ev.type() == QEvent.Type.WinIdChange:
+            QTimer.singleShot(0, self._install_key_filter)
+        return super().event(ev)
+
+    def show_main_menu(self) -> None:
+        if self.isFullScreen():
+            self.set_fullscreen(False)
+        btn = self.toolbar.widgetForAction(self.menu_action)
+        self.host._show_menu(gtk_qt.Widget(btn) if btn is not None else None)
+
+    def focus_page(self) -> None:
+        if self.view() is not None:
+            self.view().setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def cycle_focus(self, direction: int = 1) -> None:
+        """F6 / Maj+F6 : barre d'adresse → onglets → page → barre d'adresse."""
+        fw = QApplication.focusWidget()
+        bar = self.tabs.tabBar()
+        if fw is not None and (fw is self.toolbar or self.toolbar.isAncestorOf(fw)):
+            zone = 0
+        elif fw is bar:
+            zone = 1
+        else:
+            zone = 2
+        nxt = (zone + direction) % 3
+        if nxt == 1 and not bar.isVisible():
+            nxt = (nxt + direction) % 3
+        if nxt == 0:
+            if self.isFullScreen():
+                self.set_fullscreen(False)
+            self.address.setFocus(Qt.FocusReason.ShortcutFocusReason)
+            self.address.selectAll()
+        elif nxt == 1:
+            bar.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        else:
+            self.focus_page()
+
+    def _find_again(self, back: bool) -> None:
+        if not self.findbar.isVisible() or not self.find_edit.text():
+            self._open_find()
+        else:
+            self._find(self.find_edit.text(), back=back)
 
     # --- profil web ---
     def _setup_profile(self, prof: QWebEngineProfile) -> None:
@@ -729,6 +953,7 @@ class MainWindow(QMainWindow):
         except AttributeError:
             pass
         prof.setHttpAcceptLanguage('fr-FR,fr,en' if self.host._effective_lang() == 'fr' else 'en,fr')
+        self._apply_min_font(prof)
         prof.installUrlSchemeHandler(QByteArray(b'pb'), self.scheme_handler)
         prof.setUrlRequestInterceptor(self.interceptor)
         script = QWebEngineScript()
@@ -837,11 +1062,30 @@ class MainWindow(QMainWindow):
             self.find_info.setText(f'{r.activeMatch()}/{n}' if n else ('aucun résultat' if text else ''))
         v.page().findText(text, flags, res)
 
-    def _escape(self) -> None:
-        if self.findbar.isVisible():
-            self._close_find()
-        elif self.isFullScreen():
+    def _escape(self, fw=None) -> bool:
+        """Échap pour le navigateur seulement s'il a quelque chose à fermer ; sinon la page le reçoit."""
+        if self.isFullScreen():
             self.set_fullscreen(False)
+            return True
+        if self.findbar.isVisible() and fw is not None and (fw is self.findbar or self.findbar.isAncestorOf(fw)):
+            self._close_find()
+            self.focus_page()
+            return True
+        if fw is self.address:
+            v = self.view()
+            current = ''
+            if v is not None:
+                tab = getattr(v, '_pb_tab', None)
+                current = v.url().toString()
+                if current.startswith('pb:') and tab is not None and tab._internal_uri:
+                    current = tab._internal_uri
+            if self.address.text() != current:
+                self.address.setText(current)     # 1er Échap : annule la saisie
+                self.address.selectAll()
+            else:
+                self.focus_page()                 # 2e Échap : retour à la page
+            return True
+        return False
 
     # --- plein écran, impression, état ---
     def set_fullscreen(self, on: bool) -> None:
@@ -868,6 +1112,8 @@ class MainWindow(QMainWindow):
         if tab:
             tab.blocked_requests = n
         self.shield.setText(f'🛡 {n}')
+        self.shield.setAccessibleName(f"Protections de ce site, {n} élément{'s' if n > 1 else ''} "
+                                      f"bloqué{'s' if n > 1 else ''}")
 
     def dispose(self) -> None:
         """Supprime les pages avant le profil (sinon Qt WebEngine avertit à la fermeture)."""
@@ -918,6 +1164,8 @@ class MainWindow(QMainWindow):
         view.urlChanged.connect(lambda u, v=view: self._set_icon(v, v.icon()))
         view.iconChanged.connect(lambda ic, v=view: self.tabs.setTabIcon(self.tabs.indexOf(v), ic))
         view.urlChanged.connect(lambda _u, v=view: v is self.view() and self._sync_address())
+        view.urlChanged.connect(lambda _u, t=view._pb_tab: self.host._apply_zoom(t))
+        view.loadFinished.connect(lambda _ok, t=view._pb_tab: self.host._apply_zoom(t))
         idx = self.tabs.addTab(view, '🔒 Privé' if private else 'Nouvel onglet')
         self.tabs.setCurrentIndex(idx)
         if url:
@@ -1005,7 +1253,7 @@ class MainWindow(QMainWindow):
             self.tabs.setTabText(i, short[:28] + ('…' if len(short) > 28 else ''))
             self.tabs.setTabToolTip(i, title)
         if view is self.view():
-            self.setWindowTitle((title + ' — ' if title else '') + 'Private Browser')
+            self.setWindowTitle((title + ' — ' if title and title != 'Private Browser' else '') + 'Private Browser')
 
     def _sync_address(self) -> None:
         v = self.view()
