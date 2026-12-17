@@ -2,9 +2,19 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## Non publié
+## 0.3.2-beta — 2026-12-17
 
 ### Nouveautés
+- **Mises à jour** (pb://update, menu Aide) : Private Browser propose une fois de prévenir quand une
+  nouvelle version sort (une requête anonyme par jour au plus, vers proappli.com, désactivable).
+  Les mises à jour sont **signées** (Ed25519) et vérifiées (SHA-256) : une version qui ne vient pas
+  de l'éditeur est refusée. Windows : « Installer et redémarrer » installe la nouvelle version en
+  silence et relance le navigateur. Linux : le paquet est téléchargé, vérifié, puis ouvert dans
+  l'installeur de paquets du système.
+- **Icônes des sites** devant chaque onglet et chaque favori (barre latérale sous Linux, onglets sous
+  Windows, page d'accueil) ; sinon la première lettre du site dans un rond de couleur. Les icônes
+  viennent des sites visités, plus d'un service extérieur (DuckDuckGo n'apprend plus vos favoris) ;
+  rien n'est gardé pour les onglets privés.
 - **Mots de passe** (pb://passwords, menu Affichage) : Private Browser propose d'enregistrer l'identifiant
   quand vous vous connectez à un site et remplit ensuite les champs automatiquement (sites https).
   Stockage chiffré (AES-256-GCM) sur l'ordinateur, jamais envoyé sur Internet.

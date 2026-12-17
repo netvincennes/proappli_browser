@@ -383,6 +383,7 @@ class Host(gtkapp.PrivateBrowser):
         else:
             table = {
                 'passwords': self.render_passwords_page,
+                'update': self.render_update_page,
                 'donate': self.render_donate_page,
                 'zaps': self.render_zaps_page,
                 'welcome': self.render_welcome_page,
@@ -913,6 +914,8 @@ class MainWindow(QMainWindow):
         view.loadStarted.connect(lambda: self._refresh_nostr_scripts())
         view.loadFinished.connect(lambda ok, t=view._pb_tab: self._on_loaded(t, ok))
         view.titleChanged.connect(lambda t, v=view: self._set_title(v, t))
+        view.iconChanged.connect(lambda ic, v=view: self._set_icon(v, ic))
+        view.urlChanged.connect(lambda u, v=view: self._set_icon(v, v.icon()))
         view.iconChanged.connect(lambda ic, v=view: self.tabs.setTabIcon(self.tabs.indexOf(v), ic))
         view.urlChanged.connect(lambda _u, v=view: v is self.view() and self._sync_address())
         idx = self.tabs.addTab(view, '🔒 Privé' if private else 'Nouvel onglet')
@@ -948,6 +951,50 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         self.update_status()
+
+    def _letter_icon(self, url: str, title: str = '') -> QIcon:
+        from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
+        from core.favicons import color_for, letter_for
+        key = letter_for(url, title) + color_for(url)
+        cache = self.__dict__.setdefault('_letter_icons', {})
+        if key not in cache:
+            pm = QPixmap(32, 32)
+            pm.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setBrush(QColor(color_for(url)))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(0, 0, 32, 32)
+            f = QFont()
+            f.setBold(True)
+            f.setPixelSize(19)
+            p.setFont(f)
+            p.setPen(QColor('white'))
+            p.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter, letter_for(url, title))
+            p.end()
+            cache[key] = QIcon(pm)
+        return cache[key]
+
+    def _set_icon(self, view, icon: QIcon) -> None:
+        """Icône du site dans l'onglet ; sinon sa première lettre dans un rond de couleur."""
+        i = self.tabs.indexOf(view)
+        if i < 0:
+            return
+        tab = getattr(view, '_pb_tab', None)
+        url = (tab._internal_uri if tab is not None and tab._internal_uri else '') or view.url().toString()
+        if icon is not None and not icon.isNull():
+            self.tabs.setTabIcon(i, icon)
+            if tab is not None and not tab.private and view.url().scheme() in ('http', 'https'):
+                try:  # gardée pour les favoris de la page d'accueil (même site)
+                    from core.favicons import cache_path
+                    p = cache_path(self.host.base_dir, view.url().toString())
+                    if p is not None:
+                        p.parent.mkdir(parents=True, exist_ok=True)
+                        icon.pixmap(32, 32).save(str(p), 'PNG')
+                except Exception:
+                    pass
+        else:
+            self.tabs.setTabIcon(i, self._letter_icon(url, view.title()))
 
     def _set_title(self, view, title: str) -> None:
         i = self.tabs.indexOf(view)
@@ -1028,6 +1075,8 @@ def main(argv: list[str] | None = None) -> int:
     apply_dns_settings()
     win = MainWindow()
     win.show()
+    if not os.environ.get('PB_QT_SELFTEST'):
+        win.host.start_update_check()
     for extra in argv[1:]:
         if not extra.startswith('-'):
             win.new_tab(extra)

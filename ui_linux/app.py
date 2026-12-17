@@ -137,6 +137,7 @@ from core.nostr import (  # noqa: E402
 from core.avatars import DEFAULT_AVATAR_STYLE, generate_avatar, render_avatar_svg  # noqa: E402
 from core.privacy import clean_url  # noqa: E402
 from ui_linux.passwords_ui import PASSWORDS_JS, PasswordsMixin  # noqa: E402
+from ui_linux.updates_ui import UpdatesMixin  # noqa: E402
 from core import __version__ as APP_VERSION  # noqa: E402
 from core.alt_frontends import redirect_url, youtube_alt_targets, is_youtube_url  # noqa: E402
 from core.blossom import upload_file as blossom_upload_file  # noqa: E402
@@ -392,6 +393,8 @@ class BrowserTab:
         self.webview.connect("notify::estimated-load-progress", self._on_progress_changed)
         self.webview.connect("notify::uri", self._on_uri_changed)
         self.webview.connect("notify::title", self._on_title_changed)
+        self.webview.connect("notify::favicon", self._on_favicon_changed)
+        self.favicon = None   # GdkPixbuf 16 px de la page, ou None
         self.webview.connect("decide-policy", self._on_decide_policy)
         self.webview.connect("resource-load-started", self._on_resource_load_started)
         try:
@@ -744,6 +747,31 @@ class BrowserTab:
     def _on_title_changed(self, *_args):
         self.app.update_tab_label(self)
 
+    def _on_favicon_changed(self, *_args):
+        pix = None
+        try:
+            surf = self.webview.get_favicon()
+            if surf is not None and surf.get_width() > 0:
+                pix = Gdk.pixbuf_get_from_surface(surf, 0, 0, surf.get_width(), surf.get_height())
+        except Exception:
+            pix = None
+        self.favicon = pix.scale_simple(16, 16, GdkPixbuf.InterpType.BILINEAR) if pix else None
+        if pix is not None and not self.private:
+            # Gardée pour les favoris (même site), en 32 px.
+            try:
+                from core.favicons import cache_path
+                p = cache_path(self.app.base_dir, self.webview.get_uri() or '')
+                if p is not None:
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    pix.scale_simple(32, 32, GdkPixbuf.InterpType.BILINEAR).savev(str(p), 'png', [], [])
+                    self.app._favicon_cache.pop(p.name, None)
+            except Exception:
+                pass
+        try:
+            self.app._refresh_tabs_sidebar()
+        except Exception:
+            pass
+
     def _on_progress_changed(self, webview, *_args):
         try:
             p = float(webview.get_estimated_load_progress() or 0.0) * 100.0
@@ -923,6 +951,12 @@ class BrowserTab:
             lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
             self._internal_uri = "pb://backup/print"
             self.webview.load_html(self.app.render_backup_print_page(lang=lang), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://update" or ul.startswith("pb://update?"):
+            lang = self.app._effective_lang() or "fr"
+            self._internal_uri = "pb://update"
+            self.webview.load_html(self.app.render_update_page(lang=lang), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul == "pb://passwords" or ul.startswith("pb://passwords?"):
@@ -1157,7 +1191,7 @@ def _popup_menu(menu, widget=None):
             pass
 
 
-class PrivateBrowser(PasswordsMixin, Gtk.Window):
+class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -2688,6 +2722,10 @@ class PrivateBrowser(PasswordsMixin, Gtk.Window):
 
         data_manager = WebKit2.WebsiteDataManager()
         self.web_context = WebKit2.WebContext.new_with_website_data_manager(data_manager)
+        try:   # icônes des sites pour la barre latérale (jamais pour les onglets privés)
+            self.web_context.set_favicon_database_directory(str(self.base_dir / 'favicons' / 'webkit'))
+        except Exception:
+            pass
         self.cookie_manager = self.web_context.get_cookie_manager()
         self._apply_cookie_policy()
         # pb:// scheme will be registered per-context when tabs are created
@@ -2721,6 +2759,7 @@ class PrivateBrowser(PasswordsMixin, Gtk.Window):
         except Exception:
             pass
         self.new_tab(start_url)
+        self.start_update_check()
 
     def _active_nostr_keypair(self):
         ident = self._active_identity()
@@ -3247,13 +3286,19 @@ class PrivateBrowser(PasswordsMixin, Gtk.Window):
 
         # --- Tabs view ---
         tabs_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.tab_store = Gtk.ListStore(str, int)  # title, page_index
+        self.tab_store = Gtk.ListStore(str, int, GdkPixbuf.Pixbuf)  # title, page_index, icône
         self.tab_list = Gtk.TreeView(model=self.tab_store)
         self.tab_list.set_headers_visible(False)
         self.tab_list.set_name("pb-tab-list")
         renderer = Gtk.CellRendererText()
         renderer.set_property("ellipsize", 3)
-        col = Gtk.TreeViewColumn("Tab", renderer, text=0)
+        col = Gtk.TreeViewColumn("Tab")
+        icon_r = Gtk.CellRendererPixbuf()
+        icon_r.set_padding(4, 0)
+        col.pack_start(icon_r, False)
+        col.add_attribute(icon_r, "pixbuf", 2)
+        col.pack_start(renderer, True)
+        col.add_attribute(renderer, "text", 0)
         col.set_expand(True)
         self.tab_list.append_column(col)
 
@@ -3299,12 +3344,18 @@ class PrivateBrowser(PasswordsMixin, Gtk.Window):
         # --- Bookmarks view ---
         bm_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         # columns: display, url (empty for folder), kind ('folder'/'bookmark'), folder_name
-        self.bm_store = Gtk.TreeStore(str, str, str, str)
+        self.bm_store = Gtk.TreeStore(str, str, str, str, GdkPixbuf.Pixbuf)  # …, icône
         self.bm_tree = Gtk.TreeView(model=self.bm_store)
         self.bm_tree.set_headers_visible(False)
         renderer2 = Gtk.CellRendererText()
         renderer2.set_property("ellipsize", 3)
-        col2 = Gtk.TreeViewColumn("Favori", renderer2, text=0)
+        col2 = Gtk.TreeViewColumn("Favori")
+        icon_r2 = Gtk.CellRendererPixbuf()
+        icon_r2.set_padding(4, 0)
+        col2.pack_start(icon_r2, False)
+        col2.add_attribute(icon_r2, "pixbuf", 4)
+        col2.pack_start(renderer2, True)
+        col2.add_attribute(renderer2, "text", 0)
         self.bm_tree.set_tooltip_column(1)
         self.bm_tree.append_column(col2)
         self.bm_tree.connect("row-activated", self._on_bookmark_activated)
@@ -3856,6 +3907,7 @@ class PrivateBrowser(PasswordsMixin, Gtk.Window):
         add_item(m_help, "Esprit du projet (FR/EN)", lambda: self.open_url('pb://about?lang=fr'))
         add_item(m_help, "About / Project vision (EN)", lambda: self.open_url('pb://about?lang=en'))
         add_item(m_help, "Assistant de démarrage (Nostr, Lightning, e-mail)", lambda: self.open_url('pb://welcome'))
+        add_item(m_help, "Mises à jour", lambda: self.open_url('pb://update'))
         add_item(m_help, "Statut technique", self._show_about)
 
         _popup_menu(menu, button)
@@ -4011,8 +4063,8 @@ class PrivateBrowser(PasswordsMixin, Gtk.Window):
             del_url = "pb://action/remove-bookmark?url=" + quote(bm.url, safe="")
             host_name = domain_from_url(bm.url) or bm.url
             host = html.escape(host_name)
-            favicon = "https://icons.duckduckgo.com/ip3/" + quote(host_name, safe="") + ".ico"
-            favicon_img = f"<img class='favicon' src='{html.escape(favicon, quote=True)}' alt='' loading='lazy' width='16' height='16' onerror=\"this.style.display='none'\">"
+            # Icône gardée lors des visites (aucun service extérieur), sinon lettre dans un rond.
+            favicon_img = self._favicon_html(bm.url, bm.title or '')
             cards.append(
                 "<div class='card'>"
                 f"<a class='open' href='{open_url}' title='{html.escape(bm.url, quote=True)}'>"
@@ -4064,7 +4116,7 @@ class PrivateBrowser(PasswordsMixin, Gtk.Window):
 </head>
 <body>
   <div class='wrap'>
-    """ + self._local_nav(lang, 'home') + """
+    """ + self._local_nav(lang, 'home') + self.update_banner_html(lang) + """
 
     <form method='GET' action='pb://action/search' class='home-search'>
       <input type='text' name='q' placeholder='""" + html.escape(i18n_t(lang,'home.search_placeholder'), quote=True) + """' autofocus aria-label='""" + html.escape(i18n_t(lang,'home.search_label'), quote=True) + """'>
@@ -9248,6 +9300,8 @@ document.addEventListener('play', function(e){
             return
         action = (parsed.path or '').lstrip('/')
         qs = parse_qs(parsed.query or '')
+        if self.handle_update_action(action, qs):
+            return
         if self.handle_passwords_action(action, qs):
             return
         if action == 'mail-config':
@@ -11446,6 +11500,61 @@ document.addEventListener('play', function(e){
         except Exception:
             pass
 
+    _favicon_cache: dict = {}
+
+    def _favicon_html(self, url: str, title: str = '') -> str:
+        import base64 as _b64
+        from core.favicons import cache_path, color_for, letter_for
+        p = cache_path(self.base_dir, url)
+        if p is not None and p.is_file() and p.stat().st_size < 64 * 1024:
+            data = _b64.b64encode(p.read_bytes()).decode('ascii')
+            return f"<img class='favicon' src='data:image/png;base64,{data}' alt='' width='16' height='16'>"
+        return (f"<span class='favicon' aria-hidden='true' style='display:inline-flex;align-items:center;"
+                f"justify-content:center;border-radius:50%;background:{color_for(url)};color:#fff;"
+                f"font:700 10px/1 sans-serif'>{html.escape(letter_for(url, title))}</span>")
+
+    def _site_icon(self, url: str, title: str = '', cached: bool = True):
+        """Icône 16 px du site : favicon en cache, sinon première lettre dans un rond de couleur."""
+        from core.favicons import cache_path, color_for, letter_for
+        p = cache_path(self.base_dir, url) if cached else None
+        key = p.name if p is not None else None
+        if key and key in self._favicon_cache:
+            return self._favicon_cache[key]
+        pix = None
+        if p is not None and p.is_file():
+            try:
+                pix = GdkPixbuf.Pixbuf.new_from_file_at_size(str(p), 16, 16)
+            except Exception:
+                pix = None
+        if pix is None:
+            lk = 'letter:' + letter_for(url, title) + color_for(url)
+            if lk in self._favicon_cache:
+                pix = self._favicon_cache[lk]
+            else:
+                pix = self._letter_icon(letter_for(url, title), color_for(url))
+                self._favicon_cache[lk] = pix
+            return pix
+        self._favicon_cache[key] = pix
+        return pix
+
+    @staticmethod
+    def _letter_icon(letter: str, color: str, size: int = 16):
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
+        cr = cairo.Context(surf)
+        rgba = Gdk.RGBA()
+        rgba.parse(color)
+        cr.set_source_rgb(rgba.red, rgba.green, rgba.blue)
+        cr.arc(size / 2, size / 2, size / 2, 0, 6.2832)
+        cr.fill()
+        cr.set_source_rgb(1, 1, 1)
+        cr.select_font_face('Sans', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(size * 0.62)
+        ext = cr.text_extents(letter)
+        cr.move_to(size / 2 - ext.x_bearing - ext.width / 2, size / 2 - ext.y_bearing - ext.height / 2)
+        cr.show_text(letter)
+        surf.flush()
+        return Gdk.pixbuf_get_from_surface(surf, 0, 0, size, size)
+
     def _refresh_tabs_sidebar(self):
         if not hasattr(self, 'tab_store'):
             return
@@ -11459,7 +11568,8 @@ document.addEventListener('play', function(e){
                     continue
                 prefix = '🔒 ' if tab.private else ''
                 title = prefix + (tab.title[:40] or tab.uri[:40] or 'New Tab')
-                self.tab_store.append([title, i])
+                icon = getattr(tab, 'favicon', None) or self._site_icon(tab.uri or '', tab.title or '', cached=not tab.private)
+                self.tab_store.append([title, i, icon])
             cur = self.notebook.get_current_page()
             if 0 <= cur < len(self.tab_store):
                 try:
@@ -11547,11 +11657,12 @@ document.addEventListener('play', function(e){
                 folders.append(f)
         folder_iters = {}
         for f in folders:
-            folder_iters[f] = self.bm_store.append(None, [f"📁 {f}", "", "folder", f])
+            folder_iters[f] = self.bm_store.append(None, [f"📁 {f}", "", "folder", f, None])
         for bm in bookmarks:
             label = (bm.title or bm.url).strip() or bm.url
             parent = folder_iters.get((bm.folder or '').strip())
-            self.bm_store.append(parent, [label, bm.url, "bookmark", (bm.folder or '').strip()])
+            self.bm_store.append(parent, [label, bm.url, "bookmark", (bm.folder or '').strip(),
+                                          self._site_icon(bm.url, label)])
         # Expand folders (default expanded on first load).
         if not expanded:
             self.bm_tree.expand_all()
