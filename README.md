@@ -41,7 +41,7 @@ sudo apt install ffmpeg
 python3 -m ui_linux.app
 ```
 
-**Windows** : l'installeur est **expérimental**. Il nécessite pour l'instant d'installer Python et GTK à la main. Il n'est pas signé, donc Windows SmartScreen affichera un avertissement.
+**Windows** : pas encore disponible. Private Browser utilise le moteur **WebKitGTK** (GTK 3 + WebKit2 4.1), qui n'existe que sous Linux : il ne démarre donc pas sous Windows, même avec Python et GTK installés. Une version Windows est en préparation avec un autre moteur (Qt WebEngine).
 
 ## Vie privée : connexions réseau
 
@@ -88,6 +88,6 @@ En contribuant, vous acceptez que votre contribution soit publiée sous la licen
 
 ## Limites connues de la bêta
 
-- Linux d'abord ; Windows expérimental, macOS et Android non pris en charge.
+- Linux uniquement pour l'instant (WebKitGTK) ; Windows en préparation (Qt WebEngine), macOS et Android non pris en charge.
 - Le moteur est WebKitGTK : certains sites optimisés pour Chrome peuvent mal s'afficher.
 - Pas encore de mise à jour automatique : surveillez la page des versions.
