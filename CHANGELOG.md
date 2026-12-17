@@ -5,6 +5,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## Non publié
 
 ### Nouveautés
+- **Mots de passe** (pb://passwords, menu Affichage) : Private Browser propose d'enregistrer l'identifiant
+  quand vous vous connectez à un site et remplit ensuite les champs automatiquement (sites https).
+  Stockage chiffré (AES-256-GCM) sur l'ordinateur, jamais envoyé sur Internet.
+  **Import** depuis Firefox, Chrome, Edge, Brave, Bitwarden et KeePassXC (CSV) ; **export** au format
+  Firefox ou Chrome. Recherche, copie (effacée du presse-papiers après 30 s), suppression, liste
+  « jamais pour ce site ». Disponible aussi dans la version Qt (Windows).
 - **Version Qt WebEngine** (`ui_qt/`, préversion) : première interface qui fonctionne sous Windows
   (et macOS, Linux). Onglets, barre d'adresse, pages pb://, blocage des pisteurs. Installeur Windows
   construit par GitHub Actions (PyInstaller + NSIS), testé automatiquement à chaque construction.

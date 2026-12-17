@@ -136,6 +136,7 @@ from core.nostr import (  # noqa: E402
 )
 from core.avatars import DEFAULT_AVATAR_STYLE, generate_avatar, render_avatar_svg  # noqa: E402
 from core.privacy import clean_url  # noqa: E402
+from ui_linux.passwords_ui import PASSWORDS_JS, PasswordsMixin  # noqa: E402
 from core import __version__ as APP_VERSION  # noqa: E402
 from core.alt_frontends import redirect_url, youtube_alt_targets, is_youtube_url  # noqa: E402
 from core.blossom import upload_file as blossom_upload_file  # noqa: E402
@@ -345,6 +346,19 @@ class BrowserTab:
             self.content_manager.connect('script-message-received::pbNostr', self._on_nostr_script_message)
         except Exception:
             pass
+        # Mots de passe : page principale des sites seulement (l'origine est vérifiée côté navigateur).
+        self.content_manager.add_script(WebKit2.UserScript(
+            PASSWORDS_JS,
+            WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserScriptInjectionTime.START,
+            None,
+            None,
+        ))
+        try:
+            self.content_manager.register_script_message_handler('pbPasswords')
+            self.content_manager.connect('script-message-received::pbPasswords', self._on_pw_script_message)
+        except Exception:
+            pass
         try:
             self.content_manager.register_script_message_handler('pbVideos')
             self.content_manager.connect('script-message-received::pbVideos', self._on_videos_script_message)
@@ -471,6 +485,62 @@ class BrowserTab:
             self.webview.run_javascript(js, None, None, None)
         except Exception:
             pass
+
+    def _on_pw_script_message(self, _content_manager, js_result):
+        try:
+            try:
+                value = js_result.get_js_value()
+            except Exception:
+                value = js_result
+            data = json.loads(value.to_string())
+        except Exception:
+            return
+        # Origine réelle de la page affichée (jamais celle annoncée par le script).
+        page = self.webview.get_uri() or ''
+        if self._source_is_internal() or not page.startswith(('http://', 'https://')):
+            return
+        kind = str((data or {}).get('t') or '')
+        if kind == 'query':
+            js = self.app.passwords_fill_js(page)
+            if js:
+                try:
+                    self.webview.run_javascript(js, None, None, None)
+                except Exception:
+                    pass
+        elif kind == 'save':
+            user = str(data.get('u') or '')[:300]
+            pw = str(data.get('p') or '')[:1000]
+            action = str(data.get('a') or '')[:500]
+            mode = self.app.passwords_on_submit(page, user, pw, action)
+            if mode and not getattr(self, '_pw_prompting', False):
+                self._pw_prompting = True
+                GLib.idle_add(self._pw_prompt, page, user, pw, action, mode)
+
+    def _pw_prompt(self, page, user, pw, action, mode):
+        from core.passwords import origin_of
+        host = (urlparse(origin_of(page)).hostname or page)
+        try:
+            dlg = Gtk.MessageDialog(transient_for=self.app, flags=0, message_type=Gtk.MessageType.QUESTION,
+                                    buttons=Gtk.ButtonsType.NONE,
+                                    text=("Mettre à jour le mot de passe pour " if mode == 'update'
+                                          else "Enregistrer le mot de passe pour ") + host + " ?")
+            dlg.format_secondary_text(("Identifiant : " + user if user else "Sans identifiant") +
+                                      "\n\nIl sera chiffré sur cet ordinateur (pb://passwords).")
+            dlg.add_button("Jamais pour ce site", 1)
+            dlg.add_button("Pas maintenant", Gtk.ResponseType.CANCEL)
+            dlg.add_button("Mettre à jour" if mode == 'update' else "Enregistrer", Gtk.ResponseType.OK)
+            dlg.set_default_response(Gtk.ResponseType.OK)
+            r = dlg.run()
+            dlg.destroy()
+            if r == Gtk.ResponseType.OK:
+                self.app.passwords_save(page, user, pw, action)
+            elif r == 1:
+                self.app.passwords_never(page)
+        except Exception as exc:
+            print('mots de passe :', exc, file=sys.stderr)
+        finally:
+            self._pw_prompting = False
+        return False
 
     def _on_videos_script_message(self, _content_manager, js_result):
         try:
@@ -855,6 +925,13 @@ class BrowserTab:
             self.webview.load_html(self.app.render_backup_print_page(lang=lang), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul == "pb://passwords" or ul.startswith("pb://passwords?"):
+            from urllib.parse import parse_qs as _pqs, urlsplit as _us
+            lang = self.app._effective_lang() or "fr"
+            self._internal_uri = "pb://passwords"
+            self.webview.load_html(self.app.render_passwords_page(lang=lang, query=_pqs(_us(u).query)), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
         if ul == "pb://donate" or ul.startswith("pb://donate?"):
             lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
             self._internal_uri = "pb://donate"
@@ -1080,7 +1157,7 @@ def _popup_menu(menu, widget=None):
             pass
 
 
-class PrivateBrowser(Gtk.Window):
+class PrivateBrowser(PasswordsMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -3713,6 +3790,7 @@ class PrivateBrowser(Gtk.Window):
         add_item(m_view, "Fil public Nostr (notes, articles, abonnements)", lambda: self.open_url('pb://feed'))
         add_item(m_view, "Petites annonces Nostr (NIP-99)", lambda: self.open_url('pb://ads'))
         add_item(m_view, "Contacts (notes + score de confiance)", lambda: self.open_url('pb://contacts'))
+        add_item(m_view, "Mots de passe (importer, exporter)", lambda: self.open_url('pb://passwords'))
         add_item(m_view, "Soutenir le projet", lambda: self.open_url('pb://donate'))
         add_item(m_view, "Vidéos (pb://videos, expérimental)", lambda: self.open_url('pb://videos'))
         add_item(m_view, "Plein écran (F11)", lambda: self.set_game_fullscreen(not self._fs_mode))
@@ -9171,6 +9249,8 @@ document.addEventListener('play', function(e){
             return
         action = (parsed.path or '').lstrip('/')
         qs = parse_qs(parsed.query or '')
+        if self.handle_passwords_action(action, qs):
+            return
         if action == 'mail-config':
             try:
                 self._mail_account_dialog((qs.get('account', [''])[0] or ''))
@@ -12195,6 +12275,51 @@ document.addEventListener('play', function(e){
             break
         dialog.destroy()
         self._mail_after_action(self.current_tab(), self.settings.mail_last_account or "")
+
+    def _ui_pick_file(self, save: bool, title: str, default_name: str = ''):
+        chooser = Gtk.FileChooserDialog(title=title, parent=self,
+                                        action=Gtk.FileChooserAction.SAVE if save else Gtk.FileChooserAction.OPEN)
+        chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
+                            Gtk.STOCK_SAVE if save else Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        flt = Gtk.FileFilter()
+        flt.set_name('CSV')
+        flt.add_pattern('*.csv')
+        flt.add_pattern('*.CSV')
+        chooser.add_filter(flt)
+        if save:
+            chooser.set_do_overwrite_confirmation(True)
+            if default_name:
+                chooser.set_current_name(default_name)
+        try:
+            chooser.set_current_folder(os.path.expanduser('~'))
+        except Exception:
+            pass
+        r = chooser.run()
+        filename = chooser.get_filename()
+        chooser.destroy()
+        return filename if r == Gtk.ResponseType.OK and filename else None
+
+    def _ui_confirm(self, title: str, text: str) -> bool:
+        dlg = Gtk.MessageDialog(transient_for=self, flags=0, message_type=Gtk.MessageType.WARNING,
+                                buttons=Gtk.ButtonsType.OK_CANCEL, text=title)
+        dlg.format_secondary_text(text)
+        r = dlg.run()
+        dlg.destroy()
+        return r == Gtk.ResponseType.OK
+
+    def _ui_clipboard(self, text: str) -> None:
+        cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        cb.set_text(text, -1)
+
+        def _clear(expected=text):
+            # Efface le presse-papiers après 30 s s'il contient encore la valeur copiée.
+            try:
+                if cb.wait_for_text() == expected:
+                    cb.set_text('', -1)
+            except Exception:
+                pass
+            return False
+        GLib.timeout_add_seconds(30, _clear)
 
     def _message(self, title: str, text: str):
         dialog = Gtk.MessageDialog(

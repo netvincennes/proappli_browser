@@ -13,6 +13,7 @@ téléchargements, réglages graphiques, envoi vers un écran.
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -30,6 +31,7 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt, QTimer, QUrl  # n
 from PySide6.QtGui import QAction, QIcon, QKeySequence  # noqa: E402
 from PySide6.QtWebEngineCore import (  # noqa: E402
     QWebEnginePage,
+    QWebEngineScript,
     QWebEngineProfile,
     QWebEngineUrlRequestInterceptor,
     QWebEngineUrlRequestJob,
@@ -39,6 +41,7 @@ from PySide6.QtWebEngineCore import (  # noqa: E402
 from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
+    QFileDialog,
     QLineEdit,
     QMainWindow,
     QMessageBox,
@@ -47,6 +50,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 import ui_linux.app as gtkapp  # noqa: E402  (sans GTK grâce à gi_stub)
+from ui_linux.passwords_ui import PASSWORDS_JS  # noqa: E402
 from core import __version__  # noqa: E402
 
 PB_ACTION_PREFIX = gtkapp.PB_ACTION_PREFIX
@@ -58,6 +62,7 @@ QT_SAFE_ACTIONS = {
     'open', 'search', 'set-lang', 'welcome-done', 'news-search', 'weather-set-city',
     'play-hide', 'play-reset', 'play-add', 'play-remove-custom',
     'add-bookmark', 'remove-bookmark', 'backup-mark-done',
+    'pw-import', 'pw-export', 'pw-copy', 'pw-delete', 'pw-delete-all', 'pw-never-remove', 'pw-toggle',
 }
 
 
@@ -101,6 +106,32 @@ class Host(gtkapp.PrivateBrowser):
     def open_url_in_new_tab(self, url, *a, **k):
         self._qt_window.new_tab(str(url))
 
+    def _ui_pick_file(self, save: bool, title: str, default_name: str = ''):
+        start = str(Path.home() / default_name) if default_name else str(Path.home())
+        if save:
+            path, _ = QFileDialog.getSaveFileName(self._qt_window, title, start, 'CSV (*.csv)')
+        else:
+            path, _ = QFileDialog.getOpenFileName(self._qt_window, title, start, 'CSV (*.csv *.CSV)')
+        return path or None
+
+    def _ui_confirm(self, title: str, text: str) -> bool:
+        r = QMessageBox.warning(self._qt_window, title, text,
+                                QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+                                QMessageBox.StandardButton.Cancel)
+        return r == QMessageBox.StandardButton.Ok
+
+    def _ui_clipboard(self, text: str) -> None:
+        cb = QApplication.clipboard()
+        cb.setText(text)
+        # Effacé après 30 s s'il contient encore la valeur copiée.
+        QTimer.singleShot(30000, lambda: cb.text() == text and cb.clear())
+
+    def _save_settings_quiet(self):
+        try:
+            self.settings.save(self.config_path)
+        except Exception:
+            pass
+
     def _refresh_bookmarks_sidebar(self, *a, **k):
         return None
 
@@ -130,6 +161,7 @@ class Host(gtkapp.PrivateBrowser):
             html = self.render_music_page()
         else:
             table = {
+                'passwords': self.render_passwords_page,
                 'donate': self.render_donate_page,
                 'zaps': self.render_zaps_page,
                 'welcome': self.render_welcome_page,
@@ -232,6 +264,52 @@ class Page(QWebEnginePage):
         return (nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked
                 and '?' not in u and '#' not in u)
 
+    def javaScriptConsoleMessage(self, level, message, line, source):
+        if not message.startswith('__pbPw:'):
+            return
+        page = self.url().toString()
+        if self.url().scheme() not in ('http', 'https'):
+            return
+        try:
+            data = json.loads(message[len('__pbPw:'):])
+        except ValueError:
+            return
+        host = self.window.host
+        kind = str(data.get('t') or '')
+        if kind == 'query':
+            js = host.passwords_fill_js(page)
+            if js:
+                self.runJavaScript(js)
+        elif kind == 'save':
+            user = str(data.get('u') or '')[:300]
+            pw = str(data.get('p') or '')[:1000]
+            action = str(data.get('a') or '')[:500]
+            mode = host.passwords_on_submit(page, user, pw, action)
+            if mode and not getattr(self, '_pw_prompting', False):
+                self._pw_prompting = True
+                QTimer.singleShot(0, lambda: self._pw_prompt(page, user, pw, action, mode))
+
+    def _pw_prompt(self, page, user, pw, action, mode):
+        try:
+            box = QMessageBox(self.window)
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setWindowTitle('Mots de passe')
+            box.setText(('Mettre à jour le mot de passe pour ' if mode == 'update'
+                         else 'Enregistrer le mot de passe pour ') + (QUrl(page).host() or page) + ' ?')
+            box.setInformativeText(('Identifiant : ' + user if user else 'Sans identifiant')
+                                   + '\n\nIl sera chiffré sur cet ordinateur (pb://passwords).')
+            ok = box.addButton('Mettre à jour' if mode == 'update' else 'Enregistrer', QMessageBox.ButtonRole.AcceptRole)
+            never = box.addButton('Jamais pour ce site', QMessageBox.ButtonRole.DestructiveRole)
+            box.addButton('Pas maintenant', QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(ok)
+            box.exec()
+            if box.clickedButton() is ok:
+                self.window.host.passwords_save(page, user, pw, action)
+            elif box.clickedButton() is never:
+                self.window.host.passwords_never(page)
+        finally:
+            self._pw_prompting = False
+
     def createWindow(self, _type):
         view = self.window.new_tab(None)
         return view.page()
@@ -256,6 +334,13 @@ class MainWindow(QMainWindow):
         self.profile.installUrlSchemeHandler(QByteArray(b'pb'), self.scheme_handler)
         self.interceptor = BlockInterceptor(self.host, self)
         self.profile.setUrlRequestInterceptor(self.interceptor)
+        script = QWebEngineScript()
+        script.setName('pb-passwords')
+        script.setSourceCode(PASSWORDS_JS)
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        script.setRunsOnSubFrames(False)
+        self.profile.scripts().insert(script)
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
@@ -288,6 +373,7 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.address)
         act('＋', 'Nouvel onglet', lambda: self.new_tab('pb://home'), ['Ctrl+T'])
         act('🎮', 'Jeux', lambda: self.new_tab('pb://play'))
+        act('🔑', 'Mots de passe', lambda: self.new_tab('pb://passwords'))
         act('♥', 'Soutenir le projet', lambda: self.new_tab('pb://donate'))
 
         for keys, fn in ((['Ctrl+W'], lambda: self.close_tab(self.tabs.currentIndex())),

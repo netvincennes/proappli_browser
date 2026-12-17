@@ -56,6 +56,14 @@ blocage des domaines de pistage, données dans `%APPDATA%\PrivateBrowser`. Pas e
 signature NIP-07 pour les sites, téléchargements, fenêtre de réglages.
 L'installeur Windows est construit par GitHub Actions (`.github/workflows/windows.yml`, PyInstaller + NSIS).
 
+## Mots de passe
+
+Page **pb://passwords** : enregistrement et remplissage automatique des identifiants, import depuis Firefox,
+Chrome, Edge, Brave, Bitwarden ou KeePassXC (fichier CSV), export au format Firefox ou Chrome.
+Les mots de passe sont chiffrés (AES-256-GCM) dans `profiles/default/passwords.enc` ; la clé est dans
+`passwords.key`, lisible par vous seul. Comme Firefox sans « mot de passe principal » : quelqu'un qui copie
+tout votre profil peut les lire. Rien n'est envoyé sur Internet.
+
 ## Vie privée : connexions réseau
 
 Le navigateur n'envoie aucune télémétrie. En dehors des sites que vous visitez, il contacte uniquement :

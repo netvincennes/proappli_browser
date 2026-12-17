@@ -27,7 +27,9 @@ class _Stub(metaclass=_Meta):
         pass
 
     def __getattr__(self, name):
-        if name.startswith('__') and name.endswith('__'):
+        # Une classe réelle qui hérite d'un objet GTK factice (ex. la fenêtre principale) doit
+        # garder le comportement normal : attribut absent = AttributeError (getattr(x, a, défaut)).
+        if (name.startswith('__') and name.endswith('__')) or type(self) is not _Stub:
             raise AttributeError(name)
         return _Stub()
 
