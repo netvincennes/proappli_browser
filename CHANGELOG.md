@@ -2,6 +2,16 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## Non publié
+
+### Nouveautés
+- **Version Qt WebEngine** (`ui_qt/`, préversion) : première interface qui fonctionne sous Windows
+  (et macOS, Linux). Onglets, barre d'adresse, pages pb://, blocage des pisteurs. Installeur Windows
+  construit par GitHub Actions (PyInstaller + NSIS), testé automatiquement à chaque construction.
+
+### Corrections
+- L'ancien installeur Windows (fichiers Linux + Python/GTK à installer) ne pouvait pas démarrer : retiré.
+
 ## 0.3.1-beta — 2026-12-16
 
 ### Nouveautés

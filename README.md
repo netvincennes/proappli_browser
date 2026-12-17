@@ -41,7 +41,20 @@ sudo apt install ffmpeg
 python3 -m ui_linux.app
 ```
 
-**Windows** : pas encore disponible. Private Browser utilise le moteur **WebKitGTK** (GTK 3 + WebKit2 4.1), qui n'existe que sous Linux : il ne démarre donc pas sous Windows, même avec Python et GTK installés. Une version Windows est en préparation avec un autre moteur (Qt WebEngine).
+**Windows** : pas encore disponible en version publiée. La version Linux utilise le moteur **WebKitGTK** (GTK 3 + WebKit2 4.1), qui n'existe que sous Linux. Une version **Qt WebEngine** (Chromium), qui fonctionne sous Windows, macOS et Linux, est en cours (dossier `ui_qt/`, voir ci-dessous).
+
+### Version Qt WebEngine (préversion)
+
+```bash
+pip install -r requirements-qt.txt
+python -m ui_qt
+```
+
+Elle réutilise les pages internes, les réglages, les identités et les listes de blocage de la version GTK.
+Déjà disponible : onglets, barre d'adresse et recherche, pages pb:// (accueil, jeux, soutien, à propos, actualités, météo…),
+blocage des domaines de pistage, données dans `%APPDATA%\PrivateBrowser`. Pas encore : mail, messages privés Nostr,
+signature NIP-07 pour les sites, téléchargements, fenêtre de réglages.
+L'installeur Windows est construit par GitHub Actions (`.github/workflows/windows.yml`, PyInstaller + NSIS).
 
 ## Vie privée : connexions réseau
 
