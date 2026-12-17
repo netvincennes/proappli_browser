@@ -27,9 +27,10 @@ from ui_qt import gi_stub  # noqa: E402
 
 gi_stub.install()
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt, QTimer, QUrl  # noqa: E402
-from PySide6.QtGui import QAction, QIcon, QKeySequence  # noqa: E402
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMarginsF, Qt, QTimer, QUrl  # noqa: E402
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPageLayout, QPageSize  # noqa: E402
 from PySide6.QtWebEngineCore import (  # noqa: E402
+    QWebEngineDownloadRequest,
     QWebEnginePage,
     QWebEngineScript,
     QWebEngineProfile,
@@ -42,7 +43,13 @@ from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
     QFileDialog,
+    QHBoxLayout,
+    QLabel,
     QLineEdit,
+    QPushButton,
+    QStatusBar,
+    QToolButton,
+    QWidget,
     QMainWindow,
     QMessageBox,
     QTabWidget,
@@ -50,6 +57,9 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 import ui_linux.app as gtkapp  # noqa: E402  (sans GTK grâce à gi_stub)
+from ui_qt import geo_qt  # noqa: E402
+
+geo_qt.install()   # position : service du système (Windows) au lieu de GeoClue (Linux)
 from ui_linux.passwords_ui import PASSWORDS_JS  # noqa: E402
 from core import __version__  # noqa: E402
 
@@ -57,13 +67,122 @@ PB_ACTION_PREFIX = gtkapp.PB_ACTION_PREFIX
 PB_SIGNED_PREFIX = gtkapp.PB_SIGNED_PREFIX
 ICON = APP_DIR / 'ui_linux' / 'icons' / 'private-browser-512.png'
 
-# Actions internes qui ne passent par aucune fenêtre GTK : utilisables dans la version Qt.
-QT_SAFE_ACTIONS = {
-    'open', 'search', 'set-lang', 'welcome-done', 'news-search', 'weather-set-city',
-    'play-hide', 'play-reset', 'play-add', 'play-remove-custom',
-    'add-bookmark', 'remove-bookmark', 'backup-mark-done',
-    'pw-import', 'pw-export', 'pw-copy', 'pw-delete', 'pw-delete-all', 'pw-never-remove', 'pw-toggle',
-}
+# Actions internes qui ouvrent encore une fenêtre GTK (pas encore refaite en Qt).
+QT_TODO_ACTIONS: set[str] = set()
+
+
+class QtWebView:
+    """Imite le WebKit2.WebView utilisé par le code partagé (BrowserTab.load, tâches de fond)."""
+
+    def __init__(self, tab: 'QtTab'):
+        self.tab = tab
+
+    @property
+    def view(self) -> QWebEngineView:
+        return self.tab.view
+
+    def load_html(self, content, base_uri=None):
+        tab = self.tab
+        content = gtkapp.pb_sign_internal_html(content)
+        if isinstance(content, str) and ('PBGames' in content or '__pb_profile' in content):
+            try:  # jeux locaux : profil Nostr actif mis à disposition de la page interne
+                ident_js = tab.app.nip07_script().split('(function', 1)[0].replace('</', '<\\/')
+                content = content.replace('<head>', '<head><script>' + ident_js + '</script>', 1)
+            except Exception:
+                pass
+        key = tab._internal_uri or 'pb://home'
+        tab.window.scheme_handler.pending[key] = content
+        tab.serving = key
+        self.view.setUrl(QUrl(key))
+
+    def load_uri(self, uri):
+        uri = str(uri)
+        if uri.startswith('pb:'):
+            self.tab.serving = uri
+        self.view.setUrl(QUrl(uri))
+
+    def get_uri(self):
+        u = self.view.url().toString()
+        return '' if u.startswith('pb:') else u
+
+    def get_title(self):
+        return self.view.title()
+
+    def reload(self):
+        if self.tab._internal_uri:
+            self.tab.load(self.tab._internal_uri)
+        else:
+            self.view.reload()
+
+    def run_javascript(self, js, *a, **k):
+        self.view.page().runJavaScript(js)
+
+    def evaluate_javascript(self, js, *a, **k):
+        self.view.page().runJavaScript(js)
+
+    def go_back(self):
+        self.view.back()
+
+    def go_forward(self):
+        self.view.forward()
+
+    def can_go_back(self):
+        return self.view.history().canGoBack()
+
+    def can_go_forward(self):
+        return self.view.history().canGoForward()
+
+    def stop_loading(self):
+        self.view.stop()
+
+    def get_zoom_level(self):
+        return self.view.zoomFactor()
+
+    def set_zoom_level(self, z):
+        self.view.setZoomFactor(float(z))
+
+    def grab_focus(self):
+        self.view.setFocus()
+
+
+class QtTab:
+    """Onglet Qt qui se présente comme un BrowserTab GTK au code partagé."""
+
+    load = gtkapp.BrowserTab.load          # même routage des pages pb:// que sous Linux
+    uri = gtkapp.BrowserTab.uri
+    title = gtkapp.BrowserTab.title
+
+    def __init__(self, window: 'MainWindow', view: QWebEngineView, private: bool = False):
+        self.window = window
+        self.app = window.host
+        self.view = view
+        self.private = private
+        self.webview = QtWebView(self)
+        self._internal_uri = ''
+        self.serving = ''
+        self.blocked_requests = 0
+        self._last_redirect_target = None
+
+    def _source_is_internal(self) -> bool:
+        return self.view.url().scheme() == 'pb'
+
+
+class _JsResult:
+    """Imite le résultat JavaScript de WebKitGTK (get_js_value().to_string())."""
+
+    def __init__(self, text: str):
+        self.text = text
+
+    def get_js_value(self):
+        return self
+
+    def to_string(self):
+        return self.text
+
+
+def QNetworkCookieCopy(c):
+    from PySide6.QtNetwork import QNetworkCookie
+    return QNetworkCookie(c)
 
 
 class Host(gtkapp.PrivateBrowser):
@@ -98,13 +217,115 @@ class Host(gtkapp.PrivateBrowser):
 
     # --- remplacements des méthodes liées à la fenêtre GTK ---
     def current_tab(self):
-        return None
+        return self._qt_window.current_qt_tab()
+
+    def current_webview(self):
+        tab = self.current_tab()
+        return tab.webview if tab else None
 
     def open_url(self, url, *a, **k):
         self._qt_window.load_in_current(str(url))
 
     def open_url_in_new_tab(self, url, *a, **k):
         self._qt_window.new_tab(str(url))
+
+    def new_tab(self, url=None, *a, **k):
+        self._qt_window.new_tab(str(url) if url else 'pb://home')
+
+    def sync_url_entry(self, tab=None, *a, **k):
+        self._qt_window._sync_address()
+        return False
+
+    def _refresh_sidebar(self, *a, **k):
+        return False
+
+    _refresh_tabs_sidebar = _refresh_sidebar
+
+    def set_loading_state(self, *a, **k):
+        return None
+
+    def update_status(self, *a, **k):
+        self._qt_window.update_status()
+
+    def update_tab_label(self, *a, **k):
+        return None
+
+    def new_tab(self, url=None, private=False, *a, **k):
+        self._qt_window.new_tab(str(url) if url else (self.settings.home_url or 'pb://home'), private=private)
+
+    def close_tab(self, tab, *a, **k):
+        self._qt_window.close_tab(self._qt_window.tabs.indexOf(tab.view))
+
+    def _close_current_tab(self):
+        self._qt_window.close_tab(self._qt_window.tabs.currentIndex())
+
+    def _next_tab(self):
+        w = self._qt_window.tabs
+        if w.count():
+            w.setCurrentIndex((w.currentIndex() + 1) % w.count())
+
+    def _prev_tab(self):
+        w = self._qt_window.tabs
+        if w.count():
+            w.setCurrentIndex((w.currentIndex() - 1) % w.count())
+
+    def _quit(self):
+        if self.settings.clean_on_exit:
+            self._clear_data_silent()
+        self._save_settings_quiet()
+        self._qt_window.close()
+
+    def set_game_fullscreen(self, on=True, *a, **k):
+        self._qt_window.set_fullscreen(bool(on))
+
+    def _build_content_filter(self):
+        return None
+
+    def _toggle_content_filter_store(self):
+        self._message('Filtres', 'Dans cette version, le blocage des pisteurs est toujours fait par le navigateur '
+                                 'lui-même (liste noire) : il n’y a pas de filtres WebKit à activer.')
+
+    def _clear_data_silent(self):
+        prof = self._qt_window.profile
+        prof.clearHttpCache()
+        prof.cookieStore().deleteAllCookies()
+        prof.clearAllVisitedLinks()
+        try:
+            self._mail().clear_cache(self.base_dir)
+        except Exception:
+            pass
+
+    def _clear_data(self):
+        if self._ui_confirm('Nettoyer les données de navigation ?',
+                            'Cookies, cache et liens visités seront effacés (les mots de passe, favoris et '
+                            'identités sont conservés).'):
+            self._clear_data_silent()
+            self._message('Données de navigation', 'Cookies et cache effacés.')
+
+    def _clear_data_for_current_site(self):
+        tab = self.current_tab()
+        host = QUrl(tab.uri if tab else '').host()
+        if not host:
+            return
+        n = self._qt_window.delete_cookies_for(host)
+        self._message('Données du site', f'{n} cookie(s) de {host} supprimé(s).')
+
+    def _print_page(self):
+        self._qt_window.print_page()
+
+    def _export_page_pdf(self):
+        path, _ = QFileDialog.getSaveFileName(self._qt_window, 'Exporter en PDF', str(Path.home() / 'page.pdf'), 'PDF (*.pdf)')
+        if path:
+            layout = QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait, QMarginsF(10, 10, 10, 10))
+            self._qt_window.view().page().printToPdf(path, layout)
+
+    def _save_page_snapshot(self):
+        path, _ = QFileDialog.getSaveFileName(self._qt_window, 'Enregistrer la page', str(Path.home() / 'page.mhtml'), 'MHTML (*.mhtml)')
+        if path:
+            self._qt_window.view().page().save(path, QWebEngineDownloadRequest.SavePageFormat.MimeHtmlSaveFormat)
+
+    def _update_yt_alt_buttons(self, *a, **k):
+        return None
 
     def _ui_pick_file(self, save: bool, title: str, default_name: str = ''):
         start = str(Path.home() / default_name) if default_name else str(Path.home())
@@ -181,7 +402,7 @@ class Host(gtkapp.PrivateBrowser):
     def handle_action(self, url: str) -> None:
         url = gtkapp.pb_strip_action_token(url)
         action = (urlsplit(url).path or '').lstrip('/')
-        if action.split('/')[0] not in QT_SAFE_ACTIONS:
+        if action.split('/')[0] in QT_TODO_ACTIONS:
             self._message('Private Browser',
                           'Cette fonction n’est pas encore disponible dans la version Windows/Qt.\n\n'
                           '(action : ' + action[:60] + ')')
@@ -203,6 +424,8 @@ class PbSchemeHandler(QWebEngineUrlSchemeHandler):
     def __init__(self, host: Host, parent=None):
         super().__init__(parent)
         self.host = host
+        self.pending: dict[str, str] = {}   # pages préparées par BrowserTab.load (load_html)
+        self.last: dict[str, str] = {}      # dernière version, pour Précédent/Suivant et Recharger
 
     def requestStarted(self, job: QWebEngineUrlRequestJob):
         url = job.requestUrl().toString()
@@ -216,7 +439,14 @@ class PbSchemeHandler(QWebEngineUrlSchemeHandler):
             job.fail(QWebEngineUrlRequestJob.Error.RequestDenied)
             return
         try:
-            html = self.host.render_internal(url)
+            html = self.pending.pop(url, None)
+            if html is None:
+                html = self.last.get(url)
+            if html is None:
+                html = self.host.render_internal(url)
+            self.last[url] = html
+            if len(self.last) > 40:
+                self.last.pop(next(iter(self.last)))
         except Exception as exc:
             html = self.host._simple_page('Erreur', f'{type(exc).__name__}: {exc}')
         buf = QBuffer(parent=job)
@@ -232,6 +462,7 @@ class BlockInterceptor(QWebEngineUrlRequestInterceptor):
         super().__init__(parent)
         self.host = host
         self.blocked = 0
+        self.per_page: dict[str, int] = {}   # pisteurs bloqués par site visité (page principale)
 
     def interceptRequest(self, info):
         url = info.requestUrl()
@@ -242,6 +473,13 @@ class BlockInterceptor(QWebEngineUrlRequestInterceptor):
         if self.host.blocker.check_host(url.host()).blocked:
             info.block(True)
             self.blocked += 1
+            fp = info.firstPartyUrl().host()
+            self.per_page[fp] = self.per_page.get(fp, 0) + 1
+            try:
+                self.host.settings.blocked_count += 1
+                gtkapp.add_blocked_event(self.host.base_dir, url.host(), url=url.toString()[:300], reason='blacklisted')
+            except Exception:
+                pass
 
 
 class Page(QWebEnginePage):
@@ -250,6 +488,23 @@ class Page(QWebEnginePage):
         self.window = window
 
     def acceptNavigationRequest(self, url: QUrl, nav_type, is_main_frame: bool) -> bool:
+        NT = QWebEnginePage.NavigationType
+        if url.scheme() in ('http', 'https') and is_main_frame:
+            tab = self.window.tab_for_page(self)
+            u = url.toString()
+            try:
+                target = gtkapp.redirect_url(gtkapp.clean_url(u), self.window.host.settings).url
+            except Exception:
+                target = u
+            if (nav_type == NT.NavigationTypeLinkClicked and self.url().scheme() == 'pb'
+                    and target.startswith(('http://', 'https://'))):
+                QTimer.singleShot(0, lambda: self.window.new_tab(target))   # lien d'une page interne : nouvel onglet
+                return False
+            if target != u and tab is not None and tab._last_redirect_target != target:
+                tab._last_redirect_target = target
+                QTimer.singleShot(0, lambda: tab.load(target))
+                return False
+            return True
         if url.scheme() != 'pb':
             return True
         current = self.url().scheme()
@@ -258,13 +513,29 @@ class Page(QWebEnginePage):
             if u.startswith(PB_SIGNED_PREFIX) and current == 'pb':
                 QTimer.singleShot(0, lambda: self.window.host.handle_action(u))
             return False
-        if current in ('pb', '', 'about') or nav_type == QWebEnginePage.NavigationType.NavigationTypeTyped:
-            return True
-        # Depuis un site web : seulement sur clic, sans paramètres (ex. lien vers pb://welcome).
-        return (nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked
-                and '?' not in u and '#' not in u)
+        tab = self.window.tab_for_page(self)
+        if tab is not None and tab.serving == u:
+            tab.serving = ''
+            return True          # page préparée par tab.load : servie par PbSchemeHandler
+        if nav_type == NT.NavigationTypeBackForward or nav_type == NT.NavigationTypeReload:
+            return True          # version déjà rendue (PbSchemeHandler.last)
+        allowed = current in ('pb', '', 'about') or nav_type == NT.NavigationTypeTyped or (
+            # Depuis un site web : seulement sur clic, sans paramètres (ex. lien vers pb://welcome).
+            nav_type == NT.NavigationTypeLinkClicked and '?' not in u and '#' not in u)
+        if allowed and tab is not None and is_main_frame:
+            QTimer.singleShot(0, lambda: tab.load(u))
+        return False
 
     def javaScriptConsoleMessage(self, level, message, line, source):
+        for prefix, handler in (('__pbNostr:', gtkapp.BrowserTab._on_nostr_script_message),
+                                ('__pbVideos:', gtkapp.BrowserTab._on_videos_script_message)):
+            if message.startswith(prefix):
+                tab = self.window.tab_for_page(self)
+                if tab is not None:
+                    msg = _JsResult(message[len(prefix):])
+                    # Différé : la réponse peut ouvrir une fenêtre de confirmation.
+                    QTimer.singleShot(0, lambda h=handler, m=msg: h(tab, None, m))
+                return
         if not message.startswith('__pbPw:'):
             return
         page = self.url().toString()
@@ -310,8 +581,36 @@ class Page(QWebEnginePage):
         finally:
             self._pw_prompting = False
 
+    PERMISSION_LABELS = {
+        'Geolocation': 'connaître votre position',
+        'MediaAudioCapture': 'utiliser votre micro',
+        'MediaVideoCapture': 'utiliser votre caméra',
+        'MediaAudioVideoCapture': 'utiliser votre caméra et votre micro',
+        'DesktopVideoCapture': 'voir votre écran',
+        'DesktopAudioVideoCapture': 'voir votre écran et entendre le son',
+        'Notifications': 'vous envoyer des notifications',
+        'ClipboardReadWrite': 'lire votre presse-papiers',
+        'LocalFontsAccess': 'lister les polices installées',
+        'MouseLock': 'capturer la souris',
+    }
+
+    def _on_permission(self, permission) -> None:
+        """Demande à l'utilisateur ; rien n'est accordé par défaut ni gardé après la fermeture."""
+        kind = permission.permissionType().name
+        what = self.PERMISSION_LABELS.get(kind)
+        site = permission.origin().host() or permission.origin().toString()
+        if not what:
+            permission.deny()
+            return
+        r = QMessageBox.question(self.window, 'Autorisation',
+                                 f'Le site {site} demande à {what}.\n\nAutoriser pour cette session ?',
+                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                 QMessageBox.StandardButton.No)
+        permission.grant() if r == QMessageBox.StandardButton.Yes else permission.deny()
+
     def createWindow(self, _type):
-        view = self.window.new_tab(None)
+        tab = self.window.tab_for_page(self)
+        view = self.window.new_tab(None, private=bool(tab and tab.private))
         return view.page()
 
 
@@ -326,22 +625,20 @@ class MainWindow(QMainWindow):
 
         store = Path(self.host.base_dir) / 'profiles' / 'qtwebengine'
         store.mkdir(parents=True, exist_ok=True)
+        self.scheme_handler = PbSchemeHandler(self.host, self)
+        self.interceptor = BlockInterceptor(self.host, self)
+        self.cookies: list = []
         self.profile = QWebEngineProfile('private-browser', self)
         self.profile.setPersistentStoragePath(str(store / 'storage'))
         self.profile.setCachePath(str(store / 'cache'))
-        self.profile.setHttpAcceptLanguage('fr-FR,fr,en' if self.host._effective_lang() == 'fr' else 'en,fr')
-        self.scheme_handler = PbSchemeHandler(self.host, self)
-        self.profile.installUrlSchemeHandler(QByteArray(b'pb'), self.scheme_handler)
-        self.interceptor = BlockInterceptor(self.host, self)
-        self.profile.setUrlRequestInterceptor(self.interceptor)
-        script = QWebEngineScript()
-        script.setName('pb-passwords')
-        script.setSourceCode(PASSWORDS_JS)
-        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
-        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
-        script.setRunsOnSubFrames(False)
-        self.profile.scripts().insert(script)
+        self._setup_profile(self.profile)
+        self.private_profile = None        # créé au premier onglet privé (rien n'est écrit sur le disque)
+        store_ck = self.profile.cookieStore()
+        store_ck.cookieAdded.connect(lambda c: self.cookies.append(QNetworkCookieCopy(c)))
+        store_ck.cookieRemoved.connect(lambda c: self._forget_cookie(c))
+        store_ck.loadAllCookies()
 
+        self.downloads: list = []
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
         self.tabs.setTabsClosable(True)
@@ -368,22 +665,208 @@ class MainWindow(QMainWindow):
 
         act('◀', 'Précédent', lambda: self.view() and self.view().back(), ['Alt+Left'])
         act('▶', 'Suivant', lambda: self.view() and self.view().forward(), ['Alt+Right'])
-        act('⟳', 'Recharger', lambda: self.view() and self.view().reload(), ['F5', 'Ctrl+R'])
+        act('⟳', 'Recharger', lambda: self.current_qt_tab() and self.current_qt_tab().webview.reload(), ['F5', 'Ctrl+R'])
         act('⌂', 'Accueil', lambda: self.load_in_current('pb://home'), ['Alt+Home'])
         bar.addWidget(self.address)
         act('＋', 'Nouvel onglet', lambda: self.new_tab('pb://home'), ['Ctrl+T'])
+        self.shield = QToolButton()
+        self.shield.setText('🛡 0')
+        self.shield.setToolTip('Pisteurs bloqués sur cette page. Cliquer pour les réglages du site.')
+        self.shield.clicked.connect(lambda: self.host._show_site_menu(None))
+        bar.addWidget(self.shield)
         act('🎮', 'Jeux', lambda: self.new_tab('pb://play'))
         act('🔑', 'Mots de passe', lambda: self.new_tab('pb://passwords'))
         act('♥', 'Soutenir le projet', lambda: self.new_tab('pb://donate'))
+        act('☰', 'Menu', lambda: self.host._show_menu(None), ['Alt+M'])
+
+        # Recherche dans la page (Ctrl+F)
+        self.findbar = QWidget()
+        fl = QHBoxLayout(self.findbar)
+        fl.setContentsMargins(6, 2, 6, 2)
+        self.find_edit = QLineEdit()
+        self.find_edit.setPlaceholderText('Rechercher dans la page')
+        self.find_edit.textChanged.connect(lambda s: self._find(s))
+        self.find_edit.returnPressed.connect(lambda: self._find(self.find_edit.text()))
+        prev_b, next_b, close_b = QPushButton('▲'), QPushButton('▼'), QPushButton('✕')
+        prev_b.clicked.connect(lambda: self._find(self.find_edit.text(), back=True))
+        next_b.clicked.connect(lambda: self._find(self.find_edit.text()))
+        close_b.clicked.connect(self._close_find)
+        self.find_info = QLabel('')
+        for w in (QLabel('🔍'), self.find_edit, prev_b, next_b, self.find_info, close_b):
+            fl.addWidget(w)
+        fl.addStretch(1)
+        self.findbar.hide()
+        self.status = QStatusBar()
+        self.setStatusBar(self.status)
+        self.status.addPermanentWidget(self.findbar, 1)
 
         for keys, fn in ((['Ctrl+W'], lambda: self.close_tab(self.tabs.currentIndex())),
-                         (['Ctrl+L', 'F6'], lambda: (self.address.setFocus(), self.address.selectAll()))):
+                         (['Ctrl+L', 'F6'], lambda: (self.address.setFocus(), self.address.selectAll())),
+                         (['Ctrl+F'], self._open_find),
+                         (['Escape'], self._escape),
+                         (['F11'], lambda: self.set_fullscreen(not self.isFullScreen())),
+                         (['Ctrl+Shift+P', 'Ctrl+Shift+N'], lambda: self.new_tab(self.host.settings.home_url or 'pb://home', private=True)),
+                         (['Ctrl+Tab'], self.host._next_tab),
+                         (['Ctrl+Shift+Tab'], self.host._prev_tab),
+                         (['Ctrl++', 'Ctrl+='], lambda: self.host._adjust_zoom(0.1)),
+                         (['Ctrl+-'], lambda: self.host._adjust_zoom(-0.1)),
+                         (['Ctrl+0'], self.host._reset_zoom),
+                         (['Ctrl+P'], self.print_page),
+                         (['Ctrl+D'], self.host._add_bookmark_current),
+                         (['Ctrl+H'], self.host._show_history)):
             a = QAction(self)
             a.setShortcuts([QKeySequence(k) for k in keys])
             a.triggered.connect(fn)
             self.addAction(a)
 
         self.new_tab(self.host.settings.home_url or 'pb://home')
+
+    # --- profil web ---
+    def _setup_profile(self, prof: QWebEngineProfile) -> None:
+        try:  # autorisations des sites : demandées à chaque session, jamais écrites sur le disque
+            prof.setPersistentPermissionsPolicy(QWebEngineProfile.PersistentPermissionsPolicy.StoreInMemory)
+        except AttributeError:
+            pass
+        prof.setHttpAcceptLanguage('fr-FR,fr,en' if self.host._effective_lang() == 'fr' else 'en,fr')
+        prof.installUrlSchemeHandler(QByteArray(b'pb'), self.scheme_handler)
+        prof.setUrlRequestInterceptor(self.interceptor)
+        script = QWebEngineScript()
+        script.setName('pb-passwords')
+        script.setSourceCode(PASSWORDS_JS)
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        script.setRunsOnSubFrames(False)
+        prof.scripts().insert(script)
+        self._refresh_nostr_scripts(prof)
+        prof.downloadRequested.connect(self._on_download)
+
+    def _refresh_nostr_scripts(self, prof: QWebEngineProfile | None = None) -> None:
+        """window.nostr (NIP-07) : identité fournie aux jeux proappli.com, sur demande ailleurs."""
+        for p in ([prof] if prof else [self.profile] + ([self.private_profile] if self.private_profile else [])):
+            coll = p.scripts()
+            for s in coll.find('pb-nostr-trusted') + coll.find('pb-nostr-public'):
+                coll.remove(s)
+            meta_trusted = ('// ==UserScript==\n' + ''.join(f'// @match {m}\n' for m in gtkapp.NIP07_TRUSTED_PATTERNS)
+                            + '// ==/UserScript==\n')
+            meta_public = ('// ==UserScript==\n// @match http://*/*\n// @match https://*/*\n'
+                           + ''.join(f'// @exclude {m}\n' for m in gtkapp.NIP07_TRUSTED_PATTERNS)
+                           + '// ==/UserScript==\n')
+            for name, src, sub in (('pb-nostr-trusted', meta_trusted + self.host.nip07_script(), True),
+                                   ('pb-nostr-public', meta_public + self.host.nip07_script(expose_identity=False), False)):
+                s = QWebEngineScript()
+                s.setName(name)
+                s.setSourceCode(src)
+                s.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+                s.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+                s.setRunsOnSubFrames(sub)
+                coll.insert(s)
+
+    def profile_for(self, private: bool) -> QWebEngineProfile:
+        if not private:
+            return self.profile
+        if self.private_profile is None:
+            self.private_profile = QWebEngineProfile(self)      # sans nom : rien sur le disque
+            self._setup_profile(self.private_profile)
+        return self.private_profile
+
+    def _forget_cookie(self, c) -> None:
+        key = (bytes(c.name()), c.domain(), c.path())
+        self.cookies = [x for x in self.cookies if (bytes(x.name()), x.domain(), x.path()) != key]
+
+    def delete_cookies_for(self, host: str) -> int:
+        host = host.lower().lstrip('.')
+        n = 0
+        for c in list(self.cookies):
+            d = c.domain().lower().lstrip('.')
+            if d == host or host.endswith('.' + d) or d.endswith('.' + host):
+                self.profile.cookieStore().deleteCookie(c)
+                n += 1
+        return n
+
+    # --- téléchargements ---
+    def _on_download(self, dl: QWebEngineDownloadRequest) -> None:
+        if dl.isSavePageDownload():
+            dl.accept()
+            return
+        folder = Path.home() / 'Downloads'
+        if not folder.is_dir():
+            folder = Path.home()
+        path, _ = QFileDialog.getSaveFileName(self, 'Enregistrer le fichier', str(folder / dl.downloadFileName()))
+        if not path:
+            dl.cancel()
+            return
+        p = Path(path)
+        dl.setDownloadDirectory(str(p.parent))
+        dl.setDownloadFileName(p.name)
+        self.downloads.append(dl)
+
+        def progress():
+            tot = dl.totalBytes()
+            pct = f'{100 * dl.receivedBytes() // tot} %' if tot > 0 else f'{dl.receivedBytes() // 1024} Ko'
+            self.status.showMessage(f'⬇ {p.name} : {pct}')
+
+        def done():
+            if dl.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
+                self.status.showMessage(f'✓ Téléchargé : {p}', 15000)
+            elif dl.state() == QWebEngineDownloadRequest.DownloadState.DownloadInterrupted:
+                self.status.showMessage(f'✕ Téléchargement interrompu : {p.name} ({dl.interruptReasonString()})', 15000)
+        dl.receivedBytesChanged.connect(progress)
+        dl.isFinishedChanged.connect(done)
+        dl.accept()
+
+    # --- recherche dans la page ---
+    def _open_find(self) -> None:
+        self.findbar.show()
+        self.find_edit.setFocus()
+        self.find_edit.selectAll()
+
+    def _close_find(self) -> None:
+        self.findbar.hide()
+        if self.view():
+            self.view().page().findText('')
+
+    def _find(self, text: str, back: bool = False) -> None:
+        v = self.view()
+        if v is None:
+            return
+        flags = QWebEnginePage.FindFlag.FindBackward if back else QWebEnginePage.FindFlag(0)
+
+        def res(r):
+            n = r.numberOfMatches()
+            self.find_info.setText(f'{r.activeMatch()}/{n}' if n else ('aucun résultat' if text else ''))
+        v.page().findText(text, flags, res)
+
+    def _escape(self) -> None:
+        if self.findbar.isVisible():
+            self._close_find()
+        elif self.isFullScreen():
+            self.set_fullscreen(False)
+
+    # --- plein écran, impression, état ---
+    def set_fullscreen(self, on: bool) -> None:
+        self.host._fs_mode = on
+        for w in self.findChildren(QToolBar):
+            w.setVisible(not on)
+        self.status.setVisible(not on)
+        self.tabs.tabBar().setVisible(not on)
+        self.showFullScreen() if on else self.showNormal()
+
+    def print_page(self) -> None:
+        from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+        v = self.view()
+        if v is None:
+            return
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        if QPrintDialog(printer, self).exec():
+            self._printer = printer
+            v.print(printer)
+
+    def update_status(self) -> None:
+        tab = self.current_qt_tab()
+        n = self.interceptor.per_page.get(tab.view.url().host(), 0) if tab else 0
+        if tab:
+            tab.blocked_requests = n
+        self.shield.setText(f'🛡 {n}')
 
     def dispose(self) -> None:
         """Supprime les pages avant le profil (sinon Qt WebEngine avertit à la fermeture)."""
@@ -407,16 +890,35 @@ class MainWindow(QMainWindow):
     def view(self) -> QWebEngineView | None:
         return self.tabs.currentWidget()
 
-    def new_tab(self, url: str | None) -> QWebEngineView:
+    def current_qt_tab(self) -> 'QtTab | None':
+        v = self.view()
+        return getattr(v, '_pb_tab', None) if v is not None else None
+
+    def tab_for_page(self, page) -> 'QtTab | None':
+        for i in range(self.tabs.count()):
+            w = self.tabs.widget(i)
+            if w.page() is page:
+                return getattr(w, '_pb_tab', None)
+        return None
+
+    def new_tab(self, url: str | None, private: bool = False) -> QWebEngineView:
         view = QWebEngineView()
-        view.setPage(Page(self.profile, self, view))
+        page = Page(self.profile_for(private), self, view)
+        view.setPage(page)
+        page.permissionRequested.connect(page._on_permission)
+        view._pb_tab = QtTab(self, view, private=private)
+        self.host._tabs.append(view._pb_tab)
+        page.fullScreenRequested.connect(lambda req: (req.accept(), self.set_fullscreen(req.toggleOn())))
+        view.loadStarted.connect(lambda v=view: self.interceptor.per_page.pop(v.url().host(), None))
+        view.loadStarted.connect(lambda: self._refresh_nostr_scripts())
+        view.loadFinished.connect(lambda ok, t=view._pb_tab: self._on_loaded(t, ok))
         view.titleChanged.connect(lambda t, v=view: self._set_title(v, t))
         view.iconChanged.connect(lambda ic, v=view: self.tabs.setTabIcon(self.tabs.indexOf(v), ic))
         view.urlChanged.connect(lambda _u, v=view: v is self.view() and self._sync_address())
-        idx = self.tabs.addTab(view, 'Nouvel onglet')
+        idx = self.tabs.addTab(view, '🔒 Privé' if private else 'Nouvel onglet')
         self.tabs.setCurrentIndex(idx)
         if url:
-            view.setUrl(QUrl(self.to_url(url)))
+            view._pb_tab.load(self.to_url(url))
         return view
 
     def close_tab(self, index: int) -> None:
@@ -426,19 +928,33 @@ class MainWindow(QMainWindow):
         w = self.tabs.widget(index)
         self.tabs.removeTab(index)
         if w is not None:
+            tab = getattr(w, '_pb_tab', None)
+            if tab in self.host._tabs:
+                self.host._tabs.remove(tab)
             w.deleteLater()
 
     def load_in_current(self, url: str) -> None:
-        v = self.view()
-        if v is None:
+        tab = self.current_qt_tab()
+        if tab is None:
             self.new_tab(url)
         else:
-            v.setUrl(QUrl(self.to_url(url)))
+            tab.load(self.to_url(url))
+
+    def _on_loaded(self, tab: 'QtTab', ok: bool) -> None:
+        u = tab.view.url()
+        if ok and not tab.private and u.scheme() in ('http', 'https'):
+            try:
+                gtkapp.add_history(self.host.base_dir, u.toString(), tab.view.title())
+            except Exception:
+                pass
+        self.update_status()
 
     def _set_title(self, view, title: str) -> None:
         i = self.tabs.indexOf(view)
         if i >= 0:
             short = (title or 'Sans titre')
+            if getattr(getattr(view, '_pb_tab', None), 'private', False):
+                short = '🔒 ' + short
             self.tabs.setTabText(i, short[:28] + ('…' if len(short) > 28 else ''))
             self.tabs.setTabToolTip(i, title)
         if view is self.view():
@@ -447,7 +963,11 @@ class MainWindow(QMainWindow):
     def _sync_address(self) -> None:
         v = self.view()
         if v is not None:
-            self.address.setText(v.url().toString())
+            tab = getattr(v, '_pb_tab', None)
+            u = v.url().toString()
+            if u.startswith('pb:') and tab is not None and tab._internal_uri:
+                u = tab._internal_uri
+            self.address.setText(u)
             self._set_title(v, v.title())
 
     def _go(self) -> None:
@@ -467,6 +987,28 @@ class MainWindow(QMainWindow):
         return tpl.replace('{query}', quote_plus(t)) if '{query}' in tpl else tpl + quote_plus(t)
 
 
+def apply_dns_settings() -> None:
+    """DNS chiffré (DoH) pour toutes les pages, avec le résolveur choisi dans les réglages.
+
+    Doit être appelé avant la création du premier profil web.
+    """
+    try:
+        from PySide6.QtWebEngineCore import QWebEngineGlobalSettings as G
+        st = gtkapp.Settings.load(gtkapp.default_config_path(gtkapp.BASE_DIR))
+        endpoint = (getattr(st, 'doh_endpoint', '') or '').strip()
+        mode = G.DnsMode()
+        if getattr(st, 'dns_blocking_enabled', True) and endpoint.startswith('https://'):
+            # SecureOnly : le mode « avec repli » de Chromium n'utilise pas un serveur DoH choisi
+            # (vérifié : le domaine publicitaire restait résolu par le DNS du système).
+            mode.secureMode = G.SecureDnsMode.SecureOnly
+            mode.serverTemplates = [endpoint]
+        else:
+            mode.secureMode = G.SecureDnsMode.SystemOnly
+        G.setDnsMode(mode)
+    except Exception as exc:  # pragma: no cover
+        print('DoH :', exc, file=sys.stderr)
+
+
 def register_scheme() -> None:
     scheme = QWebEngineUrlScheme(QByteArray(b'pb'))
     scheme.setSyntax(QWebEngineUrlScheme.Syntax.Path)
@@ -482,7 +1024,8 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(argv)
     app.setApplicationName('Private Browser')
     app.setApplicationVersion(__version__)
-    app.setDesktopFileName('private-browser')
+    app.setDesktopFileName('private-browser')  # aussi utilisé par Qt Positioning
+    apply_dns_settings()
     win = MainWindow()
     win.show()
     for extra in argv[1:]:
@@ -525,7 +1068,7 @@ def selftest(app: QApplication, win: MainWindow) -> int:
                     QTimer.singleShot(50, next_page)
             v.page().runJavaScript('document.title', 0, check)
         view.loadFinished.connect(done)
-        view.setUrl(QUrl(url))
+        view._pb_tab.load(url)
 
     QTimer.singleShot(1500, next_page)
     QTimer.singleShot(60000, lambda: (print('SELFTEST délai dépassé'), app.exit(2)))

@@ -35,6 +35,22 @@ jobs:
         env:
           PB_QT_SELFTEST: "1"
         run: python -m ui_qt
+      - name: ffmpeg (build LGPL de BtbN, somme SHA-256 vérifiée)
+        shell: pwsh
+        run: |
+          $base = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest"
+          $zip = "ffmpeg-master-latest-win64-lgpl.zip"
+          Invoke-WebRequest "$base/$zip" -OutFile "$env:RUNNER_TEMP\$zip"
+          Invoke-WebRequest "$base/checksums.sha256" -OutFile "$env:RUNNER_TEMP\checksums.sha256"
+          $want = (Select-String -Path "$env:RUNNER_TEMP\checksums.sha256" -Pattern ([regex]::Escape($zip))).Line.Split(' ')[0].ToLower()
+          $got = (Get-FileHash "$env:RUNNER_TEMP\$zip" -Algorithm SHA256).Hash.ToLower()
+          if (-not $want -or $want -ne $got) { throw "somme ffmpeg incorrecte ($got / $want)" }
+          Expand-Archive "$env:RUNNER_TEMP\$zip" -DestinationPath "$env:RUNNER_TEMP\ff"
+          New-Item -ItemType Directory -Force bin | Out-Null
+          $dir = Get-ChildItem "$env:RUNNER_TEMP\ff" -Directory | Select-Object -First 1
+          Copy-Item "$($dir.FullName)\bin\ffmpeg.exe" bin\ffmpeg.exe
+          Copy-Item "$($dir.FullName)\LICENSE.txt" bin\FFMPEG-LICENSE.txt
+          bin\ffmpeg.exe -hide_banner -version | Select-Object -First 1
       - name: Exécutable (PyInstaller)
         run: pyinstaller --noconfirm --distpath dist --workpath build\pyi packaging\windows\private-browser-qt.spec
       - name: Test de l'exécutable

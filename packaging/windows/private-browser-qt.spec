@@ -4,6 +4,12 @@ from pathlib import Path
 
 ROOT = Path(SPECPATH).resolve().parents[1]
 
+import sys
+EXTRA = []
+# ffmpeg (téléchargement de vidéos) : ajouté par la CI Windows dans bin/ (build LGPL, somme vérifiée).
+if sys.platform == 'win32' and (ROOT / 'bin/ffmpeg.exe').is_file():
+    EXTRA = [(str(ROOT / 'bin/ffmpeg.exe'), 'bin'), (str(ROOT / 'bin/FFMPEG-LICENSE.txt'), 'bin')]
+
 a = Analysis(
     [str(ROOT / 'packaging/windows/pb_qt_entry.py')],
     pathex=[str(ROOT)],
@@ -14,8 +20,8 @@ a = Analysis(
         (str(ROOT / 'LICENSE'), '.'),
         (str(ROOT / 'README.md'), '.'),
         (str(ROOT / 'THIRD_PARTY_LICENSES.md'), '.'),
-    ],
-    hiddenimports=['ui_linux.app', 'core', 'qrcode', 'PIL.Image', 'websockets', 'cryptography'],
+    ] + EXTRA,
+    hiddenimports=['ui_linux.app', 'ui_linux.passwords_ui', 'PySide6.QtPositioning', 'PySide6.QtPrintSupport', 'core', 'qrcode', 'PIL.Image', 'websockets', 'cryptography'],
     excludes=['gi', 'cairo', 'tkinter', 'pyzbar'],
 )
 pyz = PYZ(a.pure)

@@ -66,8 +66,17 @@ def install() -> None:
     gi.repository = repo
     sys.modules['gi'] = gi
     sys.modules['gi.repository'] = repo
+    from ui_qt import glib_qt
     for name in ('Gtk', 'Gdk', 'GdkPixbuf', 'Gio', 'GLib', 'WebKit2', 'Rsvg', 'Gst', 'GObject', 'Pango'):
-        m = _Module('gi.repository.' + name)
+        # GLib : vraie planification (idle_add, minuteurs) sur la boucle Qt.
+        m = glib_qt.make_module(_Module) if name == 'GLib' else _Module('gi.repository.' + name)
+        if name == 'GdkPixbuf':
+            from ui_qt import gtk_qt
+            gtk_qt.make_gdkpixbuf(m)
+        if name == 'Gtk':
+            # Dialogues GTK recréés avec Qt (ui_qt/gtk_qt.py) ; Gtk.Window reste factice.
+            from ui_qt import gtk_qt
+            gtk_qt.install_into(m)
         setattr(repo, name, m)
         sys.modules['gi.repository.' + name] = m
     sys.modules.setdefault('cairo', _Module('cairo'))

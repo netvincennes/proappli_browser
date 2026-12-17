@@ -16,6 +16,11 @@ Private Browser est distribué sous **GPL-3.0-or-later**. Il utilise ou distribu
 | Composant | Licence | Où | Code source |
 |---|---|---|---|
 | FFmpeg (build LGPL de BtbN) | LGPL-3.0-or-later | installeur Windows (`bin/ffmpeg.exe`) et `bin/ffmpeg` facultatif sous Linux | https://ffmpeg.org/download.html · https://github.com/BtbN/FFmpeg-Builds |
+| Qt 6 / Qt WebEngine (Chromium) | LGPL-3.0 (Qt) ; licences BSD et autres (Chromium) | installeur Windows (version Qt) | https://download.qt.io/official_releases/qt/ · https://chromium.googlesource.com |
+| PySide6 | LGPL-3.0 | installeur Windows (version Qt) | https://code.qt.io/cgit/pyside/pyside-setup.git |
+| Python 3 (embarqué par PyInstaller) | PSF License | installeur Windows | https://www.python.org/downloads/source/ |
+| cryptography, Pillow, qrcode, websockets | Apache-2.0 / BSD, HPND, BSD, BSD | installeur Windows | https://pypi.org |
+| Chargeur PyInstaller | GPL-2.0 avec exception de distribution | installeur Windows | https://github.com/pyinstaller/pyinstaller |
 
 Le texte de la licence FFmpeg est fourni dans `bin/FFMPEG-LICENSE.txt`.
 

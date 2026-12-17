@@ -14,6 +14,19 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - **Version Qt WebEngine** (`ui_qt/`, préversion) : première interface qui fonctionne sous Windows
   (et macOS, Linux). Onglets, barre d'adresse, pages pb://, blocage des pisteurs. Installeur Windows
   construit par GitHub Actions (PyInstaller + NSIS), testé automatiquement à chaque construction.
+- **Version Qt complétée** : toutes les pages pb:// (actualités, météo, musique, messages, contacts,
+  zaps, vidéos, annonces, forums, mail, sauvegarde…) et toutes les fenêtres (identités, compte mail,
+  historique, favoris, listes, niveau de protection, thème, DNS…) fonctionnent, grâce à une couche
+  de compatibilité GTK → Qt (`ui_qt/gtk_qt.py`, `ui_qt/glib_qt.py`). Menu ☰ complet, menu du site 🛡
+  avec compteur de pisteurs bloqués, onglets privés (Ctrl+Maj+P, rien sur le disque), historique,
+  nettoyage d'URL et redirections vers les frontaux alternatifs, signature Nostr (NIP-07) pour les
+  sites avec confirmation et identité dans les jeux, impression, export PDF, enregistrement MHTML,
+  plein écran (F11 et vidéos).
+- **Nouveau dans la version Qt** : gestionnaire de téléchargements, recherche dans la page (Ctrl+F),
+  DNS chiffré (DoH) réellement appliqué aux pages (le domaine publicitaire bloqué par AdGuard ne se
+  charge plus), autorisations des sites (position, caméra, micro, notifications) demandées à chaque
+  session, position via le service de localisation de Windows. L'installeur Windows inclut ffmpeg
+  (build LGPL, somme SHA-256 vérifiée) pour le téléchargement de vidéos.
 
 ### Corrections
 - L'ancien installeur Windows (fichiers Linux + Python/GTK à installer) ne pouvait pas démarrer : retiré.

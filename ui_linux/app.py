@@ -5621,8 +5621,7 @@ const PBV = (() => {{
         if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pbVideos) {{
           window.webkit.messageHandlers.pbVideos.postMessage(msg);
         }} else {{
-          pending.delete(id);
-          reject({{message:'pbVideos bridge unavailable (open this page via pb://videos)'}});
+          console.debug('__pbVideos:' + msg);   // version Qt WebEngine
         }}
       }} catch (e) {{
         pending.delete(id);

@@ -345,8 +345,8 @@ NIP07_STUB_JS = r"""
         if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pbNostr) {
           window.webkit.messageHandlers.pbNostr.postMessage(msg);
         } else {
-          pending.delete(id);
-          reject(new Error('Private Browser Nostr bridge unavailable'));
+          // Version Qt WebEngine (Windows) : message lu par le navigateur.
+          console.debug('__pbNostr:' + msg);
         }
       } catch (e) {
         reject(e);
