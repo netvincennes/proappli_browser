@@ -33,6 +33,12 @@ class Theme:
     font_title: str
     # facultatif : renforce la lisibilité (liens soulignés, pas d'ombres, focus épais)
     high_contrast: bool = False
+    # facultatif : contour des champs de saisie (WCAG 1.4.11 : 3:1), sinon la bordure normale
+    field_border: str = ""
+
+    @property
+    def field(self) -> str:
+        return self.field_border or self.border
 
 
 REQUIRED_KEYS = {
@@ -69,6 +75,8 @@ def _theme_from_dict(data: dict) -> Theme:
     clean["name"] = name
     hc = data.get("high_contrast", False)
     clean["high_contrast"] = hc is True or str(hc).lower() in ("1", "true", "yes", "oui")
+    fb = str(data.get("field_border") or "").strip()
+    clean["field_border"] = fb if re.fullmatch(r"#[0-9A-Fa-f]{6}", fb) else ""
     return Theme(**clean)
 
 
@@ -108,8 +116,8 @@ def load_themes(base_dir: Path) -> Dict[str, Theme]:
         themes[DEFAULT_THEME] = Theme(
             id="nordic-frost", name="Nordic Frost",
             bg="#F5F7FA", sidebar="#EDF0F5", surface="#FFFFFF", surface2="#F3F6FB",
-            text="#1E293B", muted="#64748B", accent="#3B82F6", accent_text="#FFFFFF",
-            border="#D9E2EF", danger="#D9534F",
+            text="#1E293B", muted="#5B6B80", accent="#2563EB", accent_text="#FFFFFF",
+            border="#D9E2EF", danger="#C0392B", field_border="#7A8AA0",
             radius="12px", button_radius="20px", border_width="1px", shadow="0 2px 8px rgba(0,0,0,0.04)",
             font_ui='"Plus Jakarta Sans","Inter","Ubuntu","Noto Sans","DejaVu Sans",sans-serif',
             font_mono='"Fira Code","JetBrains Mono","DejaVu Sans Mono",monospace',
@@ -181,7 +189,7 @@ headerbar, .titlebar {{
 entry {{
   background: {theme.surface};
   color: {theme.text};
-  border: {theme.border_width} solid {theme.border};
+  border: {theme.border_width} solid {theme.field};
   border-radius: {theme.button_radius};
   padding: 6px 10px;
   box-shadow: none;
@@ -310,6 +318,7 @@ def page_css(theme: Theme) -> str:
   --accent: {theme.accent};
   --accent-text: {theme.accent_text};
   --border: {theme.border};
+  --field-border: {theme.field};
   --danger: {theme.danger};
   --radius: {theme.radius};
   --btn-radius: {theme.button_radius};
@@ -364,7 +373,22 @@ select {{ -webkit-appearance: none; appearance: none; background-color: var(--su
   background-position: calc(100% - 16px) 55%, calc(100% - 11px) 55% !important;
   background-size: 5px 5px, 5px 5px !important; background-repeat: no-repeat !important; }}
 select option {{ background: var(--surface); color: var(--text); }}
-""" + (_page_high_contrast_css() if theme.high_contrast else "")
+""" + (_page_field_css() if theme.field != theme.border else "") \
+    + (_page_high_contrast_css() if theme.high_contrast else "")
+
+
+_FIELDS = ("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden])"
+           ":not([type=submit]):not([type=button]):not([type=reset]):not([type=color]), select, textarea")
+
+
+def _page_field_css() -> str:
+    """Contour des champs assez contrasté (3:1) quand le thème le précise."""
+    sel = _FIELDS
+    focus = ", ".join(f"{x.strip()}:focus" for x in sel.split(", "))
+    return f"""
+{sel} {{ border-color: var(--field-border) !important; }}
+{focus} {{ border-color: var(--accent) !important; }}
+"""
 
 
 def _page_high_contrast_css() -> str:
@@ -420,7 +444,7 @@ QToolBar {{ background: {t.sidebar}; border: none; border-bottom: {bw} solid {t.
 QStatusBar {{ background: {t.sidebar}; color: {t.muted}; border-top: {bw} solid {t.border}; }}
 QStatusBar QLabel {{ color: {t.text}; }}
 QLineEdit, QPlainTextEdit, QTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
-  background: {t.surface}; color: {t.text}; border: {bw} solid {t.border}; border-radius: {r};
+  background: {t.surface}; color: {t.text}; border: {bw} solid {t.field}; border-radius: {r};
   padding: 4px 8px; selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
   border: {fw} solid {t.accent}; }}
