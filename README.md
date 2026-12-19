@@ -90,11 +90,16 @@ Les clés privées Nostr restent sur votre machine, dans votre profil local.
 
 **Où sont vos données ?** Version installée : `~/.local/share/private-browser/` (Linux) ou
 `%APPDATA%\PrivateBrowser\` (Windows), dossier lisible par vous seul. Copie de développement : dossier `profiles/` du dépôt.
-Pendant la bêta, la clé Nostr (nsec) et les mots de passe mail y sont enregistrés **non chiffrés**
-(fichiers lisibles par vous seul) : utilisez une clé Nostr de test et protégez votre session.
+La clé Nostr (nsec) et les mots de passe mail y sont **chiffrés**. Sous Linux, la clé de chiffrement est dans le
+trousseau de la session (paquet `gir1.2-secret-1`) ; sous Windows, elle est protégée par votre compte. Sans trousseau,
+elle est dans `profile.key`, lisible par vous seul : quelqu'un qui copie tout le profil peut alors lire ces secrets.
+Un programme lancé dans votre session peut toujours y accéder.
+
+**Changement d'ordinateur ou réinstallation** : copier le profil ne suffit pas. Gardez la fiche de récupération
+de votre clé Nostr (page de sauvegarde du navigateur) et ressaisissez vos mots de passe mail.
 
 **Sites et Nostr (NIP-07)** : un site qui veut connaître votre clé publique ou signer en votre nom doit
-vous le demander. Les autorisations « toujours » sont dans `profiles/default/nip07_sites.json`.
+vous le demander, proappli.com compris (sauf les jeux, qui reçoivent la clé publique). Les autorisations « toujours » sont dans `profiles/default/nip07_sites.json`.
 
 ## Accessibilité (clavier et lecteurs d'écran)
 

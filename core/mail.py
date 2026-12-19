@@ -35,6 +35,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator, List, Optional, Sequence, Tuple
 
+from core import secret_box
 from core.storage import db_path
 
 CACHE_LIMIT = 100
@@ -306,7 +307,7 @@ def delete_message(account: MailAccount, password: str, uid: int, folder: str = 
 
 
 # --------------------------------------------------------------------------- #
-# Passwords: separate file, owner-only permissions (0600)
+# Passwords: separate file, encrypted values (core/secret_box.py), owner-only permissions (0600)
 # --------------------------------------------------------------------------- #
 
 def secrets_path(base_dir: Path) -> Path:
@@ -324,24 +325,37 @@ def _load_secrets(base_dir: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def has_secret(base_dir: Path, account_id: str) -> bool:
+    return bool(_load_secrets(base_dir).get(account_id))
+
+
 def get_secret(base_dir: Path, account_id: str) -> str:
     value = _load_secrets(base_dir).get(account_id, "")
-    return value if isinstance(value, str) else ""
+    if not isinstance(value, str) or not value:
+        return ""
+    if secret_box.is_encrypted(value):
+        try:
+            return secret_box.decrypt(secrets_path(base_dir).parent, value, "mail:" + account_id)
+        except secret_box.SecretError as e:
+            raise MailError(str(e)) from e
+    try:        # enregistré en clair par une version précédente
+        save_secret(base_dir, account_id, value)
+    except Exception:
+        pass
+    return value
 
 
 def save_secret(base_dir: Path, account_id: str, password: str) -> None:
     data = _load_secrets(base_dir)
+    path = secrets_path(base_dir)
     if password:
         data[account_id] = password
     else:
         data.pop(account_id, None)
-    path = secrets_path(base_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # Create the file with owner-only rights *before* any secret is written.
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        os.fchmod(f.fileno(), 0o600)
-        json.dump(data, f, ensure_ascii=False)
+    for key, value in data.items():
+        if isinstance(value, str) and value and not secret_box.is_encrypted(value):
+            data[key] = secret_box.encrypt(path.parent, value, "mail:" + key)
+    secret_box.write_private(path, json.dumps(data, ensure_ascii=False).encode("utf-8"))
 
 
 # --------------------------------------------------------------------------- #

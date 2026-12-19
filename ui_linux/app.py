@@ -116,8 +116,10 @@ def pb_sign_internal_html(content):
     return content
 
 
-# Sites autorisés à voir l'identité Nostr active sans demande (jeux et scores ProAppli).
-NIP07_TRUSTED_PATTERNS = ['https://proappli.com/*', 'https://www.proappli.com/*']
+# Pages autorisées à voir l'identité Nostr active sans demande : les jeux ProAppli seulement.
+# proappli.com héberge aussi les sites de clients : le reste du domaine doit demander, comme tout site.
+NIP07_TRUSTED_PATTERNS = ['https://proappli.com/_play/*', 'https://www.proappli.com/_play/*']
+NIP07_SHARED_HOSTS = {'proappli.com', 'www.proappli.com'}
 # Types d'événements Nostr toujours confirmés, même pour un site autorisé :
 # profil, contacts, suppression, liste de relais, messages privés.
 NIP07_ALWAYS_CONFIRM_KINDS = {0, 3, 4, 5, 14, 1059, 10002, 13194}
@@ -343,7 +345,7 @@ class BrowserTab:
         # 1) Sites ProAppli de confiance (jeux, scores) : identité active exposée.
         trusted_script = WebKit2.UserScript(
             self.app.nip07_script(),
-            WebKit2.UserContentInjectedFrames.ALL_FRAMES,
+            WebKit2.UserContentInjectedFrames.TOP_FRAME,   # pas dans un cadre : la page autour pourrait le lire
             WebKit2.UserScriptInjectionTime.START,
             NIP07_TRUSTED_PATTERNS,
             None,
@@ -1564,7 +1566,13 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
         keys = {"npub": "", "nsec": "", "privhex": "", "pubhex": ""}
         if ident:
             try:
-                from core.nostr import ensure_real_nostr_keys, save_identity_store, upsert_identity
+                from core.nostr import ensure_real_nostr_keys, save_identity_store, unlock_identity, upsert_identity
+                if ident.nsec_locked and not unlock_identity(self.base_dir, ident):
+                    try:        # lecture seule, sans jamais créer une autre clé
+                        keys = nostr_client.ensure_keys_for_identity(ident.npub, '') if ident.npub else keys
+                    except Exception:
+                        pass
+                    return nostr_client, ident, keys
                 ensure_real_nostr_keys(ident)
                 # validate stored keys before using; a broken placeholder/malformed npub must not break DM/forums
                 npub0 = getattr(ident, 'npub', '') or ''
@@ -2856,7 +2864,9 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
         if not ident:
             raise RuntimeError('Aucune identité Nostr active')
         from core.nostr_nip import ensure_nostr_keys
-        from core.nostr import ensure_real_nostr_keys, save_identity_store, upsert_identity
+        from core.nostr import ensure_real_nostr_keys, save_identity_store, unlock_identity, upsert_identity
+        if ident.nsec_locked and not unlock_identity(self.base_dir, ident):
+            raise RuntimeError('Clé Nostr verrouillée : déverrouillez le trousseau de la session.')
         changed = False
         try:
             changed = ensure_real_nostr_keys(ident)
@@ -3006,7 +3016,23 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
         return resp in (Gtk.ResponseType.OK, Gtk.ResponseType.ACCEPT)
 
     def _nip07_trusted_site(self, site: str) -> bool:
-        return site == 'pb' or site in ('proappli.com', 'www.proappli.com')
+        # Les jeux ProAppli reçoivent la clé publique dans la page (NIP07_TRUSTED_PATTERNS), sans passer ici.
+        # L'adresse de l'onglet ne suffit pas : une page peut la changer sur son propre domaine.
+        return site == 'pb'
+
+    @staticmethod
+    def _nip07_can_remember(site: str, ev: dict | None = None) -> bool:
+        """« Toujours » est proposé, sauf sur un domaine partagé avec des sites de clients :
+        là, seulement pour un score de jeu ou l'identification d'un joueur."""
+        if site not in NIP07_SHARED_HOSTS:
+            return True
+        if not ev:
+            return False
+        kind = str(ev.get('kind'))
+        if kind == '22242':
+            return ev.get('content') == 'pbgames-auth'
+        tags = ev.get('tags') if isinstance(ev.get('tags'), list) else []
+        return kind == '30078' and any(isinstance(t, list) and t[:1] == ['game'] for t in tags)
 
     def handle_nostr_bridge(self, method: str, params: dict, tab=None):
         method = (method or '').strip()
@@ -3015,7 +3041,8 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
         if method == 'getPublicKey':
             if not self._nip07_trusted_site(site) and not self._nip07_ask(
                     site, "connaître votre identité Nostr (clé publique)",
-                    "Le site pourra reconnaître votre profil Nostr d'une visite à l'autre."):
+                    "Le site pourra reconnaître votre profil Nostr d'une visite à l'autre.",
+                    allow_always=self._nip07_can_remember(site)):
                 raise RuntimeError('Refusé par l’utilisateur')
             ident, sk, pk = self._active_nostr_keypair()
             if not pk:
@@ -3042,7 +3069,7 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
                           22242: 'vous connecter (authentification relais)'}
                 what = 'signer en votre nom : ' + labels.get(kind, f'un événement de type {kind}')
                 if not self._nip07_ask(site, what, ('Contenu : ' + excerpt) if excerpt else '',
-                                       allow_always=not sensitive):
+                                       allow_always=not sensitive and self._nip07_can_remember(site, ev)):
                     raise RuntimeError('Signature refusée par l’utilisateur')
             ident, sk, pk = self._active_nostr_keypair()
             # Never trust remote pubkey
@@ -12819,7 +12846,7 @@ document.addEventListener('play', function(e){
             finally:
                 W["provider"].handler_unblock(preset_handler)
             W["password"].set_text("")
-            has_secret = bool(acc and mail.get_secret(self.base_dir, acc.id))
+            has_secret = bool(acc and mail.has_secret(self.base_dir, acc.id))
             W["password"].set_placeholder_text(
                 "inchangé (déjà enregistré) — saisissez-en un pour remplacer" if has_secret
                 else "mot de passe ou mot de passe d'application")

@@ -177,7 +177,7 @@ private-browser/
 - `profiles/default/feeds.json` : flux RSS.
 - `profiles/default/radios.json` : radios.
 - `profiles/default/weather.json` : préférence ville météo + cache.
-- `profiles/default/identities.json` : identités/comptes locaux (contient `nsec` si importé ; fichier écrit en `0600`).
+- `profiles/default/identities.json` : identités/comptes locaux (`nsec` chiffré par `core/secret_box.py` ; fichier écrit en `0600`).
 - `profiles/default/mail.json` / secrets mail locaux (profil utilisateur, permissions restreintes).
 - `profiles/default/browser.db` : SQLite (`_history`, `_blocked_events`, `_contacts`, tables mail cache `_mail_*`).
 - `profiles/default/nostr.db` : cache Nostr local (`_nostr_relays`, `_nostr_dms`, `_nostr_forum_posts`, `_nostr_profiles`, `_nostr_events`, `_nostr_listings`, `_nostr_trust`).
@@ -201,6 +201,7 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - **`core/mail.py`** : IMAP/SMTP local-first, cache léger, HTML sanitisé, suppression IMAP ; alimente `_contacts`.
 - **`core/i18n.py`** : traductions FR/EN des pages locales.
 - **`core/themes.py`** : thèmes JSON + génération CSS GTK/page.
+- **`core/secret_box.py`** : chiffrement des secrets du profil (nsec, mots de passe mail).
 - **`core/nostr.py`** : identités locales (Nostr/I2P), gestion clés/import nsec, bridge NIP-07 local.
 - **`core/nostr_nip.py`** : primitives Nostr locales (NIP-19, NIP-01, schnorr/secp256k1).
 - **`core/nostr_nip04.py` / `core/nostr_nip44.py` / `core/nostr_nip17.py`** : chiffrement DM Nostr (NIP-04, NIP-44 v2, NIP-17).
@@ -236,7 +237,7 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - **I2P** : enregistrement local/préparation uniquement, pas d’intégration router/proxy WebKit active.
 - **WebView système** : la sécurité dépend de la version WebKitGTK installée.
 - **Mail** : MVP ; comportement de suppression selon serveur (Gmail peut archiver selon réglage IMAP du compte) ; tests réels fournisseur recommandés.
-- **Clé Nostr (`nsec`)** : stockée localement dans `identities.json` (protégé `0600`, écriture atomique) mais **pas chiffrée par mot de passe** pour l’instant.
+- **Clé Nostr (`nsec`)** : stockée localement dans `identities.json` (`0600`, écriture atomique), chiffrée par `core/secret_box.py` (clé dans le trousseau, DPAPI ou `profile.key`) ; pas de mot de passe principal pour l’instant.
 
 ## 8. Exécution (Linux)
 
@@ -282,7 +283,7 @@ python3 -m ui_linux.app
   - permissions explicites (page active, favoris, RSS, fichiers choisis…)
   - couche d’abstraction “assistant” pour portage Linux/Windows/Android/macOS.
 - NIP-07 permissions par site + UX de consentement.
-- Chiffrement local du `nsec` par mot de passe (déverrouillage session).
+- Mot de passe principal facultatif (déverrouillage au démarrage).
 - DM Nostr : auto-refresh optionnel quand page ouverte, badge non lus, NIP-65 (relais destinataire), meilleure UX conversation.
 - Forums Nostr : NIP-28/NIP-72, cache avatars/images distant optionnel (consentement).
 - I2P optionnel (profil/réseau isolé).

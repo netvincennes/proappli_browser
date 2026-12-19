@@ -17,6 +17,8 @@ import secrets
 import time
 import hashlib
 
+from core import secret_box
+
 
 @dataclass
 class Identity:
@@ -36,6 +38,8 @@ class Identity:
     avatar_path: str = ""
     created_at: str = ""
     backup_done_at: str = ""
+    # Clé privée encore chiffrée (trousseau verrouillé ou absent) : gardée telle quelle à l'enregistrement.
+    nsec_locked: str = field(default="", repr=False)
 
     @property
     def label(self) -> str:
@@ -44,7 +48,7 @@ class Identity:
 
     @property
     def has_nostr_key(self) -> bool:
-        return bool(self.npub or self.nsec)
+        return bool(self.npub or self.nsec or self.nsec_locked)
 
 
 @dataclass
@@ -112,6 +116,8 @@ def ensure_real_nostr_keys(ident: Identity) -> bool:
         from core.nostr_nip import ensure_nostr_keys
     except Exception:
         return False
+    if ident.nsec_locked and not ident.nsec:
+        return False    # clé illisible pour l'instant : surtout ne pas en créer une autre
     npub = (ident.npub or '').strip()
     nsec = (ident.nsec or '').strip()
     # keep existing real keys
@@ -187,19 +193,60 @@ def _identity_from_dict(d: dict) -> Optional[Identity]:
         return None
 
 
+def _unlock(profile: Path, ident: Identity) -> None:
+    """Déchiffre la clé privée ; si c'est impossible, la garde chiffrée dans nsec_locked."""
+    value = ident.nsec or ident.nsec_locked
+    try:
+        ident.nsec, ident.nsec_locked = secret_box.decrypt(profile, value, 'nsec:' + ident.id), ''
+    except secret_box.SecretError:
+        ident.nsec, ident.nsec_locked = '', value
+
+
+def unlock_identity(base_dir: Path, ident: Identity) -> bool:
+    """Nouvel essai (trousseau déverrouillé entre-temps). Vrai si la clé privée est utilisable."""
+    if ident.nsec_locked and not ident.nsec:
+        _unlock(identities_path(base_dir).parent, ident)
+    return bool(ident.nsec)
+
+
+def _row(profile: Path, ident: Identity) -> dict:
+    """Identité à enregistrer : la clé privée n'est jamais écrite en clair."""
+    d = asdict(ident)
+    locked = d.pop('nsec_locked', '')
+    if ident.nsec:
+        d['nsec'] = secret_box.encrypt(profile, ident.nsec, 'nsec:' + ident.id)
+        if secret_box.decrypt(profile, d['nsec'], 'nsec:' + ident.id) != ident.nsec:
+            raise RuntimeError('Vérification du chiffrement impossible')
+    else:
+        d['nsec'] = locked
+    return d
+
+
 def load_identity_store(base_dir: Path) -> IdentityStore:
     path = identities_path(base_dir)
     if path.exists():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             ids = []
+            to_encrypt = False
             for row in data.get("identities", []) or []:
                 ident = _identity_from_dict(row)
                 if ident:
+                    if secret_box.is_encrypted(ident.nsec):
+                        _unlock(path.parent, ident)
+                    elif ident.nsec:
+                        to_encrypt = True
                     ids.append(ident)
             store = IdentityStore(active_id=str(data.get("active_id") or ""), identities=ids)
             if store.identities and store.active_id not in {i.id for i in store.identities}:
                 store.active_id = store.identities[0].id
+            if to_encrypt:      # profil d'une version précédente : clé enregistrée en clair
+                try:
+                    save_identity_store(base_dir, store)
+                    # Copie (clés chiffrées) : une version plus ancienne effacerait une clé qu'elle ne sait pas lire.
+                    secret_box.write_private(path.with_name('identities.backup.json'), path.read_bytes())
+                except Exception:
+                    pass        # le fichier d'origine reste intact
             return store
         except Exception:
             pass
@@ -238,7 +285,7 @@ def save_identity_store(base_dir: Path, store: IdentityStore) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {
         "active_id": store.active_id,
-        "identities": [asdict(i) for i in store.identities],
+        "identities": [_row(path.parent, i) for i in store.identities],
     }
     # Contains nsec (private key): write with restrictive permissions.
     import os

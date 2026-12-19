@@ -18,6 +18,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from core import secret_box  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / 'dist'
 DEBROOT = ROOT / 'build/pkg/debroot'
@@ -41,6 +44,8 @@ def profile_secrets() -> list[bytes]:
             for it in data.get('identities', []):
                 for k in ('nsec',):
                     v = (it.get(k) or '').strip()
+                    if secret_box.is_encrypted(v):
+                        v = secret_box.decrypt(p.parent, v, 'nsec:' + str(it.get('id') or ''))
                     if v:
                         out.append(v.encode())
         except Exception:

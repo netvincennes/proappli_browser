@@ -25,6 +25,9 @@ Vous recevrez un accusé de réception sous 7 jours. Une fois le correctif publi
 
 ## Limites connues de la bêta
 
-- Clé privée Nostr et mots de passe mail enregistrés non chiffrés dans le profil (fichiers en droits 0600).
+- Clé privée Nostr et mots de passe mail sont chiffrés, mais un programme lancé dans la même session peut demander
+  la clé au trousseau. Sans trousseau (Linux), la clé est dans le profil (`profile.key`, droits 0600).
+- Les jeux de proappli.com partagent leur domaine avec des sites de clients : après un clic, une page de ce domaine
+  pourrait ouvrir un jeu et y lire votre clé publique (jamais la clé privée, ni signer sans votre accord).
 - Le DNS sécurisé (DoH) sert aux contrôles du navigateur ; WebKitGTK utilise le DNS du système pour charger les pages.
 

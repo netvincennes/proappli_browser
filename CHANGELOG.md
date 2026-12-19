@@ -4,6 +4,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## Non publié
 
+- **Sécurité : clé Nostr et mots de passe mail chiffrés** sur le disque (AES-256-GCM). La clé de chiffrement est dans
+  le trousseau de la session (Linux) ou protégée par le compte Windows ; à défaut, dans `profile.key`, lisible par
+  vous seul. Les profils existants sont convertis au premier démarrage. Une clé illisible est gardée, jamais remplacée.
+- **Sécurité : proappli.com doit demander votre accord** pour connaître votre identité Nostr, comme tout autre site.
+  Seuls les jeux (`/_play/`) la reçoivent sans demande ; « Toujours » n'y est proposé que pour les scores.
 - **Téléchargements** (`pb://downloads`, Ctrl+J, bouton ⬇, menu Affichage) : téléchargements en cours avec
   progression, vitesse et annulation ; historique avec Ouvrir, Dossier, Réessayer et Retirer. Choix de
   l'emplacement de chaque fichier en option. Ceux des onglets privés ne sont pas gardés dans l'historique.

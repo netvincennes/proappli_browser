@@ -1005,7 +1005,7 @@ class MainWindow(QMainWindow):
             meta_public = ('// ==UserScript==\n// @match http://*/*\n// @match https://*/*\n'
                            + ''.join(f'// @exclude {m}\n' for m in gtkapp.NIP07_TRUSTED_PATTERNS)
                            + '// ==/UserScript==\n')
-            for name, src, sub in (('pb-nostr-trusted', meta_trusted + self.host.nip07_script(), True),
+            for name, src, sub in (('pb-nostr-trusted', meta_trusted + self.host.nip07_script(), False),
                                    ('pb-nostr-public', meta_public + self.host.nip07_script(expose_identity=False), False)):
                 s = QWebEngineScript()
                 s.setName(name)
