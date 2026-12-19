@@ -66,6 +66,7 @@ FEED_CATALOG: List[Dict[str, str]] = [
     {"name": "Responsible Statecraft", "url": "https://responsiblestatecraft.org/feed/", "category": "Médias indépendants EN"},
     {"name": "Spiked", "url": "https://www.spiked-online.com/feed/", "category": "Médias indépendants EN"},
     {"name": "UnHerd", "url": "https://unherd.com/feed/", "category": "Médias indépendants EN"},
+    {"name": "Disclose.tv (Telegram)", "url": "https://proappli.com/rss_from_telegram.php?page=disclosetv", "category": "Médias indépendants EN"},
 
     # --- Tech FR ---
     {"name": "Numerama", "url": "https://www.numerama.com/feed/", "category": "Tech FR"},

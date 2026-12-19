@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## Non publié
 
+- **Actualités** : Disclose.tv (chaîne Telegram, via un flux RSS) ajouté aux sources proposées.
+- **Jeux** : H-Shoot, shoot'em up horizontal, ajouté à `pb://play`.
 - **Thème par défaut (Nordic Frost) plus lisible** : liens et boutons d'un bleu plus soutenu,
   texte secondaire et messages d'erreur plus foncés (contraste 4,5:1 minimum, niveau WCAG AA),
   contour des champs de saisie bien visible (3:1). L'allure générale ne change pas.

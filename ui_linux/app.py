@@ -9042,6 +9042,14 @@ reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
                 "art": "✈ 💥 ✈",
             },
             {
+                "name": "H-Shoot",
+                "url": "https://proappli.com/_play/hshoot/index.php",
+                "desc": "Shoot'em up horizontal : tir chargé, bombes, boss. Clavier ou tactile.",
+                "icon": "🚀",
+                "bg": "linear-gradient(135deg,#0a0f2e,#5a2a8a)",
+                "art": "🚀 ━━ 👾",
+            },
+            {
                 "name": "Casse-briques",
                 "url": "https://proappli.com/_play/bricks.html",
                 "desc": "Détruisez tous les blocs.",
