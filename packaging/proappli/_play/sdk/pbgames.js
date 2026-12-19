@@ -634,35 +634,119 @@
 .pbgu-cta-note{font-size:11px;color:#94a3b8}
 `;
 
-  // ------------------------------------------------------- soutien
-  // Petit encart « Soutenir » en fin de partie : à partir de la 2e partie de la session,
-  // au plus une fois tous les 3 jours, fermable. Dans Private Browser : page pb://donate.
-  const SOUTIEN_KEY = 'pbgames.soutien.vu';
-  function supportNudge() {
+  // ------------------------------------------------------- helpers communs
+  function isInPrivateBrowser() {
     try {
-      const n = Number(sessionStorage.getItem('pbgames.parties') || 0) + 1;
-      sessionStorage.setItem('pbgames.parties', String(n));
-      if (n < 2) return false;
-      if (Date.now() - Number(localStorage.getItem(SOUTIEN_KEY) || 0) < 3 * 864e5) return false;
-      localStorage.setItem(SOUTIEN_KEY, String(Date.now()));
+      return !!(window.__pb_profile) || !!(window.nostr && (window.nostr._isPrivateBrowser || window.nostr._isPrivateBrowserStub));
     } catch (e) { return false; }
-    if (document.querySelector('.pbgs')) return false;
-    const fr = (() => { try { return (navigator.language || 'fr').toLowerCase().startsWith('fr'); } catch (e) { return true; } })();
+  }
+  function langFr() {
+    try { return (navigator.language || 'fr').toLowerCase().startsWith('fr'); } catch (e) { return true; }
+  }
+  function ensureStyle(id, css) {
+    try {
+      if (document.getElementById(id)) return;
+      const st = document.createElement('style');
+      st.id = id;
+      st.textContent = css;
+      document.documentElement.appendChild(st);
+    } catch (e) {}
+  }
+
+  // ------------------------------------------------------- installation de Private Browser
+  // Au démarrage d'un jeu dans un navigateur ordinaire : proposer d'installer Private Browser.
+  // Jamais affiché dans Private Browser (détection __pb_profile / window.nostr._isPrivateBrowser).
+  const INSTALL_CSS = `
+.pbgi{position:fixed;inset:0;z-index:2147483002;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(4,10,20,.72);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;color:#e2e8f0}
+.pbgi-box{position:relative;width:min(440px,100%);max-height:92vh;overflow:auto;background:#111c2e;border:1px solid #2c3e57;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.6);padding:22px 20px 16px;text-align:center}
+.pbgi-x{position:absolute;top:8px;right:10px;width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:#94a3b8;font:20px/1 system-ui;cursor:pointer}
+.pbgi-x:hover{background:#1e293b;color:#e2e8f0}
+.pbgi-ico{font-size:40px;line-height:1;margin-bottom:6px}
+.pbgi-box h2{margin:0 0 8px;font-size:19px;font-weight:750}
+.pbgi-box p{margin:0 0 10px;color:#cbd5e1;font-size:13px}
+.pbgi-box ul{text-align:left;margin:0 0 14px 18px;padding:0;color:#94a3b8;font-size:12px}
+.pbgi-box li{margin:3px 0}
+.pbgi-install{display:inline-block;background:#38bdf8;color:#062033;font-weight:700;text-decoration:none;border-radius:11px;padding:10px 16px;font-size:14px}
+.pbgi-install:hover{filter:brightness(1.08)}
+.pbgi-skip{display:block;width:100%;margin-top:10px;background:transparent;border:1px solid #334155;color:#cbd5e1;border-radius:10px;padding:8px 10px;font:600 12px system-ui;cursor:pointer}
+.pbgi-skip:hover{border-color:#38bdf8}
+.pbgi-note{margin-top:8px!important;font-size:11px!important;color:#7f93b0!important}
+`;
+  const INSTALL_SEEN_KEY = 'pbgames.install.vu';
+  function installPrompt() {
+    if (isInPrivateBrowser()) return false;
+    try { if (sessionStorage.getItem(INSTALL_SEEN_KEY)) return false; } catch (e) {}
+    if (document.querySelector('.pbgi')) return false;
+    const fr = langFr();
     const txt = (f, e) => (fr ? f : e);
-    const inPB = !!window.__pb_profile || !!(window.nostr && window.nostr._isPrivateBrowser);
-    const href = inPB ? 'pb://donate' : 'https://proappli.com/_play/soutenir.html';
+    ensureStyle('pbgames-install-style', INSTALL_CSS);
+    const over = document.createElement('div');
+    over.className = 'pbgi';
+    over.setAttribute('role', 'dialog');
+    over.setAttribute('aria-modal', 'true');
+    over.innerHTML =
+      '<div class="pbgi-box">' +
+        '<button class="pbgi-x" type="button" aria-label="' + escapeAttr(txt('Fermer', 'Close')) + '" title="' + escapeAttr(txt('Fermer', 'Close')) + '">×</button>' +
+        '<div class="pbgi-ico" aria-hidden="true">🎮</div>' +
+        '<h2>' + escapeAttr(txt('Installez Private Browser (gratuit)', 'Install Private Browser (free)')) + '</h2>' +
+        '<p>' + escapeAttr(txt('Pour enregistrer vos scores avec votre pseudo, votre npub et votre avatar, et retrouver tous les jeux ProAppli dans un navigateur sans pub ni pistage.', 'To save your scores with your nickname, npub and avatar, and find all ProAppli games in a browser with no ads or tracking.')) + '</p>' +
+        '<ul>' +
+          '<li>' + escapeAttr(txt('Gratuit, open source, sans publicité ni pistage', 'Free, open source, no ads or tracking')) + '</li>' +
+          '<li>' + escapeAttr(txt('Profil Nostr créé sur votre appareil, sans e-mail ni mot de passe', 'Nostr profile created on your device, no email or password')) + '</li>' +
+          '<li>' + escapeAttr(txt('Windows, Linux, macOS', 'Windows, Linux, macOS')) + '</li>' +
+        '</ul>' +
+        '<a class="pbgi-install" href="https://proappli.com/appli/webpages/desktop.php" target="_blank" rel="noopener">⬇️ ' + escapeAttr(txt('Installer Private Browser', 'Install Private Browser')) + '</a>' +
+        '<button class="pbgi-skip" type="button">' + escapeAttr(txt('Continuer sans installer', 'Continue without installing')) + '</button>' +
+        '<p class="pbgi-note">' + escapeAttr(txt('Déjà installé ? Ouvrez le jeu depuis Private Browser (pb://play).', 'Already installed? Open the game from Private Browser (pb://play).')) + '</p>' +
+      '</div>';
+    const close = () => {
+      try { sessionStorage.setItem(INSTALL_SEEN_KEY, '1'); } catch (e) {}
+      over.remove();
+    };
+    over.querySelector('.pbgi-x').addEventListener('click', close);
+    over.querySelector('.pbgi-skip').addEventListener('click', close);
+    over.querySelector('.pbgi-install').addEventListener('click', () => setTimeout(close, 150));
+    over.addEventListener('click', (ev) => { if (ev.target === over) close(); });
+    document.addEventListener('keydown', function onKey(ev) {
+      if (ev.key === 'Escape' && document.querySelector('.pbgi')) { close(); document.removeEventListener('keydown', onKey); }
+    });
+    document.documentElement.appendChild(over);
+    return true;
+  }
+  function scheduleInstallPrompt() {
+    try {
+      if (isInPrivateBrowser()) return;
+      const run = () => { try { installPrompt(); } catch (e) {} };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(run, 500));
+      else setTimeout(run, 500);
+    } catch (e) {}
+  }
+  scheduleInstallPrompt();
+
+  // ------------------------------------------------------- pourboire zap
+  // Encart « pourboire zap » affiché à la fin d'une partie (appelé par les jeux ou par ui.submit()).
+  // Fermable ; réapparaît à la partie suivante. Dans Private Browser : page pb://donate (zap public en 1 clic).
+  function supportNudge() {
+    if (document.querySelector('.pbgs')) return false;
+    const fr = langFr();
+    const txt = (f, e) => (fr ? f : e);
+    const inPB = isInPrivateBrowser();
+    const zapHref = inPB ? 'pb://donate' : 'https://proappli.com/_play/soutenir.html#zap';
+    const moreHref = inPB ? 'pb://donate' : 'https://proappli.com/_play/soutenir.html';
     const box = document.createElement('div');
     box.className = 'pbgs';
     box.setAttribute('role', 'dialog');
-    box.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483001;max-width:290px;background:#111c2e;color:#e2e8f0;' +
-      'border:1px solid #2c3e57;border-left:4px solid #f472b6;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.45);' +
+    box.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483001;max-width:300px;background:#111c2e;color:#e2e8f0;' +
+      'border:1px solid #2c3e57;border-left:4px solid #facc15;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.45);' +
       'padding:10px 32px 10px 12px;font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif';
     box.innerHTML =
       '<button type="button" aria-label="' + escapeAttr(txt('Fermer', 'Close')) + '" style="position:absolute;top:5px;right:6px;width:24px;height:24px;border:0;border-radius:7px;background:transparent;color:#94a3b8;font:18px/1 system-ui;cursor:pointer">×</button>' +
-      '<b style="display:block;margin-bottom:3px">💙 ' + escapeAttr(txt('Vous aimez ce jeu ?', 'Enjoying this game?')) + '</b>' +
-      '<span style="font-size:12px;color:#cbd5e1">' + escapeAttr(txt('Il est gratuit, sans pub ni pistage. Un petit soutien nous aide à continuer.', 'It is free, with no ads or tracking. A small contribution helps us keep going.')) + '</span><br>' +
-      '<a href="' + href + '" target="_blank" rel="noopener" style="display:inline-block;margin-top:7px;background:#f472b6;color:#2a0a1a;font-weight:700;text-decoration:none;border-radius:9px;padding:6px 11px;font-size:12px">' +
-      escapeAttr(txt('Soutenir', 'Support us')) + '</a>';
+      '<b style="display:block;margin-bottom:3px">⚡ ' + escapeAttr(txt('Un petit pourboire zap ?', 'A little zap tip?')) + '</b>' +
+      '<span style="font-size:12px;color:#cbd5e1">' + escapeAttr(txt('Ce jeu est gratuit, sans pub ni pistage. S’il vous a plu, envoyez un petit zap Lightning à ProAppli : instantané et sans engagement.', 'This game is free, with no ads or tracking. If you enjoyed it, send ProAppli a small Lightning zap: instant and with no commitment.')) + '</span><br>' +
+      '<a href="' + zapHref + '" target="_blank" rel="noopener" style="display:inline-block;margin-top:7px;background:#facc15;color:#2a1f00;font-weight:700;text-decoration:none;border-radius:9px;padding:6px 11px;font-size:12px">⚡ ' +
+      escapeAttr(txt('Envoyer un pourboire zap', 'Send a zap tip')) + '</a>' +
+      ' <a href="' + moreHref + '" target="_blank" rel="noopener" style="font-size:11px;color:#93c5fd;margin-left:6px">' +
+      escapeAttr(txt('Autres moyens', 'Other ways')) + '</a>';
     box.querySelector('button').addEventListener('click', () => box.remove());
     document.documentElement.appendChild(box);
     return true;
@@ -798,11 +882,11 @@
 
 
   window.PBGames = {
-    version: '1.8.0',
+    version: '1.9.0',
     npubEncode, npubShort,
     schnorrVerify, verifyEvent, eventId,
     who, hasSigner, randomNonce, signChallenge, verifyChallenge,
-    profile, avatarHtml, identicon, nostrAvatar, openPeepsSvg, supportNudge, ui: makeGameUI,
+    profile, avatarHtml, identicon, nostrAvatar, openPeepsSvg, supportNudge, installPrompt, isInPrivateBrowser, ui: makeGameUI,
     Net: makeNet, makeNet,
     Scores: makeScores(), makeScores,
     utils: { hexToBytes, bytesToHex, mod, sha256 }

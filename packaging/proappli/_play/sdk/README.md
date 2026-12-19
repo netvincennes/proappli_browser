@@ -129,7 +129,7 @@ const top = await PBGames.Scores.top('monjeu', { best: 10 });
 ## Intégrer identité + scores dans un jeu (2 lignes)
 
 ```html
-<script src="https://proappli.com/_play/sdk/pbgames.js?v=1.4.0"></script>
+<script src="https://proappli.com/_play/sdk/pbgames.js?v=1.9.0"></script>
 <script>
   window.__ui = PBGames.ui({ game: 'chess', best: 5 });
   // à la fin d'une partie :
@@ -141,6 +141,19 @@ const top = await PBGames.Scores.top('monjeu', { best: 10 });
 des meilleurs scores (avatars, pseudos, npub court, score). Le point d'entrée des scores et le
 CORS sont déjà configurés. Les jeux locaux (`pb://play/chess`, `pb://play/pingouins`) utilisent
 ce mécanisme ; `multijoueur` se branche avec `PBGames.Net` (mêmes rooms/relais que Mini Tanks).
+
+
+### Invite d'installation et pourboire zap (v1.9.0+)
+
+- **Au démarrage** : dès que `pbgames.js` est chargé dans un navigateur ordinaire (hors
+  Private Browser), `PBGames.installPrompt()` affiche une invitation à installer Private Browser
+  avec le lien `https://proappli.com/appli/webpages/desktop.php`. Elle est fermable et n'est
+  affichée qu'une fois par session ; elle n'apparaît jamais dans Private Browser
+  (`PBGames.isInPrivateBrowser()`).
+- **À la fin d'une partie** : `PBGames.supportNudge()` (appelé par `PBGames.ui().submit()` et
+  par les jeux qui l'invoquent directement) affiche un encart « pourboire zap » avec un bouton
+  vers `pb://donate` dans Private Browser, ou vers
+  `https://proappli.com/_play/soutenir.html#zap` sur le web.
 
 ## Ajouter un jeu
 
