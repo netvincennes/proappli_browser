@@ -4,6 +4,17 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## Non publié
 
+- **Téléchargements** (`pb://downloads`, Ctrl+J, bouton ⬇, menu Affichage) : téléchargements en cours avec
+  progression, vitesse et annulation ; historique avec Ouvrir, Dossier, Réessayer et Retirer. Choix de
+  l'emplacement de chaque fichier en option. Ceux des onglets privés ne sont pas gardés dans l'historique.
+- **Linux** : les liens directs vers un `.zip`, un `.deb` ou un fichier binaire se téléchargent enfin ; un fichier
+  incomplet (connexion coupée) est signalé comme un échec.
+- **Onglets (Linux)** : Ctrl+clic, clic du milieu et le menu du clic droit ouvrent le lien dans un nouvel onglet.
+- **Navigation privée** : un lien ouvert depuis un onglet privé reste dans un onglet privé (il s'ouvrait dans un
+  onglet normal) ; aucun mot de passe n'est proposé à l'enregistrement dans un onglet privé.
+- **Mots de passe** : lors d'un changement de mot de passe, le nouveau est enregistré pour le bon identifiant
+  (et non l'ancien, sans identifiant) ; les espaces au début ou à la fin sont gardés à l'import CSV ; bouton
+  **QR** pour passer un mot de passe au téléphone (affiché 30 secondes).
 - **Actualités** : Disclose.tv (chaîne Telegram, via un flux RSS) ajouté aux sources proposées.
 - **Jeux** : H-Shoot, shoot'em up horizontal, ajouté à `pb://play`.
 - **Thème par défaut (Nordic Frost) plus lisible** : liens et boutons d'un bleu plus soutenu,

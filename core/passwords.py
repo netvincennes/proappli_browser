@@ -262,6 +262,9 @@ class PasswordStore:
         def get(r, i):
             return r[i].strip() if i is not None and i < len(r) else ''
 
+        def raw(r, i):      # mot de passe : les espaces du début et de la fin comptent
+            return r[i] if i is not None and i < len(r) else ''
+
         def num(r, i):
             try:
                 return int(get(r, i) or 0)
@@ -274,7 +277,7 @@ class PasswordStore:
             url = get(r, i_url)
             if res.fmt == 'Bitwarden' and ',' in url:
                 url = url.split(',')[0]
-            status = self.upsert(url, get(r, i_user), get(r, i_pass), form_action=get(r, i_action),
+            status = self.upsert(url, get(r, i_user), raw(r, i_pass), form_action=get(r, i_action),
                                  realm=get(r, i_realm), title=get(r, i_title), note=get(r, i_note),
                                  created=num(r, i_created), last_used=num(r, i_used),
                                  changed=num(r, i_changed), guid=get(r, i_guid))

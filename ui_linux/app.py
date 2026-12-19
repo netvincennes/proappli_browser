@@ -141,8 +141,9 @@ from core.nostr import (  # noqa: E402
 )
 from core.avatars import DEFAULT_AVATAR_STYLE, generate_avatar, render_avatar_svg  # noqa: E402
 from core.privacy import clean_url  # noqa: E402
+from ui_linux.downloads_ui import DownloadsMixin  # noqa: E402
 from ui_linux.passwords_ui import PASSWORDS_JS, PasswordsMixin  # noqa: E402
-from ui_linux.updates_ui import UpdatesMixin  # noqa: E402
+from ui_linux.updates_ui import UpdatesMixin, _downloads_dir  # noqa: E402
 from ui_linux import a11y  # noqa: E402
 
 if not getattr(sys.modules.get('gi'), '_pb_stub', False):   # vrai GTK (pas la version Qt)
@@ -301,13 +302,20 @@ def _filter_store_dir() -> Path:
 
 
 class BrowserTab:
-    def __init__(self, app: "PrivateBrowser", private: bool = False):
+    def __init__(self, app: "PrivateBrowser", private: bool = False, context=None):
         self.app = app
         self.private = private
         self.blocked_requests = 0
         self._internal_uri = ""
 
-        self.context = WebKit2.WebContext.new_ephemeral() if private else app.web_context
+        self._link_tab = False      # ouvert par un lien et encore vide (voir _dl_started)
+        if private:
+            # Lien ouvert depuis un onglet privé : même session privée que lui.
+            self.context = context or WebKit2.WebContext.new_ephemeral()
+            if context is None:
+                self.context.connect('download-started', app._dl_started, True)
+        else:
+            self.context = app.web_context
         try:
             self.context.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
         except Exception:
@@ -406,6 +414,7 @@ class BrowserTab:
         self.webview.connect("notify::favicon", self._on_favicon_changed)
         self.favicon = None   # GdkPixbuf 16 px de la page, ou None
         self.webview.connect("decide-policy", self._on_decide_policy)
+        self.webview.connect("context-menu", self._on_context_menu)
         self.webview.connect("resource-load-started", self._on_resource_load_started)
         try:
             self.webview.connect("run-file-chooser", self._on_run_file_chooser)
@@ -508,6 +517,8 @@ class BrowserTab:
             data = json.loads(value.to_string())
         except Exception:
             return
+        if str((data or {}).get('t') or '') == 'save' and self.private:
+            return      # onglet privé : aucune trace
         # Origine réelle de la page affichée (jamais celle annoncée par le script).
         page = self.webview.get_uri() or ''
         if self._source_is_internal() or not page.startswith(('http://', 'https://')):
@@ -524,6 +535,7 @@ class BrowserTab:
             user = str(data.get('u') or '')[:300]
             pw = str(data.get('p') or '')[:1000]
             action = str(data.get('a') or '')[:500]
+            user = self.app.passwords_resolve_user(page, user, pw, str(data.get('o') or '')[:1000])
             mode = self.app.passwords_on_submit(page, user, pw, action)
             if mode and not getattr(self, '_pw_prompting', False):
                 self._pw_prompting = True
@@ -629,7 +641,62 @@ class BrowserTab:
         # proactive metric check; actual blocking is done by content filter
         self.app.should_allow(url, self, count=True, record_only=True)
 
+    def _open_link_tab(self, url: str, background: bool = False) -> None:
+        """Lien d'une page ouvert dans un nouvel onglet (privé si celui-ci est privé)."""
+        tab = self.app.new_tab(url, private=self.private, background=background,
+                               context=self.context if self.private else None)
+        tab._link_tab = True
+
+    def _on_context_menu(self, _webview, menu, _event, hit):
+        """« Ouvrir le lien dans une nouvelle fenêtre » devient « dans un nouvel onglet »."""
+        targets = {
+            WebKit2.ContextMenuAction.OPEN_LINK_IN_NEW_WINDOW: ('Ouvrir le lien dans un nouvel onglet', hit.get_link_uri),
+            WebKit2.ContextMenuAction.OPEN_IMAGE_IN_NEW_WINDOW: ("Ouvrir l'image dans un nouvel onglet", hit.get_image_uri),
+            WebKit2.ContextMenuAction.OPEN_VIDEO_IN_NEW_WINDOW: ('Ouvrir la vidéo dans un nouvel onglet', hit.get_media_uri),
+            WebKit2.ContextMenuAction.OPEN_AUDIO_IN_NEW_WINDOW: ("Ouvrir l'audio dans un nouvel onglet", hit.get_media_uri),
+            WebKit2.ContextMenuAction.OPEN_FRAME_IN_NEW_WINDOW: ('', None),
+        }
+        for pos, item in enumerate(list(menu.get_items())):
+            if item.get_stock_action() not in targets:
+                continue
+            label, getter = targets[item.get_stock_action()]
+            menu.remove(item)
+            url = (getter() or '') if getter else ''
+            internal = (url.startswith('pb://') and not url.startswith(PB_ACTION_PREFIX) and self._source_is_internal())
+            if not (url.startswith(('http://', 'https://')) or internal):
+                continue
+            action = Gio.SimpleAction.new('pb-open-tab', None)
+            action.connect('activate', lambda *_a, u=url: self._open_link_tab(clean_url(u), background=True))
+            menu.insert(WebKit2.ContextMenuItem.new_from_gaction(action, label, None), pos)
+        return False
+
     def _on_decide_policy(self, webview, decision, decision_type):
+        if decision_type == WebKit2.PolicyDecisionType.RESPONSE:
+            # Fichier que le moteur ne sait pas afficher (.zip, .deb, binaire…) : téléchargement.
+            resp = decision.get_response()
+            if resp is not None and not decision.is_mime_type_supported() and resp.get_status_code() not in (204, 205):
+                decision.download()
+                return True
+            return False
+        if decision_type == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
+            # Ctrl+clic ou clic du milieu : nouvel onglet en arrière-plan (au premier plan avec Maj).
+            nav = decision.get_navigation_action()
+            mods = nav.get_modifiers()
+            if (nav.get_navigation_type() == WebKit2.NavigationType.LINK_CLICKED
+                    and (nav.get_mouse_button() == 2 or mods & Gdk.ModifierType.CONTROL_MASK)):
+                url = nav.get_request().get_uri() or ''
+                background = not mods & Gdk.ModifierType.SHIFT_MASK
+                if url.startswith(('http://', 'https://')):
+                    decision.ignore()
+                    if self.app.should_allow(url, self, count=True):
+                        self._open_link_tab(redirect_url(clean_url(url), self.app.settings).url, background)
+                    return True
+                if url.startswith('pb://') and not url.startswith(PB_ACTION_PREFIX):
+                    decision.ignore()
+                    safe = self._accept_pb_navigation(url, nav)
+                    if safe:
+                        self._open_link_tab(safe, background)
+                    return True
         if decision_type == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
             nav = decision.get_navigation_action()
             req = nav.get_request()
@@ -666,7 +733,7 @@ class BrowserTab:
                 # User preference: links clicked from local pb:// pages open in a new tab.
                 if is_link_click and cur_internal.startswith('pb://') and target.startswith(('http://', 'https://')):
                     decision.ignore()
-                    self.app.new_tab(target)
+                    self._open_link_tab(target)
                     return True
                 if target != url and nav.get_navigation_type() in tuple(nav_types):
                     if getattr(self, '_last_redirect_target', None) != target:
@@ -688,10 +755,10 @@ class BrowserTab:
                 if safe and safe.startswith(PB_ACTION_PREFIX):
                     self.app.handle_home_action(safe)
                 elif safe:
-                    self.app.open_url_in_new_tab(safe)
+                    self._open_link_tab(safe)
                 return True
             if url and self.app.should_allow(url, self, count=False):
-                self.app.open_url_in_new_tab(clean_url(url))
+                self._open_link_tab(clean_url(url))
             decision.ignore()
             return True
         return False
@@ -733,6 +800,7 @@ class BrowserTab:
             except Exception:
                 pass
         if event == WebKit2.LoadEvent.COMMITTED:
+            self._link_tab = False
             self.app._apply_zoom(self)     # zoom du site (ou zoom par défaut)
             try:
                 self.app.set_loading_state(self, True, 20)
@@ -977,6 +1045,11 @@ class BrowserTab:
             self.webview.load_html(self.app.render_passwords_page(lang=lang, query=_pqs(_us(u).query)), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul == "pb://downloads" or ul.startswith("pb://downloads?"):
+            self._internal_uri = "pb://downloads"
+            self.webview.load_html(self.app.render_downloads_page(lang=self.app._effective_lang() or "fr"), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
         if ul == "pb://donate" or ul.startswith("pb://donate?"):
             lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
             self._internal_uri = "pb://donate"
@@ -1206,7 +1279,7 @@ def _popup_menu(menu, widget=None):
             pass
 
 
-class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
+class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -2741,6 +2814,8 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
             self.web_context.set_favicon_database_directory(str(self.base_dir / 'favicons' / 'webkit'))
         except Exception:
             pass
+        self.web_context.connect('download-started', self._dl_started, False)
+        self.connect('delete-event', lambda *_: not self.downloads_confirm_quit())
         self.cookie_manager = self.web_context.get_cookie_manager()
         self._apply_cookie_policy()
         # pb:// scheme will be registered per-context when tabs are created
@@ -3232,6 +3307,12 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         new_tab_btn.connect("clicked", lambda *_: self.new_tab(self.settings.home_url))
         toolbar.pack_start(new_tab_btn, False, False, 0)
 
+        self.dl_btn = Gtk.Button(label="⬇")
+        self.dl_btn.set_tooltip_text("Téléchargements (Ctrl+J)")
+        self._a11y_name(self.dl_btn, "Téléchargements")
+        self.dl_btn.connect("clicked", lambda *_: self._show_downloads())
+        toolbar.pack_start(self.dl_btn, False, False, 0)
+
         priv_btn = Gtk.Button.new_from_icon_name("security-high-symbolic", Gtk.IconSize.BUTTON)
         priv_btn.set_tooltip_text("Nouvel onglet privé (Ctrl+Maj+P)")
         try:
@@ -3531,6 +3612,7 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         add_accel('p', lambda: self.new_tab(self.settings.home_url, private=True), shift=True)
         add_accel('d', self._add_bookmark_current)
         add_accel('p', self._print_page)
+        add_accel('j', self._show_downloads)
         add_accel('h', lambda: self.open_url(self.settings.home_url))
         add_accel('Tab', self._next_tab, ctrl=True, shift=False)
         add_accel('ISO_Left_Tab', self._prev_tab, ctrl=True, shift=True)
@@ -3776,15 +3858,17 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         if (tab._internal_uri or '').startswith('pb://') and tab._internal_uri != 'pb://home':
             tab.load('pb://home')
 
-    def new_tab(self, url: str, private: bool = False):
-        tab = BrowserTab(self, private=private)
+    def new_tab(self, url: str, private: bool = False, background: bool = False, context=None):
+        tab = BrowserTab(self, private=private, context=context)
         tab.scrolled._pb_tab = tab
         label = Gtk.Label(label=("🔒 Private Tab" if private else "New Tab"))
         idx = self.notebook.append_page(tab.scrolled, label)
         self.notebook.show_all()
-        self.notebook.set_current_page(idx)
+        if not background:
+            self.notebook.set_current_page(idx)
         self._refresh_sidebar()
         tab.load(self._normalize_url(url))
+        return tab
 
     def close_tab(self, tab: BrowserTab):
         # Stop media/network activity before dropping the tab (prevents audio continuing after close).
@@ -3871,7 +3955,101 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
             tab.load(self._normalize_url(url))
 
     def open_url_in_new_tab(self, url: str):
-        self.new_tab(url)
+        tab = self.current_tab()
+        if tab is not None:
+            tab._open_link_tab(url)     # reste privé si l'onglet actuel est privé
+        else:
+            self.new_tab(url)
+
+    # --- téléchargements (page et historique : ui_linux.downloads_ui) ---
+    def _show_downloads(self, *_args):
+        for i in range(self.notebook.get_n_pages()):
+            tab = getattr(self.notebook.get_nth_page(i), '_pb_tab', None)
+            if tab is not None and (tab._internal_uri or '') == 'pb://downloads':
+                self.notebook.set_current_page(i)
+                tab.load('pb://downloads')
+                return
+        self.new_tab('pb://downloads')
+
+    def _dl_button_update(self, active) -> None:
+        known = [x.percent for x in active if x.percent is not None]
+        text = '⬇' if not active else f'⬇ {min(known)} %' if known else f'⬇ {len(active)}'
+        self.dl_btn.set_label(text)
+        self._a11y_name(self.dl_btn, 'Téléchargements' + (f', {len(active)} en cours' if active else ''))
+
+    def _dl_open_path(self, path) -> None:
+        Gio.AppInfo.launch_default_for_uri(path.as_uri(), None)
+
+    def _dl_start_url(self, url: str) -> None:
+        self.web_context.download_uri(url)
+
+    def _dl_ask_path(self, name: str):
+        chooser = Gtk.FileChooserDialog(title="Enregistrer le fichier", parent=self, action=Gtk.FileChooserAction.SAVE)
+        chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
+        chooser.set_do_overwrite_confirmation(True)
+        chooser.set_current_folder(str(_downloads_dir()))
+        chooser.set_current_name(name)
+        r = chooser.run()
+        path = chooser.get_filename()
+        chooser.destroy()
+        return path if r == Gtk.ResponseType.OK and path else None
+
+    def _dl_started(self, _context, download, private: bool) -> None:
+        from core import downloads as dlmod
+        state = {'item': None}
+
+        def total():
+            resp = download.get_response()
+            return int(resp.get_content_length()) if resp is not None else 0
+
+        def decide(dl, suggested):
+            view = dl.get_web_view()
+            for tab in list(self._tabs):
+                # Onglet ouvert par ce lien et resté vide : inutile de le garder.
+                if tab.webview is view and tab._link_tab and len(self._tabs) > 1:
+                    tab._link_tab = False
+                    GLib.idle_add(lambda t=tab: (self.close_tab(t), False)[1])
+            name = dlmod.safe_name(suggested)
+            if self.downloads_ask():
+                path = self._dl_ask_path(name)
+                if not path:
+                    dl.cancel()
+                    return True
+                dl.set_allow_overwrite(True)        # remplacement confirmé dans la fenêtre
+            else:
+                path = str(dlmod.unique_path(_downloads_dir(), name))
+            state['item'] = self.dl_begin(dl.get_request().get_uri() or '', path, dl.cancel, private=private, total=total())
+            dl.set_destination(GLib.filename_to_uri(path, None))
+            return True
+
+        def received(dl, _length):
+            if state['item'] is not None:
+                self.dl_progress(state['item'], dl.get_received_data_length(), total())
+
+        def failed(_dl, error):
+            if state['item'] is not None:
+                cancelled = error.matches(WebKit2.DownloadError.quark(), WebKit2.DownloadError.CANCELLED_BY_USER)
+                self.dl_end(state['item'], dlmod.CANCELLED if cancelled else dlmod.FAILED, '' if cancelled else error.message)
+
+        def finished(_dl):      # émis aussi après un échec : dl_end ignore alors cet appel
+            it = state['item']
+            if it is None or it.state != dlmod.ACTIVE:
+                return
+            # Connexion coupée : WebKit annonce quand même « terminé ». On compare avec la taille annoncée.
+            size, expected = _dl.get_received_data_length(), total()
+            try:
+                encoded = bool(download.get_response().get_http_headers().get_one('Content-Encoding'))
+            except Exception:
+                encoded = False
+            if expected > 0 and size < expected and not encoded:
+                self.dl_end(it, dlmod.FAILED, 'fichier incomplet' if self._effective_lang() != 'en' else 'incomplete file')
+            else:
+                self.dl_end(it, dlmod.DONE)
+
+        download.connect('decide-destination', decide)
+        download.connect('received-data', received)
+        download.connect('failed', failed)
+        download.connect('finished', finished)
 
     def _on_url_activate(self, _entry):
         self.open_url(self.url_entry.get_text())
@@ -4057,6 +4235,7 @@ class PrivateBrowser(PasswordsMixin, UpdatesMixin, Gtk.Window):
         add_item(m_view, "Petites annonces Nostr (NIP-99)", lambda: self.open_url('pb://ads'))
         add_item(m_view, "Contacts (notes + score de confiance)", lambda: self.open_url('pb://contacts'))
         add_item(m_view, "Mots de passe (importer, exporter)", lambda: self.open_url('pb://passwords'))
+        add_item(m_view, "Téléchargements (Ctrl+J)", self._show_downloads)
         add_item(m_view, "Soutenir le projet", lambda: self.open_url('pb://donate'))
         add_item(m_view, "Vidéos (pb://videos, expérimental)", lambda: self.open_url('pb://videos'))
         add_item(m_view, "Plein écran (F11)", lambda: self.set_game_fullscreen(not self._fs_mode))
@@ -9533,6 +9712,8 @@ document.addEventListener('play', function(e){
             return
         if self.handle_passwords_action(action, qs):
             return
+        if self.handle_downloads_action(action, qs):
+            return
         if action == 'mail-config':
             try:
                 self._mail_account_dialog((qs.get('account', [''])[0] or ''))
@@ -11144,6 +11325,7 @@ document.addEventListener('play', function(e){
             self._mail().clear_cache(self.base_dir)   # aperçus mail seulement (comptes conservés)
         except Exception:
             pass
+        self.downloads_clear_history()
         self.settings.blocked_count = 0
         for tab in self._tabs:
             tab.blocked_requests = 0
@@ -11156,6 +11338,7 @@ document.addEventListener('play', function(e){
             clear_blocked_events(self.base_dir)
         except Exception:
             pass
+        self.downloads_clear_history()
         self._message("History cleared", "Local history and blocked-domain stats were cleared.")
 
     def _save_settings(self):
@@ -12815,6 +12998,8 @@ document.addEventListener('play', function(e){
         dialog.destroy()
 
     def _quit(self):
+        if not self.downloads_confirm_quit():
+            return
         if self.settings.clean_on_exit:
             self._clear_data_silent()
         self._save_settings_quiet()
@@ -12827,6 +13012,7 @@ document.addEventListener('play', function(e){
         self._message("Clean on exit", f"Clear browsing data on exit: {state}")
 
     def _clear_data_silent(self):
+        self.downloads_clear_history()
         try:
             manager = self.web_context.get_website_data_manager()
             types = (

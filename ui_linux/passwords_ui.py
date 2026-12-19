@@ -36,9 +36,14 @@ PASSWORDS_JS = r"""
   function capture(root){
     const pws = pwFields(root).filter(p => p.value);
     if (!pws.length) return;
-    const pw = pws.find(p => /new-password/i.test(p.autocomplete || '')) || pws[0];
-    const uf = userFieldFor(pw);
-    const msg = { t: 'save', u: uf ? uf.value.trim() : '', p: pw.value, a: (pw.form && pw.form.action) || '' };
+    // Plusieurs champs : le nouveau mot de passe est celui balisé « new-password », sinon le dernier
+    // (ancien + nouveau, ancien + nouveau + confirmation, ou nouveau + confirmation).
+    const tag = p => p.autocomplete || '';
+    const other = pws.filter(p => !/current-password/i.test(tag(p)));
+    const pw = pws.find(p => /new-password/i.test(tag(p))) || other[other.length - 1] || pws[0];
+    const old = pws.find(p => p !== pw && p.value !== pw.value);
+    const uf = userFieldFor(pws[0]);
+    const msg = { t: 'save', u: uf ? uf.value.trim() : '', p: pw.value, o: old ? old.value : '', a: (pw.form && pw.form.action) || '' };
     const key = msg.u + '\n' + msg.p;
     if (key === last) return;
     last = key;
@@ -60,7 +65,11 @@ PASSWORDS_JS = r"""
   }
   function fill(){
     if (!logins.length) return;
-    for (const pw of pwFields()) {
+    const all = pwFields();
+    for (const pw of all) {
+      // Champs non balisés d'une inscription ou d'un changement : ne pas remplir « nouveau » ni « confirmation ».
+      const group = all.filter(p => p.form === pw.form);
+      if (group.length > 1 && !/current-password/i.test(pw.autocomplete || '') && !(group.length > 2 && pw === group[0])) continue;
       if (pw.value || /new-password/i.test(pw.autocomplete || '')) continue;
       const uf = userFieldFor(pw);
       let l = logins[0];
@@ -133,6 +142,16 @@ class PasswordsMixin:
                 return 'update'
         return 'new'
 
+    def passwords_resolve_user(self, page_url: str, username: str, password: str, old: str = '') -> str:
+        """Formulaire sans champ identifiant (changement de mot de passe) : retrouve l'identifiant connu."""
+        if username:
+            return username
+        rows = self._passwords().for_origin(page_url)
+        match = [x for x in rows if x.password in (password, old)] if old else [x for x in rows if x.password == password]
+        if not match and old and len(rows) == 1:
+            match = rows
+        return match[0].username if match else ''
+
     def passwords_save(self, page_url: str, username: str, password: str, form_action: str = '') -> None:
         store = self._passwords()
         store.upsert(page_url, username, password, form_action=form_action)
@@ -187,6 +206,10 @@ class PasswordsMixin:
                 if q('f') == 'p':
                     store.mark_used(x.guid)
                     store.save()
+        elif action == 'pw-qr':
+            if store.get(q('id')):
+                self.open_url('pb://passwords?qr=' + quote(q('id')))
+                return True
         elif action == 'pw-delete':
             x = store.get(q('id'))
             if x and self._ui_confirm(_t(lang, 'Supprimer cet identifiant ?', 'Delete this login?'),
@@ -226,6 +249,20 @@ class PasswordsMixin:
             err = ''
         except Exception as exc:
             store, rows, err = None, [], str(exc)
+        qr_login = store.get((qs.get('qr', [''])[0] if isinstance(qs, dict) else '') or '') if store else None
+        qr_html = ''
+        if qr_login:
+            img = self._nostr_qr_data_uri(qr_login.password)
+            body = (f"<img src='{img}' alt='{e(tr('QR code du mot de passe', 'Password QR code'))}' "
+                    "style='width:280px;max-width:100%;background:#fff;padding:10px;border-radius:12px;image-rendering:pixelated'>"
+                    if img else f"<p class='err'>{e(tr('Mot de passe trop long pour un QR code.', 'Password too long for a QR code.'))}</p>")
+            qr_html = (
+                f"<div class='card' id='pw-qr'><h2>{e(qr_login.host)} — {e(qr_login.username)}</h2>{body}"
+                f"<p>{e(tr('Scannez ce code avec votre téléphone, puis collez le texte obtenu dans KeePassDX ou une autre application de mots de passe. Il disparaît après 30 secondes.', 'Scan this code with your phone, then paste the text into KeePassDX or another password app. It disappears after 30 seconds.'))}</p>"
+                f"<p class='note'>{e(tr('Le code contient le mot de passe en clair : ne le montrez à personne, et videz le presse-papiers et l’historique du scanner ensuite.', 'The code contains the password in plain text: do not show it to anyone, then clear the clipboard and the scanner history.'))}</p>"
+                f"<a class='btn' href='pb://passwords'>{e(tr('Masquer', 'Hide'))}</a></div>"
+                "<script>setTimeout(function(){var c=document.getElementById('pw-qr');if(c)c.remove();"
+                "location.replace('pb://passwords');},30000);</script>")
         enabled = self.passwords_enabled()
         back_q = ('&back_q=' + quote(q)) if q else ''
 
@@ -245,6 +282,7 @@ class PasswordsMixin:
                 f"<a class='btn sm' href='{toggle_href}'>{e(tr('Masquer', 'Hide') if shown else tr('Afficher', 'Show'))}</a> "
                 f"<a class='btn sm' href='pb://action/pw-copy?f=u&id={gid}{back_q}' title='{e(tr('Copier l’identifiant', 'Copy username'))}'>👤</a> "
                 f"<a class='btn sm' href='pb://action/pw-copy?f=p&id={gid}{back_q}' title='{e(tr('Copier le mot de passe', 'Copy password'))}'>🔑</a> "
+                f"<a class='btn sm' href='pb://action/pw-qr?id={gid}' title='{e(tr('Afficher en QR code pour le téléphone', 'Show as QR code for your phone'))}'>QR</a> "
                 f"<a class='btn sm danger' href='pb://action/pw-delete?id={gid}{back_q}' title='{e(tr('Supprimer', 'Delete'))}'>✕</a>"
                 "</td></tr>")
         if rows:
@@ -308,6 +346,8 @@ class PasswordsMixin:
     </div>
     {f"<p class='err'>{e(err)}</p>" if err else ''}
   </div>
+
+  {qr_html}
 
   <div class="card">
     <form class="row" method="get" action="pb://passwords">

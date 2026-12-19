@@ -67,6 +67,8 @@ from ui_qt import geo_qt  # noqa: E402
 
 geo_qt.install()   # position : service du système (Windows) au lieu de GeoClue (Linux)
 from ui_linux.passwords_ui import PASSWORDS_JS  # noqa: E402
+from ui_linux.updates_ui import _downloads_dir  # noqa: E402
+from core import downloads as dlmod  # noqa: E402
 from core import __version__  # noqa: E402
 
 PB_ACTION_PREFIX = gtkapp.PB_ACTION_PREFIX
@@ -221,6 +223,23 @@ class Host(gtkapp.PrivateBrowser):
         self.mail_full = {}
         self._fs_mode = False
 
+    # --- téléchargements (page et historique : ui_linux.downloads_ui) ---
+    DL_ASK_DEFAULT = True
+
+    def _show_downloads(self, *_args):
+        self._qt_window.show_downloads()
+
+    def _dl_button_update(self, active):
+        known = [x.percent for x in active if x.percent is not None]
+        a = self._qt_window.downloads_action
+        a.setText('⬇' if not active else f'⬇ {min(known)} %' if known else f'⬇ {len(active)}')
+
+    def _dl_open_path(self, path):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def _dl_start_url(self, url):
+        self._qt_window.download_page().download(QUrl(url))
+
     # --- remplacements des méthodes liées à la fenêtre GTK ---
     def current_tab(self):
         return self._qt_window.current_qt_tab()
@@ -233,7 +252,8 @@ class Host(gtkapp.PrivateBrowser):
         self._qt_window.load_in_current(str(url))
 
     def open_url_in_new_tab(self, url, *a, **k):
-        self._qt_window.new_tab(str(url))
+        tab = self.current_tab()
+        self._qt_window.new_tab(str(url), private=bool(tab and tab.private))
 
     def new_tab(self, url=None, *a, **k):
         self._qt_window.new_tab(str(url) if url else 'pb://home')
@@ -292,6 +312,7 @@ class Host(gtkapp.PrivateBrowser):
                                  'lui-même (liste noire) : il n’y a pas de filtres WebKit à activer.')
 
     def _clear_data_silent(self):
+        self.downloads_clear_history()
         prof = self._qt_window.profile
         prof.clearHttpCache()
         prof.cookieStore().deleteAllCookies()
@@ -303,7 +324,7 @@ class Host(gtkapp.PrivateBrowser):
 
     def _clear_data(self):
         if self._ui_confirm('Nettoyer les données de navigation ?',
-                            'Cookies, cache et liens visités seront effacés (les mots de passe, favoris et '
+                            'Cookies, cache, liens visités et liste des téléchargements seront effacés (les mots de passe, favoris et '
                             'identités sont conservés).'):
             self._clear_data_silent()
             self._message('Données de navigation', 'Cookies et cache effacés.')
@@ -404,6 +425,7 @@ class Host(gtkapp.PrivateBrowser):
         else:
             table = {
                 'passwords': self.render_passwords_page,
+                'downloads': self.render_downloads_page,
                 'update': self.render_update_page,
                 'donate': self.render_donate_page,
                 'zaps': self.render_zaps_page,
@@ -520,7 +542,8 @@ class Page(QWebEnginePage):
                 target = u
             if (nav_type == NT.NavigationTypeLinkClicked and self.url().scheme() == 'pb'
                     and target.startswith(('http://', 'https://'))):
-                QTimer.singleShot(0, lambda: self.window.new_tab(target))   # lien d'une page interne : nouvel onglet
+                QTimer.singleShot(0, lambda: self.window.new_tab(
+                    target, private=bool(tab and tab.private)))   # lien d'une page interne : nouvel onglet
                 return False
             if target != u and tab is not None and tab._last_redirect_target != target:
                 tab._last_redirect_target = target
@@ -574,9 +597,13 @@ class Page(QWebEnginePage):
             if js:
                 self.runJavaScript(js)
         elif kind == 'save':
+            tab = self.window.tab_for_page(self)
+            if tab is not None and tab.private:
+                return      # onglet privé : aucune trace
             user = str(data.get('u') or '')[:300]
             pw = str(data.get('p') or '')[:1000]
             action = str(data.get('a') or '')[:500]
+            user = host.passwords_resolve_user(page, user, pw, str(data.get('o') or '')[:1000])
             mode = host.passwords_on_submit(page, user, pw, action)
             if mode and not getattr(self, '_pw_prompting', False):
                 self._pw_prompting = True
@@ -630,9 +657,10 @@ class Page(QWebEnginePage):
                                  QMessageBox.StandardButton.No)
         permission.grant() if r == QMessageBox.StandardButton.Yes else permission.deny()
 
-    def createWindow(self, _type):
+    def createWindow(self, kind):
         tab = self.window.tab_for_page(self)
-        view = self.window.new_tab(None, private=bool(tab and tab.private))
+        view = self.window.new_tab(None, private=bool(tab and tab.private),
+                                   background=kind == QWebEnginePage.WebWindowType.WebBrowserBackgroundTab)
         return view.page()
 
 
@@ -736,7 +764,6 @@ class MainWindow(QMainWindow):
         store_ck.cookieRemoved.connect(lambda c: self._forget_cookie(c))
         store_ck.loadAllCookies()
 
-        self.downloads: list = []
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
         self.tabs.setTabsClosable(True)
@@ -783,6 +810,7 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.shield)
         act('🎮', 'Jeux', lambda: self.new_tab('pb://play'))
         act('🔑', 'Mots de passe', lambda: self.new_tab('pb://passwords'))
+        self.downloads_action = act('⬇', 'Téléchargements', self.show_downloads, ['Ctrl+J'])
         act('♥', 'Soutenir le projet', lambda: self.new_tab('pb://donate'))
         self.menu_action = act('☰', 'Menu principal', self.show_main_menu, ['Alt+M'])
         self.tabs.setAccessibleName('Onglets')
@@ -964,7 +992,7 @@ class MainWindow(QMainWindow):
         script.setRunsOnSubFrames(False)
         prof.scripts().insert(script)
         self._refresh_nostr_scripts(prof)
-        prof.downloadRequested.connect(self._on_download)
+        prof.downloadRequested.connect(lambda dl, p=prof: self._on_download(dl, p is self.private_profile))
 
     def _refresh_nostr_scripts(self, prof: QWebEngineProfile | None = None) -> None:
         """window.nostr (NIP-07) : identité fournie aux jeux proappli.com, sur demande ailleurs."""
@@ -1010,34 +1038,49 @@ class MainWindow(QMainWindow):
         return n
 
     # --- téléchargements ---
-    def _on_download(self, dl: QWebEngineDownloadRequest) -> None:
+    def show_downloads(self) -> None:
+        for i in range(self.tabs.count()):
+            tab = getattr(self.tabs.widget(i), '_pb_tab', None)
+            if tab is not None and (tab._internal_uri or '') == 'pb://downloads':
+                self.tabs.setCurrentIndex(i)
+                tab.load('pb://downloads')
+                return
+        self.new_tab('pb://downloads')
+
+    def download_page(self) -> QWebEnginePage:
+        """Page cachée du profil normal, pour relancer un téléchargement."""
+        if getattr(self, '_dl_page', None) is None:
+            self._dl_page = QWebEnginePage(self.profile)
+        return self._dl_page
+
+    def _on_download(self, dl: QWebEngineDownloadRequest, private: bool = False) -> None:
         if dl.isSavePageDownload():
             dl.accept()
             return
-        folder = Path.home() / 'Downloads'
-        if not folder.is_dir():
-            folder = Path.home()
-        path, _ = QFileDialog.getSaveFileName(self, 'Enregistrer le fichier', str(folder / dl.downloadFileName()))
-        if not path:
-            dl.cancel()
-            return
-        p = Path(path)
+        name = dlmod.safe_name(dl.downloadFileName())
+        folder = _downloads_dir()
+        if self.host.downloads_ask():
+            path, _ = QFileDialog.getSaveFileName(self, 'Enregistrer le fichier', str(folder / name))
+            if not path:
+                dl.cancel()
+                return
+            p = Path(path)
+        else:
+            p = dlmod.unique_path(folder, name)
         dl.setDownloadDirectory(str(p.parent))
         dl.setDownloadFileName(p.name)
-        self.downloads.append(dl)
+        item = self.host.dl_begin(dl.url().toString(), p, dl.cancel, private=private, total=dl.totalBytes())
+        State = QWebEngineDownloadRequest.DownloadState
 
-        def progress():
-            tot = dl.totalBytes()
-            pct = f'{100 * dl.receivedBytes() // tot} %' if tot > 0 else f'{dl.receivedBytes() // 1024} Ko'
-            self.status.showMessage(f'⬇ {p.name} : {pct}')
-
-        def done():
-            if dl.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
-                self.status.showMessage(f'✓ Téléchargé : {p}', 15000)
-            elif dl.state() == QWebEngineDownloadRequest.DownloadState.DownloadInterrupted:
-                self.status.showMessage(f'✕ Téléchargement interrompu : {p.name} ({dl.interruptReasonString()})', 15000)
-        dl.receivedBytesChanged.connect(progress)
-        dl.isFinishedChanged.connect(done)
+        def ended(state):
+            if state == State.DownloadCompleted:
+                self.host.dl_end(item, dlmod.DONE)
+            elif state == State.DownloadCancelled:
+                self.host.dl_end(item, dlmod.CANCELLED)
+            elif state == State.DownloadInterrupted:
+                self.host.dl_end(item, dlmod.FAILED, dl.interruptReasonString())
+        dl.receivedBytesChanged.connect(lambda: self.host.dl_progress(item, dl.receivedBytes(), dl.totalBytes()))
+        dl.stateChanged.connect(ended)
         dl.accept()
 
     # --- recherche dans la page ---
@@ -1117,6 +1160,7 @@ class MainWindow(QMainWindow):
 
     def dispose(self) -> None:
         """Supprime les pages avant le profil (sinon Qt WebEngine avertit à la fermeture)."""
+        self._dl_page = None
         while self.tabs.count():
             w = self.tabs.widget(0)
             self.tabs.removeTab(0)
@@ -1130,6 +1174,9 @@ class MainWindow(QMainWindow):
         gc.collect()
 
     def closeEvent(self, event):
+        if not self.host.downloads_confirm_quit():
+            event.ignore()
+            return
         self.dispose()
         super().closeEvent(event)
 
@@ -1148,7 +1195,7 @@ class MainWindow(QMainWindow):
                 return getattr(w, '_pb_tab', None)
         return None
 
-    def new_tab(self, url: str | None, private: bool = False) -> QWebEngineView:
+    def new_tab(self, url: str | None, private: bool = False, background: bool = False) -> QWebEngineView:
         view = QWebEngineView()
         page = Page(self.profile_for(private), self, view)
         view.setPage(page)
@@ -1167,7 +1214,8 @@ class MainWindow(QMainWindow):
         view.urlChanged.connect(lambda _u, t=view._pb_tab: self.host._apply_zoom(t))
         view.loadFinished.connect(lambda _ok, t=view._pb_tab: self.host._apply_zoom(t))
         idx = self.tabs.addTab(view, '🔒 Privé' if private else 'Nouvel onglet')
-        self.tabs.setCurrentIndex(idx)
+        if not background:
+            self.tabs.setCurrentIndex(idx)
         if url:
             view._pb_tab.load(self.to_url(url))
         return view

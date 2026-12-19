@@ -59,6 +59,7 @@ SHORTCUTS = [
         ("Ctrl+T", "Nouvel onglet"),
         ("Ctrl+Maj+P", "Nouvel onglet privé"),
         ("Ctrl+W", "Fermer l'onglet"),
+        ("Ctrl+clic ou clic du milieu", "Ouvrir le lien dans un nouvel onglet (Ctrl+Maj+clic : et y aller)"),
         ("Ctrl+Tab / Ctrl+Maj+Tab", "Onglet suivant / précédent"),
         ("Flèches haut / bas", "Dans la liste des onglets : changer d'onglet"),
         ("Entrée", "Dans la liste des onglets : aller à la page"),
@@ -74,6 +75,7 @@ SHORTCUTS = [
     ("Page", [
         ("Ctrl+F", "Rechercher dans la page (F3 / Maj+F3 : suivant / précédent)"),
         ("Ctrl+ + / Ctrl+ - / Ctrl+0", "Zoom avant / arrière / normal"),
+        ("Ctrl+J", "Téléchargements"),
         ("Ctrl+P", "Imprimer"),
         ("F11", "Plein écran"),
         ("F1", "Cette aide"),

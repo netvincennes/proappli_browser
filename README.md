@@ -53,7 +53,7 @@ python -m ui_qt
 Elle réutilise les pages internes, les réglages, les identités et les listes de blocage de la version GTK.
 Déjà disponible : onglets, barre d'adresse et recherche, pages pb:// (accueil, jeux, soutien, à propos, actualités, météo…),
 blocage des domaines de pistage, données dans `%APPDATA%\PrivateBrowser`. Pas encore : mail, messages privés Nostr,
-signature NIP-07 pour les sites, téléchargements, fenêtre de réglages.
+signature NIP-07 pour les sites, fenêtre de réglages.
 L'installeur Windows est construit par GitHub Actions (`.github/workflows/windows.yml`, PyInstaller + NSIS).
 
 ## Mots de passe
@@ -63,6 +63,14 @@ Chrome, Edge, Brave, Bitwarden ou KeePassXC (fichier CSV), export au format Fire
 Les mots de passe sont chiffrés (AES-256-GCM) dans `profiles/default/passwords.enc` ; la clé est dans
 `passwords.key`, lisible par vous seul. Comme Firefox sans « mot de passe principal » : quelqu'un qui copie
 tout votre profil peut les lire. Rien n'est envoyé sur Internet.
+
+Le bouton **QR** affiche un mot de passe pendant 30 secondes, pour le lire avec un téléphone.
+
+## Téléchargements
+
+Page **pb://downloads** (Ctrl+J) : progression des téléchargements en cours et historique, gardé dans
+`profiles/default/downloads.json` sur votre ordinateur. Vider l'historique ne supprime pas les fichiers.
+Les téléchargements des onglets privés n'y sont pas conservés.
 
 ## Vie privée : connexions réseau
 
