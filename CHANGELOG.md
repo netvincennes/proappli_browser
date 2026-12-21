@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## Non publié
+
+- **Paquets Linux** : `python3-cryptography` est déclaré comme dépendance (le navigateur ne démarre pas sans) ;
+  `websockets`, `qrcode` et `Pillow` sont recommandés.
+
 ## 0.4.0-beta — 2026-12-21
 
 - **Flatpak** (toutes distributions Linux) : paquet `.flatpak` (runtime GNOME 51), construit et vérifié par

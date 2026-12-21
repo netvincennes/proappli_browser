@@ -5,8 +5,8 @@ Summary:        Privacy-first web browser with built-in Nostr (GTK/WebKit2GTK)
 License:        GPL-3.0-or-later
 URL:            https://github.com/netvincennes/proappli_browser
 BuildArch:      noarch
-Requires:       python3, python3-gobject, gtk3, webkit2gtk4.1
-Recommends:     ffmpeg-free
+Requires:       python3, python3-gobject, gtk3, webkit2gtk4.1, python3-cryptography
+Recommends:     ffmpeg-free, python3-websockets, python3-qrcode, python3-pillow
 Source0:        private-browser-%{version}.tar.gz
 
 %description

@@ -8,6 +8,10 @@ on:
       tag:
         description: "Tag de la release (ex. v0.3.0-beta)"
         required: true
+  push:
+    paths:          # simple essai (rien n'est joint à une release)
+      - "packaging/rpm/**"
+      - ".github/workflows/rpm.yml"
 
 permissions:
   contents: write
@@ -21,7 +25,7 @@ jobs:
         run: dnf -y install rpm-build git gh tar python3
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
       - name: Construire le RPM
         run: |
           set -eux
@@ -41,7 +45,12 @@ jobs:
           cp ~/rpmbuild/RPMS/noarch/*.rpm .
           sha256sum *.rpm > SHA256SUMS-rpm.txt
           ls -la *.rpm
+      - name: Installation dans Fedora (dépendances réelles)
+        run: |
+          dnf -y install ./*.rpm
+          cd /usr/share/private-browser && python3 -c "import core.passwords, core.secret_box; print('modules OK')"
       - name: Joindre à la release
+        if: github.event.release.tag_name || inputs.tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

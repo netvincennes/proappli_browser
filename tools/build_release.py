@@ -111,6 +111,10 @@ def bump_version(version: str) -> None:
         txt = ctl.read_text(encoding='utf-8')
         txt = re.sub(r'(?m)^Version: .*$', f'Version: {version}', txt)
         txt = re.sub(r'(?m)^Maintainer: .*$', 'Maintainer: ProAppli <contact@proappli.com>', txt)
+        # Dépendances (même liste que packaging/rpm/private-browser.spec). cryptography est indispensable
+        # au démarrage ; websockets (Nostr), qrcode et Pillow (QR) sont facultatifs.
+        txt = re.sub(r'(?m)^Depends: .*$', 'Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, python3-cryptography', txt)
+        txt = re.sub(r'(?m)^Recommends: .*$', 'Recommends: ffmpeg, python3-websockets, python3-qrcode, python3-pil', txt)
         ctl.write_text(txt, encoding='utf-8')
     nsi = WINDOWS / 'installer.nsi'
     if nsi.exists():
