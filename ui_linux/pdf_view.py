@@ -28,9 +28,11 @@ try:
     gi.require_version('Soup', '3.0')
 except (AttributeError, ValueError):
     pass
-from gi.repository import Gio, GLib, WebKit2  # noqa: E402
+from gi.repository import Gio, GLib, Gtk, WebKit2  # noqa: E402
 
 SCHEME = 'pb-pdf'
+# Au-delà, on propose le lecteur PDF du système : pdf.js (JavaScript) devient lent et gourmand en mémoire.
+PDF_BIG = 50 * 1024 * 1024
 PDFJS_DIR = Path(__file__).resolve().parent / 'pdfjs'
 PDF_TYPES = ('application/pdf', 'application/x-pdf')
 
@@ -151,6 +153,22 @@ class PdfViewMixin:
             os.chmod(self._pdf_tmp, 0o700)
         return Path(self._pdf_tmp)
 
+    @staticmethod
+    def _pdf_external_dir() -> Path:
+        """Gros PDF ouverts par le lecteur du système : sur le disque (pas en mémoire), gardés un jour,
+        car le lecteur peut encore s'en servir après la fermeture de Private Browser."""
+        import time
+        d = Path(os.environ.get('XDG_CACHE_HOME') or (Path.home() / '.cache')) / 'private-browser' / 'pdf'
+        d.mkdir(parents=True, exist_ok=True)
+        os.chmod(d, 0o700)
+        for old in d.iterdir():
+            try:
+                if time.time() - old.stat().st_mtime > 86400:
+                    shutil.rmtree(old, ignore_errors=True)
+            except OSError:
+                pass
+        return d
+
     def pdf_cleanup(self) -> None:
         if getattr(self, '_pdf_tmp', None):
             shutil.rmtree(self._pdf_tmp, ignore_errors=True)
@@ -181,31 +199,123 @@ class PdfViewMixin:
         if disp.startswith('attachment'):
             return False
         self.pdf_install_scheme(tab.context)
+        self._pdf_state()
         if uri.startswith('file://'):
             try:
                 path = GLib.filename_from_uri(uri)[0]
+                size = os.path.getsize(path)
             except Exception:
                 return False
             decision.ignore()
-            viewer = self.pdf_register(path, uri)
-            GLib.idle_add(lambda: (self._pdf_load(tab, viewer), False)[1])
+            GLib.idle_add(lambda: (self._pdf_open_local(tab, path, uri, size), False)[1])
             return True
-        self._pdf_state()
-        self._pdf_pending[uri] = tab
-        decision.download()
+        size = resp.get_content_length() or 0
+        if size <= PDF_BIG:
+            self._pdf_pending[uri] = (tab, 'view', None)
+            decision.download()
+            return True
+        # Gros PDF : on demande. La décision est gardée et donnée après la réponse de l'utilisateur.
+        def ask():
+            app = self._pdf_external_app()
+            choice = self._pdf_ask_big(os.path.basename(unquote(urlsplit(uri).path)) or uri, size, app, remote=True)
+            if choice == 'view':
+                self._pdf_pending[uri] = (tab, 'view', None)
+                decision.download()
+            elif choice == 'external' and app is not None:
+                self._pdf_pending[uri] = (tab, 'external', app)
+                decision.download()
+            elif choice == 'download':
+                decision.download()          # téléchargement ordinaire (dossier Téléchargements)
+            else:
+                decision.ignore()
+            if choice != 'view':
+                self._pdf_leave_tab(tab)
+            return False
+        GLib.idle_add(ask)
         return True
+
+    # --- gros PDF : lecteur du système ---
+    @staticmethod
+    def _pdf_external_app():
+        """Lecteur PDF du système, en écartant Private Browser lui-même (sinon il se relancerait)."""
+        try:
+            mine = ('private-browser.desktop',)
+            d = Gio.AppInfo.get_default_for_type('application/pdf', False)
+            if d is not None and d.get_id() not in mine:
+                return d
+            for a in Gio.AppInfo.get_recommended_for_type('application/pdf') or []:
+                if a.get_id() not in mine and 'browser' not in (a.get_id() or '').lower():
+                    return a
+        except Exception:
+            pass
+        return None
+
+    def _pdf_ask_big(self, name: str, size: int, app, remote: bool):
+        """'view', 'external', 'download' ou None (annulé)."""
+        mo = size / (1024 * 1024)
+        dlg = Gtk.MessageDialog(transient_for=self, flags=0, message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.NONE, text=f"Gros fichier PDF ({mo:.0f} Mo)")
+        hint = (f"« {name} » est volumineux : l'afficher dans Private Browser peut être lent et prendre "
+                "beaucoup de mémoire.")
+        if app is not None:
+            hint += f" {app.get_display_name()} l'ouvrira plus facilement."
+        dlg.format_secondary_text(hint)
+        dlg.add_button("Ouvrir ici", 1)
+        if remote:
+            dlg.add_button("Télécharger", 3)
+        if app is not None:
+            dlg.add_button(f"Ouvrir avec {app.get_display_name()}", 2)
+            dlg.set_default_response(2)
+        else:
+            dlg.set_default_response(1)
+        r = dlg.run()
+        dlg.destroy()
+        return {1: 'view', 2: 'external', 3: 'download'}.get(r)
+
+    def _pdf_launch(self, app, path: str) -> None:
+        try:
+            app.launch([Gio.File.new_for_path(path)], None)
+        except Exception as e:
+            self._message("Lecteur PDF", f"Impossible d'ouvrir le fichier avec {app.get_display_name()} : {e}")
+
+    def _pdf_leave_tab(self, tab) -> None:
+        """Le PDF n'est pas affiché ici : un onglet ouvert juste pour lui est refermé."""
+        try:
+            if tab.webview.can_go_back() or (tab.webview.get_uri() or '').startswith(('http', 'pb')):
+                return
+            if len(self._tabs) > 1:
+                self.close_tab(tab)
+            else:
+                tab.load(self.settings.home_url)
+        except Exception:
+            pass
+
+    def _pdf_open_local(self, tab, path: str, uri: str, size: int) -> None:
+        choice = 'view'
+        if size > PDF_BIG:
+            app = self._pdf_external_app()
+            choice = self._pdf_ask_big(os.path.basename(path), size, app, remote=False)
+            if choice == 'external' and app is not None:
+                self._pdf_launch(app, path)
+        if choice == 'view':
+            self._pdf_load(tab, self.pdf_register(path, uri))
+        else:
+            self._pdf_leave_tab(tab)
 
     def pdf_take_download(self, download) -> bool:
         """Appelé au début d'un téléchargement : True si c'est un PDF à afficher (pas un vrai téléchargement)."""
         self._pdf_state()
         uri = download.get_request().get_uri() or ''
-        tab = self._pdf_pending.pop(uri, None)
-        if tab is None:
+        pending = self._pdf_pending.pop(uri, None)
+        if pending is None:
             return False
+        tab, mode, app = pending
         name = os.path.basename(unquote(urlsplit(uri).path)).replace('\x00', '')[-120:] or 'document.pdf'
         if not name.lower().endswith('.pdf'):
             name += '.pdf'
-        folder = self._pdf_temp_dir() / secrets.token_hex(6)     # un dossier par PDF : on garde son vrai nom
+        # Un dossier par PDF : on garde son vrai nom. Onglet privé : toujours en mémoire (rien sur le disque).
+        base = self._pdf_external_dir() if mode == 'external' and not tab.private else self._pdf_temp_dir()
+        folder = base / secrets.token_hex(6)
         folder.mkdir(mode=0o700)
         target = folder / name
 
@@ -221,6 +331,9 @@ class PdfViewMixin:
 
         def finished(_dl):
             if state.get('failed') or not target.is_file():
+                return
+            if mode == 'external':
+                self._pdf_launch(app, str(target))
                 return
             viewer = self.pdf_register(str(target), uri, temp=True)
             try:

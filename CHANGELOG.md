@@ -11,6 +11,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   JavaScript des PDF, sans contact avec aucun site), les PDF d'un site passent par un dossier temporaire privé
   effacé à la fermeture ; Windows : lecteur intégré de Chromium. Un lien « Content-Disposition: attachment » reste
   un téléchargement. Réglage séparé : Paramètres › Lire les PDF avec Private Browser.
+- **Gros PDF (plus de 50 Mo, Linux)** : Private Browser propose de l'ouvrir ici, de le télécharger ou de l'ouvrir
+  avec le lecteur PDF du système (jamais Private Browser lui-même). Ces fichiers sont gardés un jour dans
+  `~/.cache/private-browser/pdf` (en mémoire seulement pour un onglet privé).
 - **Une seule fenêtre** : un lien ou un fichier ouvert alors que le navigateur tourne déjà arrive dans un nouvel
   onglet de la fenêtre ouverte. Sous Linux, les liens et fichiers donnés au lancement sont enfin ouverts.
 - **Sécurité : clé Nostr et mots de passe mail chiffrés** sur le disque (AES-256-GCM). La clé de chiffrement est dans
