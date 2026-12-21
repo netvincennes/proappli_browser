@@ -27,7 +27,8 @@ from ui_qt import gi_stub  # noqa: E402
 
 gi_stub.install()
 
-from PySide6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QMarginsF, QObject, Qt, QTimer, QUrl  # noqa: E402
+from PySide6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QLockFile, QMarginsF, QObject, Qt, QTimer, QUrl  # noqa: E402
+from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPageLayout, QPageSize  # noqa: E402
 from PySide6.QtWebEngineCore import (  # noqa: E402
     QWebEngineDownloadRequest,
@@ -70,6 +71,7 @@ from ui_linux.passwords_ui import PASSWORDS_JS  # noqa: E402
 from ui_linux.updates_ui import _downloads_dir  # noqa: E402
 from core import downloads as dlmod  # noqa: E402
 from core import __version__  # noqa: E402
+from core import launch  # noqa: E402
 
 PB_ACTION_PREFIX = gtkapp.PB_ACTION_PREFIX
 PB_SIGNED_PREFIX = gtkapp.PB_SIGNED_PREFIX
@@ -741,7 +743,7 @@ class KeyboardHelper(QObject):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, start_urls: list[str] | None = None):
         super().__init__()
         self.setWindowTitle('Private Browser')
         if ICON.exists():
@@ -874,7 +876,21 @@ class MainWindow(QMainWindow):
         self._key_window = None
         self.apply_theme()
         self._watch_contrast()
-        self.new_tab(self.host.settings.home_url or 'pb://home')
+        if start_urls:
+            # Lancé avec des liens ou des fichiers (navigateur par défaut, double-clic sur un .html…).
+            for u in start_urls:
+                self.new_tab(u)
+        else:
+            self.new_tab(self.host.settings.home_url or 'pb://home')
+
+    def open_from_launcher(self, targets: list[str]) -> None:
+        """Adresses transmises par une autre copie du programme : nouveaux onglets dans cette fenêtre."""
+        for u in (targets or [self.host.settings.home_url or 'pb://home']):
+            self.new_tab(u)
+        if self.isMinimized():
+            self.showNormal()
+        self.raise_()
+        self.activateWindow()
 
     # --- thème et contraste élevé ---
     def apply_theme(self) -> None:
@@ -1368,18 +1384,113 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName('Private Browser')
     app.setApplicationVersion(__version__)
     app.setDesktopFileName('private-browser')  # aussi utilisé par Qt Positioning
+    targets = launch.targets_from_argv(argv[1:], os.getcwd())
+    single = None
+    if not os.environ.get('PB_QT_SELFTEST') and not os.environ.get('PB_MULTI_INSTANCE'):
+        single = QtSingleInstance(gtkapp.BASE_DIR)
+        if not single.acquire():
+            # Une fenêtre est déjà ouverte : elle ouvre les adresses, cette copie s'arrête.
+            if single.send(targets):
+                return 0
+            print("Private Browser déjà ouvert mais injoignable : ouverture d'une seconde fenêtre.")
+            single = None
     apply_dns_settings()
-    win = MainWindow()
+    win = MainWindow(start_urls=targets)
+    if single is not None:
+        single.listen(win, win.open_from_launcher)
     win.show()
     if not os.environ.get('PB_QT_SELFTEST'):
         win.host.start_update_check()
-    for extra in argv[1:]:
-        if not extra.startswith('-'):
-            win.new_tab(extra)
     rc = selftest(app, win) if os.environ.get('PB_QT_SELFTEST') else app.exec()
+    if single is not None:
+        single.close()
     win.dispose()
     del win
     return rc
+
+
+class QtSingleInstance:
+    """Instance unique (Windows, macOS, Linux) : QLockFile désigne la première fenêtre,
+    QLocalServer (tube nommé sous Windows) reçoit les adresses des copies suivantes."""
+
+    def __init__(self, base_dir):
+        self.key = launch.instance_key(base_dir)
+        self.lock = QLockFile(str(Path(base_dir) / f'{self.key}.lock'))
+        self.lock.setStaleLockTime(0)       # verrou d'une copie arrêtée brutalement : repris
+        self.server: QLocalServer | None = None
+        self._buffers: dict = {}
+
+    def acquire(self) -> bool:
+        return self.lock.tryLock(0)
+
+    def send(self, targets: list[str], timeout: float = 5.0) -> bool:
+        import time
+        if os.name == 'nt':
+            try:                            # autorise la première fenêtre à passer au premier plan
+                import ctypes
+                ctypes.windll.user32.AllowSetForegroundWindow(-1)
+            except Exception:
+                pass
+        payload = QByteArray(launch.encode_message(targets))
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            sock = QLocalSocket()
+            sock.connectToServer(self.key)
+            if sock.waitForConnected(500):
+                sock.write(payload)
+                sock.waitForBytesWritten(2000)
+                ok = sock.waitForReadyRead(3000) and bytes(sock.readAll().data()).startswith(b'ok')
+                sock.disconnectFromServer()
+                if ok:
+                    return True
+            time.sleep(0.2)
+        return False
+
+    def listen(self, parent, on_targets) -> None:
+        srv = QLocalServer(parent)
+        srv.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+        if not srv.listen(self.key):
+            QLocalServer.removeServer(self.key)    # reste d'une copie arrêtée brutalement (Unix)
+            if not srv.listen(self.key):
+                print('écoute des liens externes indisponible :', srv.errorString())
+                return
+        self.server = srv
+
+        def on_new():
+            while srv.hasPendingConnections():
+                conn = srv.nextPendingConnection()
+                self._buffers[conn] = b''
+                conn.readyRead.connect(lambda c=conn: on_ready(c))
+                conn.disconnected.connect(lambda c=conn: (self._buffers.pop(c, None), c.deleteLater()))
+
+        def on_ready(conn):
+            data = self._buffers.get(conn, b'') + bytes(conn.readAll().data())
+            if len(data) > launch.MAX_MESSAGE:
+                self._buffers.pop(conn, None)
+                conn.abort()
+                return
+            self._buffers[conn] = data
+            if not data.endswith(b'\n'):
+                return
+            targets = launch.decode_message(data)
+            if targets is None:
+                conn.abort()
+                return
+            conn.write(QByteArray(b'ok\n'))
+            conn.flush()
+            conn.disconnectFromServer()
+            try:
+                on_targets(targets)
+            except Exception as e:
+                print('open from launcher failed:', e)
+
+        srv.newConnection.connect(on_new)
+
+    def close(self) -> None:
+        if self.server is not None:
+            self.server.close()
+            self.server = None
+        self.lock.unlock()
 
 
 def selftest(app: QApplication, win: MainWindow) -> int:

@@ -62,6 +62,39 @@ jobs:
           $p = Start-Process -FilePath dist\PrivateBrowser\PrivateBrowser.exe -PassThru -Wait -NoNewWindow
           if ($p.ExitCode -ne 0) { throw "selftest exe: code $($p.ExitCode)" }
           if (-not (Test-Path "$env:PRIVATE_BROWSER_HOME")) { throw "dossier utilisateur non créé" }
+      - name: Test instance unique (liens et fichiers transmis à la fenêtre ouverte)
+        shell: pwsh
+        run: |
+          $env:PB_QT_SELFTEST = $null
+          python -c "from core import launch; import sys; t = launch.targets_from_argv(['C:\\Windows\\win.ini', 'javascript:alert(1)', 'https://example.org'], 'C:\\'); print(t); assert t == ['file:///C:/Windows/win.ini', 'https://example.org'], t"
+          if ($LASTEXITCODE -ne 0) { throw "core.launch : conversion des arguments incorrecte" }
+          $exe = (Resolve-Path dist\PrivateBrowser\PrivateBrowser.exe).Path
+          $first = Start-Process $exe -PassThru
+          Start-Sleep 20
+          if ($first.HasExited) { throw "la première copie s'est fermée (code $($first.ExitCode))" }
+          $before = @(Get-Process PrivateBrowser -ErrorAction SilentlyContinue).Count
+          $page = Join-Path $env:RUNNER_TEMP 'page test.html'
+          Set-Content -Path $page -Value '<html><head><title>Page PB</title></head><body>ok</body></html>'
+          foreach ($a in @('https://example.org', $page, '')) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            if ($a) { $p = Start-Process $exe -ArgumentList "`"$a`"" -PassThru } else { $p = Start-Process $exe -PassThru }
+            if (-not $p.WaitForExit(20000)) { $p | Stop-Process -Force; throw "la 2e copie ne s'est pas arrêtée (argument : '$a')" }
+            if ($p.ExitCode -ne 0) { throw "2e copie : code $($p.ExitCode) (argument : '$a')" }
+            Write-Host "transmis à la première fenêtre en $($sw.ElapsedMilliseconds) ms : '$a'"
+          }
+          Start-Sleep 3
+          if ($first.HasExited) { throw "la première copie s'est fermée après réception (code $($first.ExitCode))" }
+          $after = @(Get-Process PrivateBrowser -ErrorAction SilentlyContinue).Count
+          if ($after -ne $before) { throw "nombre de processus changé : $before avant, $after après" }
+          Stop-Process -Id $first.Id -Force
+          Start-Sleep 5
+          # Verrou laissé par une copie tuée : la suivante doit le reprendre et rester ouverte.
+          $again = Start-Process $exe -ArgumentList 'https://example.org' -PassThru
+          Start-Sleep 15
+          if ($again.HasExited) { throw "après arrêt brutal, la nouvelle copie s'est fermée (code $($again.ExitCode))" }
+          Stop-Process -Id $again.Id -Force
+          Start-Sleep 5
+          Write-Host "Instance unique OK"
       - name: Installeur (NSIS)
         shell: pwsh
         run: |

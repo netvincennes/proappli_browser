@@ -2786,7 +2786,7 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
                 f"<a class='navicon navlang' href='pb://action/set-lang?lang={other}' title='{other_name}' aria-label='{other_name}'>{other.upper()}</a>"
                 "</nav>")
 
-    def __init__(self):
+    def __init__(self, start_urls=None):
         super().__init__(title="Private Browser")
         self.set_default_size(1200, 800)
 
@@ -2856,8 +2856,23 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
                 start_url = "pb://welcome"
         except Exception:
             pass
-        self.new_tab(start_url)
+        if start_urls:
+            # Lancé avec des liens ou des fichiers (navigateur par défaut, double-clic sur un .html…).
+            for u in start_urls:
+                self.new_tab(u)
+        else:
+            self.new_tab(start_url)
         self.start_update_check()
+
+    def open_from_launcher(self, targets):
+        """Adresses transmises par une autre copie du programme : nouveaux onglets dans cette fenêtre."""
+        for u in (targets or [self.settings.home_url]):
+            self.new_tab(u)
+        try:
+            self.deiconify()
+        except Exception:
+            pass
+        self.present()
 
     def _active_nostr_keypair(self):
         ident = self._active_identity()
@@ -13264,10 +13279,33 @@ def app_icon_data_uri(size: int = 128) -> str:
     return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
 
 
-def main():
+def main(argv=None):
+    from core import launch
+    args = list(sys.argv[1:] if argv is None else argv)
+    targets = launch.targets_from_argv(args, os.getcwd())
+    inst = None
+    if not os.environ.get('PB_MULTI_INSTANCE'):
+        try:
+            inst = launch.UnixSingleInstance(BASE_DIR)
+            if not inst.acquire():
+                # Une fenêtre est déjà ouverte : elle ouvre les adresses, cette copie s'arrête.
+                if inst.send(targets):
+                    return 0
+                print('Private Browser déjà ouvert mais injoignable : ouverture d\'une seconde fenêtre.')
+                inst = None
+        except Exception as e:
+            print('instance unique indisponible :', e)
+            inst = None
     _install_app_icon()
-    win = PrivateBrowser()
+    win = PrivateBrowser(start_urls=targets)
+    if inst is not None:
+        try:
+            launch.watch_with_glib(inst, win.open_from_launcher)
+        except Exception as e:
+            print('écoute des liens externes indisponible :', e)
     def _on_destroy(*_):
+        if inst is not None:
+            inst.close()
         if win.settings.clean_on_exit:
             win._clear_data_silent()
         win._save_settings_quiet()
@@ -13275,7 +13313,8 @@ def main():
     win.connect("destroy", _on_destroy)
     win.show_all()
     Gtk.main()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
