@@ -9,6 +9,7 @@ Unicode true
 !define CLIENTKEY "Software\Clients\StartMenuInternet\PrivateBrowser"
 !define PROGID_URL "PrivateBrowserURL"
 !define PROGID_HTML "PrivateBrowserHTML"
+!define PROGID_PDF "PrivateBrowserPDF"
 
 Name "${APPNAME} ${VERSION}"
 Icon "${SRC}\_internal\ui_linux\icons\private-browser.ico"
@@ -72,7 +73,11 @@ Function RegisterBrowser
   WriteRegStr HKCU "Software\Classes\${PROGID_HTML}" "" "Page web (Private Browser)"
   WriteRegStr HKCU "Software\Classes\${PROGID_HTML}\DefaultIcon" "" "$INSTDIR\PrivateBrowser.exe,0"
   WriteRegStr HKCU "Software\Classes\${PROGID_HTML}\shell\open\command" "" '"$INSTDIR\PrivateBrowser.exe" -- "%1"'
+  WriteRegStr HKCU "Software\Classes\${PROGID_PDF}" "" "Document PDF (Private Browser)"
+  WriteRegStr HKCU "Software\Classes\${PROGID_PDF}\DefaultIcon" "" "$INSTDIR\PrivateBrowser.exe,0"
+  WriteRegStr HKCU "Software\Classes\${PROGID_PDF}\shell\open\command" "" '"$INSTDIR\PrivateBrowser.exe" -- "%1"'
   ; « Ouvrir avec » propose Private Browser pour ces fichiers, sans changer le choix actuel.
+  WriteRegStr HKCU "Software\Classes\.pdf\OpenWithProgids" "${PROGID_PDF}" ""
   WriteRegStr HKCU "Software\Classes\.html\OpenWithProgids" "${PROGID_HTML}" ""
   WriteRegStr HKCU "Software\Classes\.htm\OpenWithProgids" "${PROGID_HTML}" ""
   WriteRegStr HKCU "Software\Classes\.xhtml\OpenWithProgids" "${PROGID_HTML}" ""
@@ -89,6 +94,7 @@ Function RegisterBrowser
   WriteRegStr HKCU "${CLIENTKEY}\Capabilities\FileAssociations" ".html" "${PROGID_HTML}"
   WriteRegStr HKCU "${CLIENTKEY}\Capabilities\FileAssociations" ".htm" "${PROGID_HTML}"
   WriteRegStr HKCU "${CLIENTKEY}\Capabilities\FileAssociations" ".xhtml" "${PROGID_HTML}"
+  WriteRegStr HKCU "${CLIENTKEY}\Capabilities\FileAssociations" ".pdf" "${PROGID_PDF}"
   WriteRegStr HKCU "Software\RegisteredApplications" "${APPNAME}" "${CLIENTKEY}\Capabilities"
   ; Prévenir l'Explorateur que les associations ont changé.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
@@ -115,6 +121,8 @@ Section "Uninstall"
   DeleteRegValue HKCU "Software\Classes\.html\OpenWithProgids" "${PROGID_HTML}"
   DeleteRegValue HKCU "Software\Classes\.htm\OpenWithProgids" "${PROGID_HTML}"
   DeleteRegValue HKCU "Software\Classes\.xhtml\OpenWithProgids" "${PROGID_HTML}"
+  DeleteRegValue HKCU "Software\Classes\.pdf\OpenWithProgids" "${PROGID_PDF}"
+  DeleteRegKey HKCU "Software\Classes\${PROGID_PDF}"
   DeleteRegKey HKCU "Software\Classes\${PROGID_URL}"
   DeleteRegKey HKCU "Software\Classes\${PROGID_HTML}"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'

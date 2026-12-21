@@ -6,7 +6,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 - **Navigateur par défaut** (Paramètres › Navigateur par défaut) : Private Browser peut ouvrir les liens et les
   fichiers HTML du système. Linux : choisi directement (xdg-settings) ; Windows : l'installeur le déclare et la
-  page « Applications par défaut » s'ouvre, le choix final revenant à l'utilisateur. Les PDF viendront ensuite.
+  page « Applications par défaut » s'ouvre, le choix final revenant à l'utilisateur.
+- **PDF affichés dans l'onglet** au lieu d'être téléchargés. Linux : lecteur pdf.js de Mozilla intégré (sans
+  JavaScript des PDF, sans contact avec aucun site), les PDF d'un site passent par un dossier temporaire privé
+  effacé à la fermeture ; Windows : lecteur intégré de Chromium. Un lien « Content-Disposition: attachment » reste
+  un téléchargement. Réglage séparé : Paramètres › Lire les PDF avec Private Browser.
 - **Une seule fenêtre** : un lien ou un fichier ouvert alors que le navigateur tourne déjà arrive dans un nouvel
   onglet de la fenêtre ouverte. Sous Linux, les liens et fichiers donnés au lancement sont enfin ouverts.
 - **Sécurité : clé Nostr et mots de passe mail chiffrés** sur le disque (AES-256-GCM). La clé de chiffrement est dans

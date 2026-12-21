@@ -7,7 +7,8 @@ Windows : l'installeur déclare le navigateur dans le registre de l'utilisateur 
 RegisteredApplications). Depuis Windows 10, un programme n'a pas le droit de se choisir lui-même :
 on ouvre la page « Applications par défaut » sur Private Browser et c'est l'utilisateur qui valide.
 
-Les PDF ne sont pas encore déclarés : le navigateur ne sait pas encore les afficher partout.
+Les PDF sont un choix séparé (make_pdf_default) : choisir le navigateur par défaut ne change pas
+le lecteur PDF.
 """
 from __future__ import annotations
 
@@ -23,6 +24,8 @@ LINUX_TYPES = ['x-scheme-handler/http', 'x-scheme-handler/https', 'text/html', '
 WIN_APP_NAME = 'Private Browser'          # nom sous HKCU\Software\RegisteredApplications
 WIN_PROGID_URL = 'PrivateBrowserURL'
 WIN_PROGID_HTML = 'PrivateBrowserHTML'
+WIN_PROGID_PDF = 'PrivateBrowserPDF'
+PDF_TYPE = 'application/pdf'
 
 
 def _run(cmd: List[str], timeout: float = 10.0) -> Tuple[int, str]:
@@ -62,7 +65,26 @@ def linux_status() -> dict:
         if rc == 0:
             st['html'] = out.strip()
     st['is_default'] = st['browser'] == DESKTOP_ID and st['html'] in ('', DESKTOP_ID)
+    st['pdf'] = ''
+    if shutil.which('xdg-mime'):
+        rc, out = _run(['xdg-mime', 'query', 'default', PDF_TYPE])
+        if rc == 0:
+            st['pdf'] = out.strip()
+    st['pdf_default'] = st['pdf'] == DESKTOP_ID
     return st
+
+
+def linux_set_pdf_default() -> Tuple[bool, str]:
+    """Choisit Private Browser pour ouvrir les fichiers PDF."""
+    if linux_desktop_file() is None:
+        return False, ("Private Browser n'est pas installé par un paquet (.deb ou .rpm) : "
+                       "le système ne le connaît pas encore comme lecteur PDF.")
+    if not shutil.which('xdg-mime'):
+        return False, "Les outils xdg-utils sont absents : installez le paquet xdg-utils."
+    rc, out = _run(['xdg-mime', 'default', DESKTOP_ID, PDF_TYPE])
+    if linux_status().get('pdf_default'):
+        return True, "Private Browser ouvre maintenant les fichiers PDF."
+    return False, "Le choix n'a pas pu être enregistré." + (f'\nxdg-mime : {out}' if rc != 0 and out else '')
 
 
 def linux_set_default() -> Tuple[bool, str]:
@@ -103,8 +125,9 @@ def windows_status() -> dict:
     registered = _win_read(r'Software\RegisteredApplications', WIN_APP_NAME) is not None
     https = _win_read(r'Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice', 'ProgId')
     html = _win_read(r'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.html\UserChoice', 'ProgId')
-    return {'installed': registered, 'https': https or '', 'html': html or '',
-            'is_default': https == WIN_PROGID_URL}
+    pdf = _win_read(r'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\UserChoice', 'ProgId')
+    return {'installed': registered, 'https': https or '', 'html': html or '', 'pdf': pdf or '',
+            'is_default': https == WIN_PROGID_URL, 'pdf_default': pdf == WIN_PROGID_PDF}
 
 
 def windows_open_settings() -> Tuple[bool, str]:
@@ -131,3 +154,11 @@ def status() -> dict:
 
 def make_default() -> Tuple[bool, str]:
     return windows_open_settings() if os.name == 'nt' else linux_set_default()
+
+
+def make_pdf_default() -> Tuple[bool, str]:
+    """Windows : même page des paramètres, où l'utilisateur choisit Private Browser pour .pdf."""
+    if os.name == 'nt':
+        ok, msg = windows_open_settings()
+        return ok, (msg.replace('HTTP, HTTPS et .html', '.pdf') if ok else msg)
+    return linux_set_pdf_default()

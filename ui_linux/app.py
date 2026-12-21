@@ -146,6 +146,7 @@ from core.privacy import clean_url  # noqa: E402
 from ui_linux.downloads_ui import DownloadsMixin  # noqa: E402
 from ui_linux.passwords_ui import PASSWORDS_JS, PasswordsMixin  # noqa: E402
 from ui_linux.updates_ui import UpdatesMixin, _downloads_dir  # noqa: E402
+from ui_linux.pdf_view import PdfViewMixin  # noqa: E402
 from ui_linux import a11y  # noqa: E402
 
 if not getattr(sys.modules.get('gi'), '_pb_stub', False):   # vrai GTK (pas la version Qt)
@@ -316,6 +317,7 @@ class BrowserTab:
             self.context = context or WebKit2.WebContext.new_ephemeral()
             if context is None:
                 self.context.connect('download-started', app._dl_started, True)
+                app.pdf_install_scheme(self.context)
         else:
             self.context = app.web_context
         try:
@@ -676,6 +678,9 @@ class BrowserTab:
         if decision_type == WebKit2.PolicyDecisionType.RESPONSE:
             # Fichier que le moteur ne sait pas afficher (.zip, .deb, binaire…) : téléchargement.
             resp = decision.get_response()
+            # PDF : affiché avec pdf.js dans l'onglet au lieu d'être téléchargé.
+            if resp is not None and resp.get_status_code() not in (204, 205) and self.app.pdf_handle_response(self, decision):
+                return True
             if resp is not None and not decision.is_mime_type_supported() and resp.get_status_code() not in (204, 205):
                 decision.download()
                 return True
@@ -703,6 +708,11 @@ class BrowserTab:
             nav = decision.get_navigation_action()
             req = nav.get_request()
             url = req.get_uri() or ""
+
+            # Lecteur PDF (pb-pdf://) : jamais ouvert par un site web.
+            if url.startswith("pb-pdf://") and not self.app.pdf_navigation_ok(self, url):
+                decision.ignore()
+                return True
 
             # Handle internal pb:// pages/actions reliably (even if scheme handler fails)
             if url.startswith("pb://"):
@@ -1237,6 +1247,8 @@ class BrowserTab:
     @property
     def uri(self) -> str:
         real = self.webview.get_uri() or ""
+        if real.startswith('pb-pdf://'):
+            return self.app.pdf_display_uri(real)
         if real and not real.startswith('about:'):
             self._internal_uri = ""
             return real
@@ -1281,7 +1293,7 @@ def _popup_menu(menu, widget=None):
             pass
 
 
-class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
+class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -2823,6 +2835,7 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
         except Exception:
             pass
         self.web_context.connect('download-started', self._dl_started, False)
+        self.pdf_install_scheme(self.web_context)      # lecteur PDF (pdf.js)
         self.connect('delete-event', lambda *_: not self.downloads_confirm_quit())
         self.cookie_manager = self.web_context.get_cookie_manager()
         self._apply_cookie_policy()
@@ -4038,6 +4051,8 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
 
     def _dl_started(self, _context, download, private: bool) -> None:
         from core import downloads as dlmod
+        if self.pdf_take_download(download):
+            return      # PDF téléchargé seulement pour être affiché (dossier temporaire)
         state = {'item': None}
 
         def total():
@@ -4335,6 +4350,7 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
         add_item(m_settings, "Activer/Désactiver HTTPS-only", self._toggle_https_only)
         add_item(m_settings, "Choisir le moteur de recherche", self._choose_search_engine)
         add_item(m_settings, "Navigateur par défaut (liens et fichiers HTML)...", self._default_browser_dialog)
+        add_item(m_settings, "Lire les PDF avec Private Browser...", self._default_pdf_dialog)
         add_item(m_settings, "Choisir le résolveur DNS (DoH)", self._choose_dns_resolver)
         add_item(m_settings, "Nettoyer les données à la fermeture (on/off)", self._toggle_clean_on_exit)
         add_item(m_settings, "Identités / comptes (Nostr + I2P)...", self._show_identities_dialog)
@@ -4488,6 +4504,19 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
                 self._message(title, "Private Browser est déjà votre navigateur par défaut.")
                 return
             ok, msg = dfb.make_default()
+        except Exception as e:
+            ok, msg = False, f"Erreur : {e}"
+        self._message(title, msg)
+
+    def _default_pdf_dialog(self):
+        """Paramètres › Lire les PDF avec Private Browser (choix séparé du navigateur par défaut)."""
+        from core import default_browser as dfb
+        title = "Lecteur PDF"
+        try:
+            if dfb.status().get('pdf_default'):
+                self._message(title, "Private Browser ouvre déjà vos fichiers PDF.")
+                return
+            ok, msg = dfb.make_pdf_default()
         except Exception as e:
             ok, msg = False, f"Erreur : {e}"
         self._message(title, msg)
@@ -13320,6 +13349,7 @@ def main(argv=None):
     def _on_destroy(*_):
         if inst is not None:
             inst.close()
+        win.pdf_cleanup()
         if win.settings.clean_on_exit:
             win._clear_data_silent()
         win._save_settings_quiet()
@@ -13327,6 +13357,10 @@ def main(argv=None):
     win.connect("destroy", _on_destroy)
     win.show_all()
     Gtk.main()
+    # Aussi après Fichier › Quitter (Ctrl+Q), qui arrête la boucle sans détruire la fenêtre.
+    win.pdf_cleanup()
+    if inst is not None:
+        inst.close()
     return 0
 
 

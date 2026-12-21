@@ -21,6 +21,7 @@ Private Browser est distribué sous **GPL-3.0-or-later**. Il utilise ou distribu
 | Python 3 (embarqué par PyInstaller) | PSF License | installeur Windows | https://www.python.org/downloads/source/ |
 | cryptography, Pillow, qrcode, websockets | Apache-2.0 / BSD, HPND, BSD, BSD | installeur Windows | https://pypi.org |
 | Chargeur PyInstaller | GPL-2.0 avec exception de distribution | installeur Windows | https://github.com/pyinstaller/pyinstaller |
+| pdf.js 6.5.438 (Mozilla, build « legacy », allégé) | Apache-2.0 | paquets Linux (`ui_linux/pdfjs/`, lecteur PDF) | https://github.com/mozilla/pdf.js · modifications listées dans `ui_linux/pdfjs/README-PB.md` |
 
 Le texte de la licence FFmpeg est fourni dans `bin/FFMPEG-LICENSE.txt`.
 

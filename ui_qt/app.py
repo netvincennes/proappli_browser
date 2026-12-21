@@ -998,6 +998,12 @@ class MainWindow(QMainWindow):
             pass
         prof.setHttpAcceptLanguage('fr-FR,fr,en' if self.host._effective_lang() == 'fr' else 'en,fr')
         self._apply_min_font(prof)
+        try:    # lecteur PDF intégré de Chromium : les PDF s'affichent dans l'onglet au lieu d'être téléchargés
+            from PySide6.QtWebEngineCore import QWebEngineSettings
+            prof.settings().setAttribute(QWebEngineSettings.WebAttribute.PluginsEnabled, True)
+            prof.settings().setAttribute(QWebEngineSettings.WebAttribute.PdfViewerEnabled, True)
+        except AttributeError:
+            pass
         prof.installUrlSchemeHandler(QByteArray(b'pb'), self.scheme_handler)
         prof.setUrlRequestInterceptor(self.interceptor)
         script = QWebEngineScript()
