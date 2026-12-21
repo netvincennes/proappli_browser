@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## Non publié
+## 0.4.1-beta — 2026-12-21
 
 - **Profil Nostr dans la barre d'outils** (Linux et Windows) : le bouton 👤 affiche le profil utilisé et permet d'en
   changer en un clic, ou de passer en **🕶 Anonyme** : aucun profil, aucune clé Nostr (rien n'est créé), les sites
