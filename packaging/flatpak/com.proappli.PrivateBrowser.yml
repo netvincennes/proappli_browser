@@ -1,0 +1,53 @@
+# Flatpak de Private Browser (version GTK / WebKitGTK 4.1).
+# Construction : .github/workflows/flatpak.yml (fichier .flatpak joint à chaque release).
+# Essai local : flatpak-builder --user --install-deps-from=flathub --force-clean build-dir packaging/flatpak/com.proappli.PrivateBrowser.yml
+app-id: com.proappli.PrivateBrowser
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: private-browser
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --socket=pulseaudio            # radios, vidéos
+  - --filesystem=xdg-download      # téléchargements
+  - --talk-name=org.freedesktop.secrets        # trousseau (clés Nostr, mots de passe mail chiffrés)
+  - --talk-name=org.freedesktop.Notifications
+modules:
+  - name: python-deps
+    buildsystem: simple
+    build-options:
+      build-args:
+        - --share=network           # paquets Python depuis PyPI (versions fixées)
+    build-commands:
+      - pip3 install --no-cache-dir --prefix=/app cryptography==51.0.1 websockets==17.4 qrcode==8.3.1 pillow==13.0.0
+
+  - name: private-browser
+    buildsystem: simple
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - profiles
+          - bin
+          - build
+          - dist
+          - favicons
+          - exports
+    build-commands:
+      - mkdir -p /app/share/private-browser
+      - cp -a core ui_linux data /app/share/private-browser/
+      - cp README.md LICENSE SECURITY.md CHANGELOG.md THIRD_PARTY_LICENSES.md /app/share/private-browser/
+      - find /app/share/private-browser -name __pycache__ -prune -exec rm -rf {} +
+      - touch /app/share/private-browser/.installed
+      - install -Dm755 packaging/flatpak/private-browser.sh /app/bin/private-browser
+      - sed -e 's#^Exec=.*#Exec=private-browser -- %U#' -e 's#^Icon=.*#Icon=com.proappli.PrivateBrowser#'
+        -e 's#^StartupWMClass=.*#StartupWMClass=private-browser#'
+        packaging/linux/private-browser.desktop > com.proappli.PrivateBrowser.desktop
+      - install -Dm644 com.proappli.PrivateBrowser.desktop /app/share/applications/com.proappli.PrivateBrowser.desktop
+      - for s in 16 24 32 48 64 128 256 512; do install -Dm644 ui_linux/icons/private-browser-$s.png /app/share/icons/hicolor/${s}x${s}/apps/com.proappli.PrivateBrowser.png; done
+      - install -Dm644 packaging/flatpak/com.proappli.PrivateBrowser.metainfo.xml /app/share/metainfo/com.proappli.PrivateBrowser.metainfo.xml

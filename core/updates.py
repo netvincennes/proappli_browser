@@ -241,9 +241,11 @@ def check(base_dir: Path, force: bool = False) -> UpdateInfo | None:
 
 # --- plate-forme et installation ----------------------------------------------------------------
 def install_kind() -> str:
-    """Comment cette copie a été installée : windows-qt, deb, rpm ou dev (copie de développement)."""
+    """Comment cette copie a été installée : windows-qt, deb, rpm, flatpak ou dev (copie de développement)."""
     if getattr(sys, 'frozen', False) and sys.platform == 'win32':
         return 'windows-qt'
+    if os.environ.get('FLATPAK_ID') or Path('/.flatpak-info').exists():
+        return 'flatpak'
     app_dir = Path(__file__).resolve().parent.parent
     if not (app_dir / '.installed').exists():
         return 'dev'

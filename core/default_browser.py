@@ -76,6 +76,8 @@ def linux_status() -> dict:
 
 def linux_set_pdf_default() -> Tuple[bool, str]:
     """Choisit Private Browser pour ouvrir les fichiers PDF."""
+    if in_flatpak():
+        return False, FLATPAK_HINT
     if linux_desktop_file() is None:
         return False, ("Private Browser n'est pas installé par un paquet (.deb ou .rpm) : "
                        "le système ne le connaît pas encore comme lecteur PDF.")
@@ -87,8 +89,19 @@ def linux_set_pdf_default() -> Tuple[bool, str]:
     return False, "Le choix n'a pas pu être enregistré." + (f'\nxdg-mime : {out}' if rc != 0 and out else '')
 
 
+def in_flatpak() -> bool:
+    return bool(os.environ.get('FLATPAK_ID')) or Path('/.flatpak-info').exists()
+
+
+FLATPAK_HINT = ("Version Flatpak : le navigateur ne peut pas changer ce réglage lui-même depuis son bac à sable. "
+                "Ouvrez les Paramètres du système › Applications par défaut (ou Applications préférées) "
+                "et choisissez Private Browser.")
+
+
 def linux_set_default() -> Tuple[bool, str]:
     """Choisit Private Browser pour les liens http/https et les fichiers HTML. (succès, message)."""
+    if in_flatpak():
+        return False, FLATPAK_HINT
     if linux_desktop_file() is None:
         return False, ("Private Browser n'est pas installé par un paquet (.deb ou .rpm) : "
                        "le système ne le connaît pas encore comme navigateur.")

@@ -1,0 +1,59 @@
+name: Flatpak
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de la release à compléter (vide = simple essai, fichier dans les artefacts)"
+        required: false
+  release:
+    types: [published]
+  push:
+    paths:
+      - "packaging/flatpak/**"
+      - ".github/workflows/flatpak.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
+      - name: Outils Flatpak
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q flatpak flatpak-builder xvfb
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Construction
+        run: |
+          flatpak-builder --user --install-deps-from=flathub --force-clean --repo=repo --install \
+            build-dir packaging/flatpak/com.proappli.PrivateBrowser.yml
+      - name: Vérification (WebKitGTK 4.1, modules Python, démarrage)
+        run: |
+          flatpak run --command=python3 com.proappli.PrivateBrowser -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebKit2','4.1'); from gi.repository import WebKit2; import cryptography, websockets, qrcode, PIL; print('WebKitGTK', WebKit2.get_major_version(), WebKit2.get_minor_version())"
+          flatpak run --command=sh com.proappli.PrivateBrowser -c "cd /app/share/private-browser && python3 -c 'from core import updates, default_browser; print(updates.install_kind(), default_browser.in_flatpak())'" | tee kind.txt
+          grep -q "flatpak True" kind.txt
+          # Le navigateur doit démarrer et rester ouvert 20 s.
+          xvfb-run -a sh -c 'flatpak run com.proappli.PrivateBrowser & pid=$!; sleep 20; kill -0 $pid && echo "démarrage OK" && kill $pid'
+      - name: Paquet .flatpak
+        run: |
+          v=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' core/__init__.py)
+          mkdir -p dist
+          flatpak build-bundle repo "dist/private-browser_${v}.flatpak" com.proappli.PrivateBrowser \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          cd dist && sha256sum *.flatpak | tee SHA256SUMS-flatpak.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-browser-flatpak
+          path: |
+            dist/*.flatpak
+            dist/SHA256SUMS-flatpak.txt
+      - name: Joindre à la release
+        if: github.event.release.tag_name || inputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name || inputs.tag }}" dist/*.flatpak dist/SHA256SUMS-flatpak.txt --clobber

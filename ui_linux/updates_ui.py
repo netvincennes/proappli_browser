@@ -188,7 +188,7 @@ class UpdatesMixin:
 <h1>{e(tr('Mises à jour', 'Updates'))}</h1>
 <div class='box'>
  <p>{e(tr('Version installée :', 'Installed version:'))} <b>{e(__version__)}</b>
-  <span class='muted'>· {e({'windows-qt': 'Windows', 'deb': 'Linux (.deb)', 'rpm': 'Linux (.rpm)', 'dev': tr('copie de développement', 'development copy')}.get(kind, kind))}
+  <span class='muted'>· {e({'windows-qt': 'Windows', 'deb': 'Linux (.deb)', 'rpm': 'Linux (.rpm)', 'flatpak': 'Linux (Flatpak)', 'dev': tr('copie de développement', 'development copy')}.get(kind, kind))}
   · {e(tr('dernière vérification :', 'last check:'))} {e(last_txt)}</span></p>
  {''.join(body)}
  <p style='margin-top:14px'><a class='pbu-btn' href='pb://action/update-check'>{e(tr('Vérifier maintenant', 'Check now'))}</a></p>
