@@ -2,8 +2,10 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## Non publié
+## 0.4.0-beta — 2026-12-21
 
+- **Flatpak** (toutes distributions Linux) : paquet `.flatpak` (runtime GNOME 51), construit et vérifié par
+  GitHub Actions à chaque version. Données dans `~/.var/app/com.proappli.PrivateBrowser/`.
 - **Navigateur par défaut** (Paramètres › Navigateur par défaut) : Private Browser peut ouvrir les liens et les
   fichiers HTML du système. Linux : choisi directement (xdg-settings) ; Windows : l'installeur le déclare et la
   page « Applications par défaut » s'ouvre, le choix final revenant à l'utilisateur.

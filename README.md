@@ -23,6 +23,7 @@ sauf le SDK de jeux `pbgames.js`, sous **MIT** pour pouvoir l'intégrer dans n'i
 - Favoris, historique et statistiques stockés localement. Export et import en JSON ouvert. Effacement des données à la fermeture (option).
 - Nostr : identité locale, fil public (`pb://feed`), messages privés, petites annonces NIP-99 (`pb://ads`) avec géolocalisation approximative et calcul des distances hors ligne, contacts locaux avec score de confiance.
 - Radios web, vidéos (PeerTube, Odysee…), actualités RSS, météo, client mail, jeux (`pb://play`).
+- Lecteur PDF intégré (pdf.js sous Linux, lecteur de Chromium sous Windows) ; peut devenir le navigateur et le lecteur PDF par défaut.
 
 ## Installation (Linux Mint, Ubuntu, Debian)
 
@@ -41,7 +42,26 @@ sudo apt install ffmpeg
 python3 -m ui_linux.app
 ```
 
-**Windows** : pas encore disponible en version publiée. La version Linux utilise le moteur **WebKitGTK** (GTK 3 + WebKit2 4.1), qui n'existe que sous Linux. Une version **Qt WebEngine** (Chromium), qui fonctionne sous Windows, macOS et Linux, est en cours (dossier `ui_qt/`, voir ci-dessous).
+**Fedora** : `sudo dnf install ./private-browser-<version>-1.fc41.noarch.rpm`
+
+**Flatpak** (toutes distributions) : `flatpak install --user ./private-browser_<version>.flatpak`
+(le runtime GNOME est téléchargé depuis Flathub si besoin). Les données sont alors dans
+`~/.var/app/com.proappli.PrivateBrowser/`.
+
+**Windows 10 et 11** : `private-browser_<version>-windows-setup.exe`, installé pour votre compte seulement
+(`%LOCALAPPDATA%\Programs\PrivateBrowser`, sans droits administrateur). L'installeur n'est pas encore signé :
+SmartScreen affiche un avertissement (« Informations complémentaires » puis « Exécuter quand même »).
+Cette version utilise **Qt WebEngine** (Chromium), car WebKitGTK n'existe que sous Linux.
+
+## Navigateur et lecteur PDF par défaut
+
+Menu **Paramètres › Navigateur par défaut** (liens et fichiers HTML) et **Paramètres › Lire les PDF avec
+Private Browser** (choix séparé). Sous Linux (.deb, .rpm), le choix est fait directement ; sous Windows, la page
+« Applications par défaut » s'ouvre et c'est vous qui validez (Windows ne permet pas à un programme de se
+choisir lui-même) ; avec le Flatpak, choisissez Private Browser dans les Paramètres du système.
+
+Un lien ou un fichier ouvert alors que le navigateur tourne déjà arrive dans un nouvel onglet de la fenêtre ouverte.
+Sous Linux, un PDF de plus de 50 Mo peut être confié au lecteur PDF du système.
 
 ### Version Qt WebEngine (préversion)
 
