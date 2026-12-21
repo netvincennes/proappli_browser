@@ -26,7 +26,7 @@ jobs:
       - name: Outils Flatpak
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q flatpak flatpak-builder xvfb
+          sudo apt-get install -y -q flatpak flatpak-builder xvfb dbus-x11
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - name: Construction
         run: |
@@ -37,8 +37,9 @@ jobs:
           flatpak run --command=python3 com.proappli.PrivateBrowser -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebKit2','4.1'); from gi.repository import WebKit2; import cryptography, websockets, qrcode, PIL; print('WebKitGTK', WebKit2.get_major_version(), WebKit2.get_minor_version())"
           flatpak run --command=sh com.proappli.PrivateBrowser -c "cd /app/share/private-browser && python3 -c 'from core import updates, default_browser; print(updates.install_kind(), default_browser.in_flatpak())'" | tee kind.txt
           grep -q "flatpak True" kind.txt
-          # Le navigateur doit démarrer et rester ouvert 20 s.
-          xvfb-run -a sh -c 'flatpak run com.proappli.PrivateBrowser & pid=$!; sleep 20; kill -0 $pid && echo "démarrage OK" && kill $pid'
+          # Le navigateur doit démarrer et rester ouvert 20 s. Session D-Bus comme sur un bureau :
+          # GTK charge les images par des « glycin loaders » isolés, lancés via le portail Flatpak.
+          xvfb-run -a dbus-run-session -- sh -c 'flatpak run com.proappli.PrivateBrowser & pid=$!; sleep 20; kill -0 $pid && echo "démarrage OK" && kill $pid'
       - name: Paquet .flatpak
         run: |
           v=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' core/__init__.py)
