@@ -4,6 +4,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## Non publié
 
+- **Navigateur par défaut** (Paramètres › Navigateur par défaut) : Private Browser peut ouvrir les liens et les
+  fichiers HTML du système. Linux : choisi directement (xdg-settings) ; Windows : l'installeur le déclare et la
+  page « Applications par défaut » s'ouvre, le choix final revenant à l'utilisateur. Les PDF viendront ensuite.
+- **Une seule fenêtre** : un lien ou un fichier ouvert alors que le navigateur tourne déjà arrive dans un nouvel
+  onglet de la fenêtre ouverte. Sous Linux, les liens et fichiers donnés au lancement sont enfin ouverts.
 - **Sécurité : clé Nostr et mots de passe mail chiffrés** sur le disque (AES-256-GCM). La clé de chiffrement est dans
   le trousseau de la session (Linux) ou protégée par le compte Windows ; à défaut, dans `profile.key`, lisible par
   vous seul. Les profils existants sont convertis au premier démarrage. Une clé illisible est gardée, jamais remplacée.

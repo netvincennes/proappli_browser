@@ -164,6 +164,9 @@ def main() -> int:
     copy_payload(DEBSHARE, windows=False)
     write_debian_copyright()
     install_icons(DEBROOT)
+    # Entrée du menu (types de fichiers et liens que le navigateur sait ouvrir) : même fichier que le .rpm.
+    (DEBROOT / 'usr/share/applications').mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / 'packaging/linux/private-browser.desktop', DEBROOT / 'usr/share/applications/private-browser.desktop')
     clean_dir(PAYLOAD)
     copy_payload(PAYLOAD, windows=True)
 

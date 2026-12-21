@@ -114,6 +114,23 @@ jobs:
           $loc = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PrivateBrowser').InstallLocation
           if ($loc -ne $dir) { throw "InstallLocation inattendu : $loc" }
           Write-Host "Installé dans $loc"
+          # Déclaration comme navigateur (Paramètres > Applications par défaut).
+          $reg = Get-ItemProperty 'HKCU:\Software\RegisteredApplications' -ErrorAction SilentlyContinue
+          if ($reg.'Private Browser' -ne 'Software\Clients\StartMenuInternet\PrivateBrowser\Capabilities') { throw "RegisteredApplications absent" }
+          $caps = 'HKCU:\Software\Clients\StartMenuInternet\PrivateBrowser\Capabilities'
+          if ((Get-ItemProperty "$caps\URLAssociations").https -ne 'PrivateBrowserURL') { throw "URLAssociations https absent" }
+          if ((Get-ItemProperty "$caps\FileAssociations").'.html' -ne 'PrivateBrowserHTML') { throw "FileAssociations .html absent" }
+          python -c "from core import default_browser as d; s = d.windows_status(); print(s); assert s['installed'], s"
+          if ($LASTEXITCODE -ne 0) { throw "core.default_browser ne voit pas la déclaration" }
+          # La commande enregistrée pour les liens doit lancer le navigateur avec l'adresse.
+          $cmd = (Get-ItemProperty 'HKCU:\Software\Classes\PrivateBrowserURL\shell\open\command').'(default)'
+          Write-Host "Commande des liens : $cmd"
+          if ($cmd -notmatch '^"(.+?)" (.*)$') { throw "commande inattendue : $cmd" }
+          $viaReg = Start-Process $Matches[1] -ArgumentList ($Matches[2] -replace '%1', 'https://example.org') -PassThru
+          Start-Sleep 15
+          if ($viaReg.HasExited) { throw "lancé par la commande enregistrée, le navigateur s'est fermé (code $($viaReg.ExitCode))" }
+          Stop-Process -Id $viaReg.Id -Force
+          Start-Sleep 5
           # Navigateur ouvert pendant la mise à jour : l'installeur doit attendre sa fermeture.
           $app = Start-Process "$dir\PrivateBrowser.exe" -PassThru
           Start-Sleep 15
@@ -133,6 +150,10 @@ jobs:
           $u = Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait -PassThru
           Start-Sleep 5
           if (Test-Path "$dir\PrivateBrowser.exe") { throw "désinstallation incomplète" }
+          $reg = Get-ItemProperty 'HKCU:\Software\RegisteredApplications' -ErrorAction SilentlyContinue
+          if ($reg -and $reg.'Private Browser') { throw "RegisteredApplications non retiré" }
+          if (Test-Path 'HKCU:\Software\Clients\StartMenuInternet\PrivateBrowser') { throw "déclaration du navigateur non retirée" }
+          if (Test-Path 'HKCU:\Software\Classes\PrivateBrowserURL') { throw "type PrivateBrowserURL non retiré" }
           Write-Host "Désinstallation OK"
       - uses: actions/upload-artifact@v4
         with:

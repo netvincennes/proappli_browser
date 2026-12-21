@@ -4334,6 +4334,7 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
         add_item(m_settings, "Activer/Désactiver l'adblock", self._toggle_adblock)
         add_item(m_settings, "Activer/Désactiver HTTPS-only", self._toggle_https_only)
         add_item(m_settings, "Choisir le moteur de recherche", self._choose_search_engine)
+        add_item(m_settings, "Navigateur par défaut (liens et fichiers HTML)...", self._default_browser_dialog)
         add_item(m_settings, "Choisir le résolveur DNS (DoH)", self._choose_dns_resolver)
         add_item(m_settings, "Nettoyer les données à la fermeture (on/off)", self._toggle_clean_on_exit)
         add_item(m_settings, "Identités / comptes (Nostr + I2P)...", self._show_identities_dialog)
@@ -4477,6 +4478,19 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, Gtk.Window):
             for tab in self._tabs:
                 tab.apply_content_filter(None)
         self.update_status()
+
+    def _default_browser_dialog(self):
+        """Paramètres › Navigateur par défaut : liens http/https et fichiers HTML."""
+        from core import default_browser as dfb
+        title = "Navigateur par défaut"
+        try:
+            if dfb.status().get('is_default'):
+                self._message(title, "Private Browser est déjà votre navigateur par défaut.")
+                return
+            ok, msg = dfb.make_default()
+        except Exception as e:
+            ok, msg = False, f"Erreur : {e}"
+        self._message(title, msg)
 
     def _toggle_https_only(self):
         self.settings.https_only = not self.settings.https_only

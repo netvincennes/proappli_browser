@@ -1,0 +1,133 @@
+"""Private Browser comme navigateur par défaut (pages web et fichiers HTML).
+
+Linux : le paquet installe private-browser.desktop (avec MimeType) ; on le choisit ici avec
+xdg-settings et xdg-mime, comme le font Firefox ou Chromium.
+
+Windows : l'installeur déclare le navigateur dans le registre de l'utilisateur (Capabilities,
+RegisteredApplications). Depuis Windows 10, un programme n'a pas le droit de se choisir lui-même :
+on ouvre la page « Applications par défaut » sur Private Browser et c'est l'utilisateur qui valide.
+
+Les PDF ne sont pas encore déclarés : le navigateur ne sait pas encore les afficher partout.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import List, Optional, Tuple
+
+DESKTOP_ID = 'private-browser.desktop'
+LINUX_TYPES = ['x-scheme-handler/http', 'x-scheme-handler/https', 'text/html', 'application/xhtml+xml']
+
+WIN_APP_NAME = 'Private Browser'          # nom sous HKCU\Software\RegisteredApplications
+WIN_PROGID_URL = 'PrivateBrowserURL'
+WIN_PROGID_HTML = 'PrivateBrowserHTML'
+
+
+def _run(cmd: List[str], timeout: float = 10.0) -> Tuple[int, str]:
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout or r.stderr or '').strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+
+
+# --- Linux -----------------------------------------------------------------
+
+def _data_dirs() -> List[Path]:
+    home = Path(os.environ.get('XDG_DATA_HOME') or (Path.home() / '.local' / 'share'))
+    dirs = [home] + [Path(d) for d in (os.environ.get('XDG_DATA_DIRS') or '/usr/local/share:/usr/share').split(':') if d]
+    return dirs
+
+
+def linux_desktop_file() -> Optional[Path]:
+    """Fichier .desktop installé (paquet .deb/.rpm), ou None pour une copie de développement."""
+    for d in _data_dirs():
+        f = d / 'applications' / DESKTOP_ID
+        if f.is_file():
+            return f
+    return None
+
+
+def linux_status() -> dict:
+    """{'installed': bool, 'browser': id du navigateur par défaut, 'html': id pour text/html, 'is_default': bool}."""
+    st = {'installed': linux_desktop_file() is not None, 'browser': '', 'html': '', 'is_default': False}
+    if shutil.which('xdg-settings'):
+        rc, out = _run(['xdg-settings', 'get', 'default-web-browser'])
+        if rc == 0:
+            st['browser'] = out.splitlines()[-1].strip() if out else ''
+    if shutil.which('xdg-mime'):
+        rc, out = _run(['xdg-mime', 'query', 'default', 'text/html'])
+        if rc == 0:
+            st['html'] = out.strip()
+    st['is_default'] = st['browser'] == DESKTOP_ID and st['html'] in ('', DESKTOP_ID)
+    return st
+
+
+def linux_set_default() -> Tuple[bool, str]:
+    """Choisit Private Browser pour les liens http/https et les fichiers HTML. (succès, message)."""
+    if linux_desktop_file() is None:
+        return False, ("Private Browser n'est pas installé par un paquet (.deb ou .rpm) : "
+                       "le système ne le connaît pas encore comme navigateur.")
+    if not shutil.which('xdg-settings') and not shutil.which('xdg-mime'):
+        return False, "Les outils xdg-utils sont absents : installez le paquet xdg-utils."
+    errors = []
+    if shutil.which('xdg-settings'):
+        rc, out = _run(['xdg-settings', 'set', 'default-web-browser', DESKTOP_ID])
+        if rc != 0:
+            errors.append(f'xdg-settings : {out}')
+    if shutil.which('xdg-mime'):
+        rc, out = _run(['xdg-mime', 'default', DESKTOP_ID] + LINUX_TYPES)
+        if rc != 0:
+            errors.append(f'xdg-mime : {out}')
+    st = linux_status()
+    if st['is_default']:
+        return True, "Private Browser ouvre maintenant les liens et les fichiers HTML."
+    return False, "Le choix n'a pas pu être enregistré." + (('\n' + '\n'.join(errors)) if errors else '')
+
+
+# --- Windows ---------------------------------------------------------------
+
+def _win_read(path: str, name: str = '') -> Optional[str]:
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+            return str(winreg.QueryValueEx(k, name)[0])
+    except OSError:
+        return None
+
+
+def windows_status() -> dict:
+    """{'installed': déclaré par l'installeur, 'is_default': choisi pour https et .html}."""
+    registered = _win_read(r'Software\RegisteredApplications', WIN_APP_NAME) is not None
+    https = _win_read(r'Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice', 'ProgId')
+    html = _win_read(r'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.html\UserChoice', 'ProgId')
+    return {'installed': registered, 'https': https or '', 'html': html or '',
+            'is_default': https == WIN_PROGID_URL}
+
+
+def windows_open_settings() -> Tuple[bool, str]:
+    """Ouvre « Applications par défaut » sur Private Browser (l'utilisateur valide lui-même)."""
+    if not windows_status()['installed']:
+        return False, ("Private Browser n'a pas été installé avec son installeur : "
+                       "Windows ne le connaît pas encore comme navigateur.")
+    from urllib.parse import quote
+    for uri in (f'ms-settings:defaultapps?registeredAppUser={quote(WIN_APP_NAME)}', 'ms-settings:defaultapps'):
+        try:
+            os.startfile(uri)  # type: ignore[attr-defined]
+            return True, ("Dans la fenêtre de Windows, choisissez « Définir par défaut » "
+                          "(ou Private Browser pour HTTP, HTTPS et .html).")
+        except OSError:
+            continue
+    return False, "Impossible d'ouvrir les paramètres de Windows."
+
+
+# --- commun ----------------------------------------------------------------
+
+def status() -> dict:
+    return windows_status() if os.name == 'nt' else linux_status()
+
+
+def make_default() -> Tuple[bool, str]:
+    return windows_open_settings() if os.name == 'nt' else linux_set_default()
