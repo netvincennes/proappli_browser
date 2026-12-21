@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import fnmatch
 import sys
 import threading
 import time
@@ -132,7 +133,9 @@ from core.lists import ensure_builtin_lists, load_enabled_lists, update_list_fro
 from core.storage import add_blocked_event, add_history, blocked_stats, clear_blocked_events, clear_history, init_db, list_history  # noqa: E402
 from core.dns_resolver import DohResolver  # noqa: E402
 from core.nostr import (  # noqa: E402
+    ANON_ID,
     NIP07_STUB_JS,
+    is_anonymous,
     create_identity,
     get_active_identity,
     load_identity_store,
@@ -344,25 +347,8 @@ class BrowserTab:
             return _orig(content, base_uri)
         self.webview.load_html = _load_html_signed
         self.content_manager = self.webview.get_user_content_manager()
-        # 1) Sites ProAppli de confiance (jeux, scores) : identité active exposée.
-        trusted_script = WebKit2.UserScript(
-            self.app.nip07_script(),
-            WebKit2.UserContentInjectedFrames.TOP_FRAME,   # pas dans un cadre : la page autour pourrait le lire
-            WebKit2.UserScriptInjectionTime.START,
-            NIP07_TRUSTED_PATTERNS,
-            None,
-        )
-        self.content_manager.add_script(trusted_script)
-        # 2) Tous les autres sites : window.nostr sans identité ; la clé publique et chaque
-        #    signature passent par une demande d'autorisation (page principale seulement).
-        public_script = WebKit2.UserScript(
-            self.app.nip07_script(expose_identity=False),
-            WebKit2.UserContentInjectedFrames.TOP_FRAME,
-            WebKit2.UserScriptInjectionTime.START,
-            None,
-            NIP07_TRUSTED_PATTERNS,
-        )
-        self.content_manager.add_script(public_script)
+        self._nostr_scripts = []
+        self.install_nostr_scripts()
         try:
             self.content_manager.register_script_message_handler('pbNostr')
             self.content_manager.connect('script-message-received::pbNostr', self._on_nostr_script_message)
@@ -774,6 +760,34 @@ class BrowserTab:
             decision.ignore()
             return True
         return False
+
+    def install_nostr_scripts(self) -> None:
+        """window.nostr (NIP-07) pour les pages chargées ensuite. Rappelé quand le profil Nostr change."""
+        for s in self._nostr_scripts:
+            try:
+                self.content_manager.remove_script(s)
+            except Exception:
+                pass
+        # 1) Sites ProAppli de confiance (jeux, scores) : identité active exposée (aucune en mode anonyme).
+        trusted_script = WebKit2.UserScript(
+            self.app.nip07_script(),
+            WebKit2.UserContentInjectedFrames.TOP_FRAME,   # pas dans un cadre : la page autour pourrait le lire
+            WebKit2.UserScriptInjectionTime.START,
+            NIP07_TRUSTED_PATTERNS,
+            None,
+        )
+        # 2) Tous les autres sites : window.nostr sans identité ; la clé publique et chaque
+        #    signature passent par une demande d'autorisation (page principale seulement).
+        public_script = WebKit2.UserScript(
+            self.app.nip07_script(expose_identity=False),
+            WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserScriptInjectionTime.START,
+            None,
+            NIP07_TRUSTED_PATTERNS,
+        )
+        self._nostr_scripts = [trusted_script, public_script]
+        for s in self._nostr_scripts:
+            self.content_manager.add_script(s)
 
     def _source_is_internal(self) -> bool:
         """Vrai si l'onglet affiche une page interne (pb://), pas un site web."""
@@ -3066,6 +3080,9 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
         method = (method or '').strip()
         params = params or {}
         site = self._nip07_site(tab)
+        if is_anonymous(self.identity_store) and method in ('getPublicKey', 'signEvent', 'nip04.encrypt',
+                                                            'nip04.decrypt', 'nip44.encrypt', 'nip44.decrypt'):
+            raise RuntimeError('Mode anonyme : aucun profil Nostr partagé')
         if method == 'getPublicKey':
             if not self._nip07_trusted_site(site) and not self._nip07_ask(
                     site, "connaître votre identité Nostr (clé publique)",
@@ -3115,6 +3132,77 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
         ident = get_active_identity(self.identity_store)
         self.identity = ident
         return ident
+
+    # --- profil Nostr (bouton de la barre d'outils) ---
+    def _profile_button_state(self):
+        """(texte du bouton, nom pour les lecteurs d'écran / infobulle)."""
+        store = self.identity_store
+        if is_anonymous(store) or not store.identities:
+            return "🕶", "Profil Nostr : anonyme (aucune clé exposée)"
+        ident = get_active_identity(store)
+        name = ((ident.label if ident else "") or "Profil").strip()
+        short = name if len(name) <= 14 else name[:13] + "…"
+        return f"👤 {short}", f"Profil Nostr : {name}"
+
+    def _refresh_profile_button(self) -> None:
+        btn = getattr(self, 'profile_btn', None)
+        if btn is None:
+            return
+        text, name = self._profile_button_state()
+        try:
+            btn.set_label(text)
+            btn.set_tooltip_text(name + " — cliquer pour changer")
+            self._a11y_name(btn, name)
+        except Exception:
+            pass
+
+    def _show_profile_menu(self, button):
+        menu = Gtk.Menu()
+        store = self.identity_store
+        anon = is_anonymous(store) or not store.identities
+        current = None if anon else get_active_identity(store)
+
+        def add(label, cb):
+            item = Gtk.MenuItem(label=label)
+            item.connect("activate", lambda *_: cb())
+            item.show()
+            menu.append(item)
+
+        for ident in store.identities:
+            npub = ident.npub or ""
+            short = (npub[:12] + "…" + npub[-4:]) if len(npub) > 20 else npub
+            mark = "✓ " if current is not None and ident.id == current.id else "    "
+            add(f"{mark}{ident.label or 'Profil'}  ({short})", lambda i=ident.id: self._set_nostr_profile(i))
+        add(("✓ " if anon else "    ") + "🕶 Anonyme : aucun profil, aucune clé exposée",
+            lambda: self._set_nostr_profile(ANON_ID))
+        sep = Gtk.SeparatorMenuItem()
+        sep.show()
+        menu.append(sep)
+        add("Créer ou importer un profil…", lambda: self.open_url_in_new_tab('pb://welcome'))
+        add("Gérer les identités…", self._show_identities_dialog)
+        _popup_menu(menu, button)
+
+    def _set_nostr_profile(self, ident_id: str) -> None:
+        """Change le profil Nostr utilisé partout (ou passe en mode anonyme)."""
+        set_active_identity(self.identity_store, ident_id)
+        try:
+            save_identity_store(self.base_dir, self.identity_store)
+        except Exception as e:
+            print('identity save failed:', e)
+        self._active_identity()
+        self._refresh_profile_button()
+        self._nostr_profile_changed()
+
+    def _nostr_profile_changed(self) -> None:
+        """window.nostr refait dans chaque onglet ; les pages internes et les jeux ProAppli sont rechargés."""
+        for tab in list(self._tabs):
+            try:
+                tab.install_nostr_scripts()
+                uri = tab.uri or ''
+                if uri.startswith('pb://') or any(fnmatch.fnmatch(uri, p) for p in NIP07_TRUSTED_PATTERNS):
+                    tab.load(uri) if uri.startswith('pb://') else tab.webview.reload()
+            except Exception as e:
+                print('nostr refresh failed:', e)
 
     def _ensure_default_identities(self):
         """Aucun compte n'est créé automatiquement.
@@ -3336,6 +3424,12 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
         self._a11y_name(self.shield_btn, "Protections de ce site, 0 élément bloqué")
         self.shield_btn.connect("clicked", self._show_site_menu)
         toolbar.pack_start(self.shield_btn, False, False, 0)
+
+        # Profil Nostr : choisir l'identité utilisée, ou rester anonyme (aucune clé exposée).
+        self.profile_btn = Gtk.Button(label="👤")
+        self.profile_btn.connect("clicked", self._show_profile_menu)
+        toolbar.pack_start(self.profile_btn, False, False, 0)
+        self._refresh_profile_button()
 
         self.yt_alt_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.yt_alt_label = Gtk.Label(label="Vidéo:")

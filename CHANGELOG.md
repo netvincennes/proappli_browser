@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## Non publié
 
+- **Profil Nostr dans la barre d'outils** (Linux et Windows) : le bouton 👤 affiche le profil utilisé et permet d'en
+  changer en un clic, ou de passer en **🕶 Anonyme** : aucun profil, aucune clé Nostr (rien n'est créé), les sites
+  reçoivent un refus sans même demander, les jeux ProAppli ne reçoivent aucune clé. Le choix est retenu ; les pages
+  internes et les jeux ouverts sont rechargés avec le nouveau profil.
 - **Paquets Linux** : `python3-cryptography` est déclaré comme dépendance (le navigateur ne démarre pas sans) ;
   `websockets`, `qrcode` et `Pillow` sont recommandés.
 

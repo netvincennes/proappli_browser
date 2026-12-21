@@ -238,7 +238,7 @@ def load_identity_store(base_dir: Path) -> IdentityStore:
                         to_encrypt = True
                     ids.append(ident)
             store = IdentityStore(active_id=str(data.get("active_id") or ""), identities=ids)
-            if store.identities and store.active_id not in {i.id for i in store.identities}:
+            if store.identities and store.active_id not in {i.id for i in store.identities} | {ANON_ID}:
                 store.active_id = store.identities[0].id
             if to_encrypt:      # profil d'une version précédente : clé enregistrée en clair
                 try:
@@ -309,7 +309,17 @@ def save_identity_store(base_dir: Path, store: IdentityStore) -> None:
             pass
 
 
+# Mode anonyme : aucun profil Nostr utilisé, ni par le navigateur ni pour les sites (aucune clé exposée).
+ANON_ID = "anon"
+
+
+def is_anonymous(store: IdentityStore) -> bool:
+    return store.active_id == ANON_ID
+
+
 def get_active_identity(store: IdentityStore) -> Optional[Identity]:
+    if store.active_id == ANON_ID:
+        return None
     for ident in store.identities:
         if ident.id == store.active_id:
             return ident
@@ -317,7 +327,7 @@ def get_active_identity(store: IdentityStore) -> Optional[Identity]:
 
 
 def set_active_identity(store: IdentityStore, ident_id: str) -> IdentityStore:
-    if any(i.id == ident_id for i in store.identities):
+    if ident_id == ANON_ID or any(i.id == ident_id for i in store.identities):
         store.active_id = ident_id
     return store
 

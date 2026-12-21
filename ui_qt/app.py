@@ -198,6 +198,31 @@ def QNetworkCookieCopy(c):
 class Host(gtkapp.PrivateBrowser):
     """Données et rendu des pages de la version GTK, sans aucune fenêtre GTK."""
 
+    # --- profil Nostr (bouton de la barre d'outils Qt) ---
+    def _refresh_profile_button(self) -> None:
+        btn = getattr(self._qt_window, 'profile_btn', None)
+        if btn is None:
+            return
+        text, name = self._profile_button_state()
+        btn.setText(text)
+        btn.setToolTip(name + ' — cliquer pour changer')
+        btn.setAccessibleName(name)
+
+    def _nostr_profile_changed(self) -> None:
+        """window.nostr refait (profils Qt) ; pages internes et jeux ProAppli rechargés."""
+        import fnmatch
+        w = self._qt_window
+        w._refresh_nostr_scripts()
+        for tab in list(self._tabs):
+            try:
+                uri = tab.uri or ''
+                if uri.startswith('pb://'):
+                    tab.load(uri)
+                elif any(fnmatch.fnmatch(uri, p) for p in gtkapp.NIP07_TRUSTED_PATTERNS):
+                    tab.view.reload()
+            except Exception as e:
+                print('nostr refresh failed:', e)
+
     def __init__(self, window: 'MainWindow'):  # pas de super().__init__ : aucune fenêtre GTK
         self._qt_window = window
         self.base_dir = gtkapp.BASE_DIR
@@ -810,6 +835,12 @@ class MainWindow(QMainWindow):
         self.shield.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.shield.clicked.connect(lambda: self.host._show_site_menu(gtk_qt.Widget(self.shield)))
         bar.addWidget(self.shield)
+        # Profil Nostr : choisir l'identité utilisée, ou rester anonyme (aucune clé exposée).
+        self.profile_btn = QToolButton()
+        self.profile_btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.profile_btn.clicked.connect(lambda: self.host._show_profile_menu(gtk_qt.Widget(self.profile_btn)))
+        bar.addWidget(self.profile_btn)
+        self.host._refresh_profile_button()
         act('🎮', 'Jeux', lambda: self.new_tab('pb://play'))
         act('🔑', 'Mots de passe', lambda: self.new_tab('pb://passwords'))
         self.downloads_action = act('⬇', 'Téléchargements', self.show_downloads, ['Ctrl+J'])

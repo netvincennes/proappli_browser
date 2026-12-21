@@ -21,7 +21,7 @@ sauf le SDK de jeux `pbgames.js`, sous **MIT** pour pouvoir l'intégrer dans n'i
 - Niveau de protection : Standard, Strict ou Off. HTTPS uniquement, nettoyage des paramètres de suivi dans les URL (utm, fbclid, gclid…).
 - Moteur de recherche au choix (DuckDuckGo, Startpage, Brave, Qwant), DNS DoH au choix (AdGuard ou personnalisé) pour les contrôles du navigateur.
 - Favoris, historique et statistiques stockés localement. Export et import en JSON ouvert. Effacement des données à la fermeture (option).
-- Nostr : identité locale, fil public (`pb://feed`), messages privés, petites annonces NIP-99 (`pb://ads`) avec géolocalisation approximative et calcul des distances hors ligne, contacts locaux avec score de confiance.
+- Nostr : bouton 👤 dans la barre d'outils pour changer de profil ou rester anonyme (aucune clé), identité locale, fil public (`pb://feed`), messages privés, petites annonces NIP-99 (`pb://ads`) avec géolocalisation approximative et calcul des distances hors ligne, contacts locaux avec score de confiance.
 - Radios web, vidéos (PeerTube, Odysee…), actualités RSS, météo, client mail, jeux (`pb://play`).
 - Lecteur PDF intégré (pdf.js sous Linux, lecteur de Chromium sous Windows) ; peut devenir le navigateur et le lecteur PDF par défaut.
 
