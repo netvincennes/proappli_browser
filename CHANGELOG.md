@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## Non publié
+## 0.4.2-beta — 2026-12-22
 
 - **Gestes VigiRing (bague connectée, optionnel)** : Paramètres › « Gestes VigiRing (bague) » avec deux choix
   explicites **ON — activer les gestes** et **OFF — désactiver les gestes** (sans dialogue « Valider »).
