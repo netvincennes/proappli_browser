@@ -74,6 +74,7 @@ class Settings:
     donation_portal_url: str = "https://billing.stripe.com/p/login/cNi6oHbGn9JW7ge93b9sk00"  # gérer / arrêter
     language: str = "auto"  # auto|fr|en (extensible)
     onboarding_done: bool = False  # assistant de démarrage affiché ?
+    gestures_enabled: bool = False  # gestes de la bague VigiRing (optionnel, socket locale)
     update_check: str = "ask"  # ask|on|off : vérifier les nouvelles versions (pb://update), demandé une fois
     update_dismissed: str = ""  # version dont le bandeau « nouvelle version » a été fermé
     whitelist: List[str] = field(default_factory=list)

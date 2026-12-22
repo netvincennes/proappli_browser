@@ -151,6 +151,7 @@ from ui_linux.passwords_ui import PASSWORDS_JS, PasswordsMixin  # noqa: E402
 from ui_linux.updates_ui import UpdatesMixin, _downloads_dir  # noqa: E402
 from ui_linux.pdf_view import PdfViewMixin  # noqa: E402
 from ui_linux import a11y  # noqa: E402
+from ui_linux.gestures import GESTURES_JS, GestureClient  # noqa: E402
 
 if not getattr(sys.modules.get('gi'), '_pb_stub', False):   # vrai GTK (pas la version Qt)
     a11y.patch_gtk_dialogs(Gtk)
@@ -380,6 +381,17 @@ class BrowserTab:
             None,
         )
         self.content_manager.add_script(feedback_script)
+        # Gestes VigiRing (optionnel) : fonction JS disponible dans chaque page.
+        try:
+            self.content_manager.add_script(WebKit2.UserScript(
+                GESTURES_JS,
+                WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                WebKit2.UserScriptInjectionTime.START,
+                None,
+                None,
+            ))
+        except Exception:
+            pass
 
         settings = self.webview.get_settings()
         settings.set_enable_developer_extras(False)
@@ -2866,8 +2878,14 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
         self.mail_status: dict[str, dict] = {}
         self.mail_full: dict[tuple, dict] = {}   # corps complets chargés à la demande (mémoire de session uniquement)
         self._fs_mode = False
+        self._gesture_client = None
 
         self._build_ui()
+        self._apply_gestures_setting()
+        try:
+            self.connect("destroy", lambda *_: self._gesture_client and self._gesture_client.stop())
+        except Exception:
+            pass
         # Build content filters only when explicitly enabled (can be slow/unstable on some systems)
         if self.filter_store_enabled:
             try:
@@ -4447,6 +4465,7 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
         add_item(m_settings, "Lire les PDF avec Private Browser...", self._default_pdf_dialog)
         add_item(m_settings, "Choisir le résolveur DNS (DoH)", self._choose_dns_resolver)
         add_item(m_settings, "Nettoyer les données à la fermeture (on/off)", self._toggle_clean_on_exit)
+        add_item(m_settings, "Gestes VigiRing (bague) : activer/désactiver", self._toggle_gestures)
         add_item(m_settings, "Identités / comptes (Nostr + I2P)...", self._show_identities_dialog)
         add_item(m_settings, "Comptes mail (IMAP / SMTP)...", self._mail_account_dialog)
         add_item(m_settings, "Enregistrer les paramètres", self._save_settings)
@@ -9739,7 +9758,7 @@ button.game-card{width:170px;padding:0;text-align:left;font:inherit}
             else:
                 logo_html = "<div class='radio-logo radio-logo-ph'>" + initial + "</div>"
             cards.append(
-                "<div class='radio-card'>"
+                "<div class='radio-card' tabindex='0' data-pb-toggle-audio='1'>"
                 "<div class='radio-top'>"
                 "<div class='radio-head'>" + logo_html + "<div class='radio-name'>" + name + "</div></div>"
                 "<div class='radio-actions'>" + flag_html +
@@ -13179,6 +13198,11 @@ document.addEventListener('play', function(e){
     def _quit(self):
         if not self.downloads_confirm_quit():
             return
+        if self._gesture_client is not None:
+            try:
+                self._gesture_client.stop()
+            except Exception:
+                pass
         if self.settings.clean_on_exit:
             self._clear_data_silent()
         self._save_settings_quiet()
@@ -13189,6 +13213,73 @@ document.addEventListener('play', function(e){
         self._save_settings_quiet()
         state = "ON" if self.settings.clean_on_exit else "OFF"
         self._message("Clean on exit", f"Clear browsing data on exit: {state}")
+
+    # --- Gestes VigiRing (bague connectée, optionnel) --------------------------------------------
+    def _apply_gestures_setting(self):
+        if getattr(self.settings, "gestures_enabled", False):
+            if self._gesture_client is None:
+                self._gesture_client = GestureClient(self._on_gesture_event)
+            try:
+                self._gesture_client.start()
+            except Exception:
+                pass
+        elif self._gesture_client is not None:
+            try:
+                self._gesture_client.stop()
+            except Exception:
+                pass
+
+    def _toggle_gestures(self):
+        self.settings.gestures_enabled = not bool(getattr(self.settings, "gestures_enabled", False))
+        self._save_settings_quiet()
+        self._apply_gestures_setting()
+        state = "ON" if self.settings.gestures_enabled else "OFF"
+        if self.settings.gestures_enabled:
+            detail = (
+                "Gestes de la bague : ON\n\n"
+                "CLIC (tap) : Espace (lecture/pause, activer)\n"
+                "ROTATION : Tab (élément suivant)\n"
+                "GRAND GESTE : Maj+Tab (élément précédent)\n\n"
+                "Le démon VigiRing doit être lancé (socket locale)."
+            )
+        else:
+            detail = "Gestes de la bague : OFF"
+        self._message("Gestes VigiRing", detail)
+
+    def _on_gesture_event(self, event):
+        if not getattr(self.settings, "gestures_enabled", False):
+            return
+        try:
+            GLib.idle_add(self._apply_gesture_event, event)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _gesture_action_for(gesture):
+        return {"tap": "space", "rotate": "next", "swipe": "prev"}.get(str(gesture or ""), "")
+
+    def _apply_gesture_event(self, event):
+        if not getattr(self.settings, "gestures_enabled", False):
+            return False
+        action = self._gesture_action_for(event.get("gesture"))
+        if not action:
+            return False
+        tab = self.current_tab()
+        if tab is None:
+            return False
+        try:
+            tab.webview.grab_focus()
+        except Exception:
+            pass
+        js = "window.__pbGesture && window.__pbGesture(" + repr(action) + ")"
+        try:
+            tab.webview.evaluate_javascript(js, -1, None, None, None, None, None)
+        except Exception:
+            try:
+                tab.webview.run_javascript(js, None, None, None)
+            except Exception:
+                pass
+        return False
 
     def _clear_data_silent(self):
         self.downloads_clear_history()

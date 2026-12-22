@@ -2,6 +2,15 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## Non publié
+
+- **Gestes VigiRing (bague connectée, optionnel)** : Paramètres › « Gestes VigiRing (bague) : activer/désactiver ».
+  Quand l'option est active et que le démon VigiRing tourne (socket locale `vigiring-gestures.sock`),
+  les gestes agissent dans la page active : **CLIC** (tap) = Espace (lecture/pause, activer, défiler),
+  **ROTATION** = Tab (élément suivant), **GRAND GESTE** = Maj+Tab (élément précédent). Un toast discret
+  confirme le geste. Sur `pb://music`, les cartes de webradios deviennent accessibles aux gestes :
+  rotation pour passer d'une radio à l'autre, clic pour lecture/pause.
+
 ## 0.4.1-beta — 2026-12-21
 
 - **Profil Nostr dans la barre d'outils** (Linux et Windows) : le bouton 👤 affiche le profil utilisé et permet d'en
