@@ -1301,8 +1301,25 @@ class BrowserTab:
                 pass
 
 
+def _mark_menu_items(menu):
+    """Marque tous les éléments (y compris sous-menus) pour un style lisible dans tous les thèmes."""
+    try:
+        for item in menu.get_children():
+            if isinstance(item, Gtk.MenuItem):
+                try:
+                    item.get_style_context().add_class('pb-menu-item')
+                except Exception:
+                    pass
+                sub = item.get_submenu()
+                if sub is not None:
+                    _mark_menu_items(sub)
+    except Exception:
+        pass
+
+
 def _popup_menu(menu, widget=None):
     try:
+        _mark_menu_items(menu)
         menu.show_all()
         ev = Gtk.get_current_event()
         by_keyboard = ev is None or ev.type in (Gdk.EventType.KEY_PRESS, Gdk.EventType.KEY_RELEASE)
@@ -4465,7 +4482,19 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
         add_item(m_settings, "Lire les PDF avec Private Browser...", self._default_pdf_dialog)
         add_item(m_settings, "Choisir le résolveur DNS (DoH)", self._choose_dns_resolver)
         add_item(m_settings, "Nettoyer les données à la fermeture (on/off)", self._toggle_clean_on_exit)
-        add_item(m_settings, "Gestes VigiRing (bague) : activer/désactiver", self._toggle_gestures)
+        m_gest = add_submenu(m_settings, "Gestes VigiRing (bague)")
+        gestures_on = bool(getattr(self.settings, "gestures_enabled", False))
+
+        def add_gesture_choice(label, enabled):
+            item = Gtk.CheckMenuItem(label=label)
+            item.set_draw_as_radio(True)
+            item.set_active(enabled == gestures_on)
+            item.connect("activate", lambda *_: self._set_gestures(enabled))
+            item.show()
+            m_gest.append(item)
+
+        add_gesture_choice("ON — activer les gestes", True)
+        add_gesture_choice("OFF — désactiver les gestes", False)
         add_item(m_settings, "Identités / comptes (Nostr + I2P)...", self._show_identities_dialog)
         add_item(m_settings, "Comptes mail (IMAP / SMTP)...", self._mail_account_dialog)
         add_item(m_settings, "Enregistrer les paramètres", self._save_settings)
@@ -13229,22 +13258,19 @@ document.addEventListener('play', function(e){
             except Exception:
                 pass
 
-    def _toggle_gestures(self):
-        self.settings.gestures_enabled = not bool(getattr(self.settings, "gestures_enabled", False))
+    def _set_gestures(self, enabled: bool):
+        enabled = bool(enabled)
+        self.settings.gestures_enabled = enabled
         self._save_settings_quiet()
         self._apply_gestures_setting()
-        state = "ON" if self.settings.gestures_enabled else "OFF"
-        if self.settings.gestures_enabled:
-            detail = (
-                "Gestes de la bague : ON\n\n"
-                "CLIC (tap) : Espace (lecture/pause, activer)\n"
-                "ROTATION : Tab (élément suivant)\n"
-                "GRAND GESTE : Maj+Tab (élément précédent)\n\n"
-                "Le démon VigiRing doit être lancé (socket locale)."
-            )
+        if enabled:
+            text = "Gestes VigiRing : ON — CLIC = Espace, ROTATION = Tab, GRAND GESTE = Maj+Tab (démon VigiRing requis)"
         else:
-            detail = "Gestes de la bague : OFF"
-        self._message("Gestes VigiRing", detail)
+            text = "Gestes VigiRing : OFF"
+        try:
+            self.status.set_text(text)
+        except Exception:
+            pass
 
     def _on_gesture_event(self, event):
         if not getattr(self.settings, "gestures_enabled", False):
@@ -13325,7 +13351,7 @@ document.addEventListener('play', function(e){
                 Gtk.StyleContext.remove_provider_for_screen(screen, old)
             except Exception:
                 pass
-        Gtk.StyleContext.add_provider_for_screen(screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        Gtk.StyleContext.add_provider_for_screen(screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
         self._theme_provider = provider
 
     def _page_style(self, extra_css: str = "") -> str:

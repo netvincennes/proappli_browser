@@ -218,9 +218,47 @@ menubar, menu, .menu, .popup {{
   color: {theme.text};
   border: {theme.border_width} solid {theme.border};
 }}
-menuitem:hover {{
+/* Sous-menus : forcer la couleur du texte et des accélérateurs, quel que soit le thème GTK.
+   La classe pb-menu-item est ajoutée à tous les éléments par _popup_menu(). */
+menu menuitem.pb-menu-item, .menu menuitem.pb-menu-item, .popup menuitem.pb-menu-item {{
+  background: transparent;
+  color: {theme.text};
+}}
+menu menuitem.pb-menu-item label, .menu menuitem.pb-menu-item label, .popup menuitem.pb-menu-item label,
+menu menuitem.pb-menu-item label:dir(ltr), menu menuitem.pb-menu-item label:dir(rtl),
+.menu menuitem.pb-menu-item label:dir(ltr), .menu menuitem.pb-menu-item label:dir(rtl),
+.popup menuitem.pb-menu-item label:dir(ltr), .popup menuitem.pb-menu-item label:dir(rtl),
+menu menuitem.pb-menu-item accellabel, .menu menuitem.pb-menu-item accellabel, .popup menuitem.pb-menu-item accellabel {{
+  color: {theme.text};
+}}
+menu menuitem.pb-menu-item:hover, .menu menuitem.pb-menu-item:hover, .popup menuitem.pb-menu-item:hover {{
   background: {theme.accent};
   color: {theme.accent_text};
+}}
+/* « > » est indispensable : le sous-menu est un descendant du menuitem parent.
+   Sans lui, survoler « Fichier » colorait en blanc TOUS les libellés de son sous-menu. */
+menu menuitem.pb-menu-item:hover > label, .menu menuitem.pb-menu-item:hover > label, .popup menuitem.pb-menu-item:hover > label,
+menu menuitem.pb-menu-item:hover > label:dir(ltr), menu menuitem.pb-menu-item:hover > label:dir(rtl),
+.menu menuitem.pb-menu-item:hover > label:dir(ltr), .menu menuitem.pb-menu-item:hover > label:dir(rtl),
+.popup menuitem.pb-menu-item:hover > label:dir(ltr), .popup menuitem.pb-menu-item:hover > label:dir(rtl),
+menu menuitem.pb-menu-item:hover > accellabel, .menu menuitem.pb-menu-item:hover > accellabel, .popup menuitem.pb-menu-item:hover > accellabel {{
+  color: {theme.accent_text};
+}}
+menu menuitem.pb-menu-item:disabled > label, .menu menuitem.pb-menu-item:disabled > label, .popup menuitem.pb-menu-item:disabled > label,
+menu menuitem.pb-menu-item:disabled > label:dir(ltr), menu menuitem.pb-menu-item:disabled > label:dir(rtl),
+.menu menuitem.pb-menu-item:disabled > label:dir(ltr), .menu menuitem.pb-menu-item:disabled > label:dir(rtl),
+.popup menuitem.pb-menu-item:disabled > label:dir(ltr), .popup menuitem.pb-menu-item:disabled > label:dir(rtl) {{
+  color: {theme.muted};
+}}
+menu menuitem.pb-menu-item arrow, .menu menuitem.pb-menu-item arrow, .popup menuitem.pb-menu-item arrow {{
+  color: {theme.text};
+}}
+menu menuitem.pb-menu-item:hover > arrow, .menu menuitem.pb-menu-item:hover > arrow, .popup menuitem.pb-menu-item:hover > arrow {{
+  color: {theme.accent_text};
+}}
+menu separator, .menu separator, .popup separator {{
+  background: {theme.border};
+  min-height: 1px;
 }}
 treeview {{
   background: {theme.sidebar};
@@ -267,7 +305,7 @@ button.sidebar-newtab:hover {{
 label {{
   color: {theme.text};
 }}
-button:active label, button:checked label, menuitem:hover label, menuitem:hover accellabel,
+button:active label, button:checked label, menuitem:hover > label, menuitem:hover > accellabel,
 treeview:selected, row:selected label {{
   color: {theme.accent_text};
 }}
@@ -294,7 +332,7 @@ def _gtk_high_contrast_css(theme: Theme) -> str:
 * {{ box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; }}
 button, entry, treeview, menu, .menu, .popup {{ border-width: 2px; border-color: {theme.border}; }}
 button:hover, menuitem:hover, row:hover {{ background: {theme.accent}; color: {theme.accent_text}; }}
-button:hover label, menuitem:hover label {{ color: {theme.accent_text}; }}
+button:hover label, menuitem:hover > label {{ color: {theme.accent_text}; }}
 button:focus, entry:focus, treeview:focus, list:focus, row:focus, combobox:focus, checkbutton:focus {{
   outline-width: 3px;
 }}
