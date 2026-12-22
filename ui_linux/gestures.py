@@ -26,11 +26,10 @@ GESTURES_JS = r"""
   } catch (e) {}
   var lastFocus = null;
   function focusables() {
-    var sel = 'a[href], button, input, select, textarea, audio[controls], video[controls], summary, [tabindex]:not([tabindex="-1"])';
+    var sel = 'a[href], button, input, select, textarea, audio[controls], video[controls], summary, [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
     return Array.prototype.filter.call(document.querySelectorAll(sel), function (el) {
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
-      if (el.classList && el.classList.contains('radio-del')) return false;
-      if ((el.tagName || '').toLowerCase() === 'audio' && el.closest && el.closest('[data-pb-toggle-audio]')) return false;
+      if (el.tabIndex < 0) return false;
       var r = el.getBoundingClientRect();
       return r.width > 0 || r.height > 0;
     });
@@ -63,13 +62,28 @@ GESTURES_JS = r"""
       var list = focusables();
       if (!list.length) { toast('Aucun élément'); return; }
       var cur = document.activeElement;
+      var dir = (action === 'next') ? 1 : -1;
       var idx = list.indexOf(cur);
-      var nxt;
-      if (idx < 0) {
-        var pref = document.querySelector('.radio-grid .radio-card') || list[0];
-        if (action === 'next') nxt = pref;
-        else nxt = list[list.length - 1];
-      } else nxt = list[(idx + (action === 'next' ? 1 : -1) + list.length) % list.length];
+      var nxt = null;
+      if (idx >= 0) {
+        nxt = list[(idx + dir + list.length) % list.length];
+      } else if (cur && cur !== document.body && cur !== document.documentElement && cur.compareDocumentPosition) {
+        // Le focus clavier est sur un élément hors liste (ou dans un shadow DOM) :
+        // on repart de sa position réelle dans le document, comme le ferait Tab.
+        if (dir > 0) {
+          for (var i = 0; i < list.length; i++) {
+            if (cur.compareDocumentPosition(list[i]) & Node.DOCUMENT_POSITION_FOLLOWING) { nxt = list[i]; break; }
+          }
+          if (!nxt) nxt = list[0];
+        } else {
+          for (var j = 0; j < list.length; j++) {
+            if (cur.compareDocumentPosition(list[j]) & Node.DOCUMENT_POSITION_PRECEDING) { nxt = list[j]; }
+          }
+          if (!nxt) nxt = list[list.length - 1];
+        }
+      } else {
+        nxt = dir > 0 ? list[0] : list[list.length - 1];
+      }
       try { nxt.focus({preventScroll: true}); } catch (e) { try { nxt.focus(); } catch (e2) {} }
       try { nxt.scrollIntoView({block: 'nearest', inline: 'nearest'}); } catch (e) {}
       mark(nxt);

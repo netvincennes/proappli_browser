@@ -8,8 +8,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   explicites **ON — activer les gestes** et **OFF — désactiver les gestes** (sans dialogue « Valider »).
   Quand l'option est active et que le démon VigiRing tourne (socket locale `vigiring-gestures.sock`),
   les gestes agissent dans la page active : **CLIC** (tap) = Espace (lecture/pause, activer, défiler),
-  **ROTATION** = Tab (élément suivant), **GRAND GESTE** = Maj+Tab (élément précédent). Un toast discret
-  confirme le geste. Sur `pb://music`, les cartes de webradios deviennent accessibles aux gestes :
+  **ROTATION** = Tab (élément suivant), **GRAND GESTE** = Maj+Tab (élément précédent), en partant du focus
+  clavier actuel et dans l'ordre de tabulation réel de la page. Un toast discret confirme le geste. Sur `pb://music`, les cartes de webradios deviennent accessibles aux gestes :
   rotation pour passer d'une radio à l'autre, clic pour lecture/pause.
 - **Menus et sous-menus lisibles dans tous les thèmes** : correction du texte blanc sur fond blanc dans les
   sous-menus (règle `menuitem:hover` limitée au libellé direct, classe `pb-menu-item` et priorité du thème
