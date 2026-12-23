@@ -263,6 +263,7 @@ python3 -m ui_linux.app
     les navigateurs installés y cherchent leurs mises à jour.
   - `_apt/` : dépôt APT signé (Debian, Ubuntu, Mint), commun avec Proappli Office. Réservé aux `.deb`, rempli
     seulement par les scripts du projet `proappli_apt`, dont le `README.md` est la référence de cette organisation.
+    La clé GPG de signature du dépôt et ces scripts sont sauvegardés dans le dépôt privé `proappli-android-signing`, dossier `apt/`.
   - `_resources/download/` (sans « s ») : ancien dossier, à ne plus utiliser.
   - Ordre : installeurs et sommes, dépôt APT, contrôle en ligne, page `desktop.php`, puis l'annonce signée en dernier.
 - GitHub code source : `https://github.com/netvincennes/proappli_browser`
