@@ -4,6 +4,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## 0.4.3-beta — 2026-12-23
 
+- **Mises à jour** : si la dernière vérification a échoué (réseau, serveur), la page `pb://update` n'affiche plus « Vous avez la dernière version » : elle montre l'erreur, avec sa cause précise.
 - **Partage d'une page sur Nostr** (Linux et Windows) : menu Fichier / Édition › « Partager sur Nostr » ouvre une nouvelle note dans `pb://feed` avec le titre et l'URL de la page courante (le bouton « Copier l'URL de la page » existait déjà dans Édition).
 
 ## 0.4.2-beta — 2026-12-22

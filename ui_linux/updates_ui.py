@@ -168,6 +168,9 @@ class UpdatesMixin:
                 link = info.page or 'https://proappli.com'
                 body.append(f"<p>{e(tr('Pas de mise à jour automatique pour ce système :', 'No automatic update for this system:'))} "
                             f"<a href='{e(link, quote=True)}' target='_blank' rel='noopener'>{e(tr('page de téléchargement', 'download page'))}</a>.</p>")
+        elif st.get('last_error') and job.get('state') != 'error':
+            body.append(f"<p class='err'>⚠ {e(st['last_error'])}</p>"
+                        f"<p>{e(tr('La dernière vérification a échoué : on ne peut pas dire si vous avez la dernière version.', 'The last check failed: it is not known whether you have the latest version.'))}</p>")
         elif mode == 'on' or job.get('checked'):
             body.append(f"<p>✓ {e(tr('Vous avez la dernière version.', 'You have the latest version.'))}</p>")
 

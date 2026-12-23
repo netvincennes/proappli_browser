@@ -170,7 +170,7 @@ def fetch_manifest(timeout: float = 15.0) -> UpdateInfo:
     except UpdateError:
         raise
     except Exception as exc:
-        raise UpdateError(f'Impossible de joindre le serveur de mises à jour ({exc.__class__.__name__}).') from exc
+        raise UpdateError(f'Impossible de joindre le serveur de mises à jour ({exc.__class__.__name__}: {getattr(exc, "reason", exc)}).') from exc
     if len(raw) > MAX_MANIFEST:
         raise UpdateError('Fichier de mise à jour trop gros.')
     return verify_manifest(raw)
