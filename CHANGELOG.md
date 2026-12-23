@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## Non publié
+## 0.4.3-beta — 2026-12-23
 
 - **Partage d'une page sur Nostr** (Linux et Windows) : menu Fichier / Édition › « Partager sur Nostr » ouvre une nouvelle note dans `pb://feed` avec le titre et l'URL de la page courante (le bouton « Copier l'URL de la page » existait déjà dans Édition).
 
