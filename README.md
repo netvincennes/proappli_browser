@@ -33,6 +33,13 @@ Téléchargez le `.deb` de la [dernière version](https://github.com/netvincenne
 sudo apt install ./private-browser_<version>_all.deb
 ```
 
+Ou par le dépôt APT de ProAppli, pour recevoir les nouvelles versions avec les mises à jour du système : installez une fois
+[proappli-depot.deb](https://proappli.com/_apt/proappli-depot.deb), puis :
+
+```bash
+sudo apt update && sudo apt install private-browser
+```
+
 Ou depuis les sources :
 
 ```bash

@@ -257,7 +257,14 @@ python3 -m ui_linux.app
 - Build local validé dans ce projet : paquet Debian (`.deb`) + installeur Windows NSIS expérimental + zip source Windows.
 - Version buildée : **0.1.2** (artefacts `dist/private-browser_0.1.2_*`).
 - Fedora `.rpm` : script/spec à prévoir (pas construit sur cette machine au moment du dernier passage).
-- Les artefacts sont publiés via les dossiers de téléchargement du site proappli.com (`_resources/download/`).
+- Publication sur proappli.com, un dossier par usage :
+  - `_resources/downloads/` : tous les installeurs (`.deb`, `.rpm`, `.flatpak`, `.exe`, `.apk`), les sommes `SHA256SUMS-….txt`
+    et les annonces signées `pb-update.json` (Linux, Windows) et `pb-update-android.json`. Ne pas déplacer ce dossier :
+    les navigateurs installés y cherchent leurs mises à jour.
+  - `_apt/` : dépôt APT signé (Debian, Ubuntu, Mint), commun avec Proappli Office. Réservé aux `.deb`, rempli
+    seulement par les scripts du projet `proappli_apt`, dont le `README.md` est la référence de cette organisation.
+  - `_resources/download/` (sans « s ») : ancien dossier, à ne plus utiliser.
+  - Ordre : installeurs et sommes, dépôt APT, contrôle en ligne, page `desktop.php`, puis l'annonce signée en dernier.
 - GitHub code source : `https://github.com/netvincennes/proappli_browser`
 
 ## 10. Roadmap (résumé)
