@@ -8944,6 +8944,8 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 .wx-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .wx-chip{display:inline-block;padding:8px 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:13px}
 .wx-chip:hover{border-color:var(--accent);text-decoration:none}
+.wx-chip.cur{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 16%, var(--surface2));font-weight:700}
+.wx-chip a{color:inherit;text-decoration:none}.wx-chip .wx-del{opacity:.6;margin-left:4px;padding:0 4px}.wx-chip .wx-del:hover{opacity:1;color:#d33}
 .wx-empty{padding:28px 10px;text-align:center}
 .wx-empty .big{font-size:54px;line-height:1.1;margin-bottom:10px}
 .wx-note{color:var(--muted)}
@@ -9081,6 +9083,33 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
                      + "&lat=" + str(c["latitude"]) + "&lon=" + str(c["longitude"]))
             preset_links.append("<a class='wx-chip' href='" + html.escape(p_url) + "'>" + html.escape(str(c["name"])) + "</a>")
 
+        from core import weather as _wx
+        saved = list(prefs.get("saved") or [])
+        cur_lat, cur_lon = prefs.get("latitude"), prefs.get("longitude")
+        saved_links = []
+        for i, c in enumerate(saved):
+            p_url = ("pb://action/weather-set-place?name=" + quote(str(c["name"]), safe="")
+                     + "&lat=" + str(c["latitude"]) + "&lon=" + str(c["longitude"]))
+            is_cur = cur_lat is not None and _wx.same_place(c, cur_lat, cur_lon)
+            short = str(c["name"]).split(",")[0]
+            saved_links.append(
+                "<span class='wx-chip" + (" cur" if is_cur else "") + "'>"
+                "<a href='" + html.escape(p_url) + "' title='" + html.escape(str(c["name"]), quote=True) + "'"
+                + (" aria-current='true'" if is_cur else "") + ">" + ("★ " if is_cur else "") + html.escape(short) + "</a>"
+                " <a class='wx-del' href='pb://action/weather-del-place?i=" + str(i) + "' title='Retirer cette ville' "
+                "aria-label='Retirer " + html.escape(short, quote=True) + "'>×</a></span>")
+        can_save = (cur_lat is not None and cur_lon is not None and bool(place)
+                    and not any(_wx.same_place(c, cur_lat, cur_lon) for c in saved))
+        save_btn = ("<a href='pb://action/weather-save-place'><button type='button'>★ Enregistrer « "
+                    + html.escape(place.split(",")[0]) + " »</button></a>") if can_save else ""
+        mine_html = (
+            "<div class='box'>"
+            "<div class='wx-section-title'><h2>Mes villes</h2><span class='note'>Un clic pour changer de ville · la dernière ville choisie est conservée</span></div>"
+            + ("<div class='wx-chips'>" + "".join(saved_links) + "</div>" if saved_links else
+               "<p class='note'>Aucune ville enregistrée. Affichez une ville puis cliquez sur « Enregistrer ».</p>")
+            + ("<p style='margin-top:12px'>" + save_btn + "</p>" if save_btn else "")
+            + "</div>")
+
         age_txt = ""
         if snap:
             age_txt = "Cache local : mis à jour il y a " + str(age_minutes(snap)) + " min."
@@ -9099,8 +9128,10 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 
 """ + "\n".join(parts) + """
 
+""" + mine_html + """
+
 <div class='box'>
-  <div class='wx-section-title'><h2>Changer de ville</h2><span class='note'>Recherche locale enregistrée sur cet appareil</span></div>
+  <div class='wx-section-title'><h2>Ajouter ou changer de ville</h2><span class='note'>Recherche locale enregistrée sur cet appareil</span></div>
   <form method='GET' action='pb://action/weather-set-city'>
     <div class='wx-search'>
       <div class='field'>
@@ -10799,6 +10830,20 @@ document.addEventListener('play', function(e){
                 status=status or 'sold',
                 query=q,
             )
+            return
+        if action in ('weather-save-place', 'weather-del-place'):
+            from core import weather as _wx
+            prefs = load_weather_prefs(self.base_dir)
+            if action == 'weather-save-place':
+                changed = _wx.save_current_place(prefs)
+            else:
+                try:
+                    changed = _wx.remove_saved_place(prefs, int(qs.get('i', [''])[0]))
+                except (TypeError, ValueError):
+                    changed = False
+            if changed:
+                save_weather_prefs(self.base_dir, prefs)
+            self.open_url('pb://weather')
             return
         if action == 'weather-set-place':
             name = (qs.get('name', [''])[0] or '').strip()

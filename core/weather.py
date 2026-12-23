@@ -31,7 +31,9 @@ DEFAULT_PREFS: Dict[str, object] = {
     "latitude": None,
     "longitude": None,
     "resolved_query": "",
+    "saved": [],   # villes enregistrées : [{"name", "latitude", "longitude"}]
 }
+MAX_SAVED = 30
 
 # Quelques villes prêtes à cliquer (aucune géolocalisation IP, aucun GPS).
 PRESET_CITIES: List[Dict[str, object]] = [
@@ -106,7 +108,60 @@ def load_prefs(base_dir: Path) -> Dict[str, object]:
     data["query"] = str(data.get("query") or "").strip()
     data["label"] = str(data.get("label") or "").strip()
     data["resolved_query"] = str(data.get("resolved_query") or "").strip()
+    data["saved"] = clean_saved(data.get("saved"))
     return data
+
+
+def clean_saved(raw: object) -> List[Dict[str, object]]:
+    """Liste de villes enregistrées, nettoyée (types, doublons, taille)."""
+    out: List[Dict[str, object]] = []
+    if not isinstance(raw, list):
+        return out
+    for it in raw:
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name") or "").strip()
+        try:
+            lat, lon = float(it.get("latitude")), float(it.get("longitude"))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            continue
+        if not name or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        if any(same_place(o, lat, lon) for o in out):
+            continue
+        out.append({"name": name[:120], "latitude": lat, "longitude": lon})
+        if len(out) >= MAX_SAVED:
+            break
+    return out
+
+
+def same_place(item: Dict[str, object], lat: object, lon: object) -> bool:
+    try:
+        return (abs(float(item["latitude"]) - float(lat)) < 0.01  # type: ignore[arg-type]
+                and abs(float(item["longitude"]) - float(lon)) < 0.01)  # type: ignore[arg-type]
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def save_current_place(prefs: Dict[str, object]) -> bool:
+    """Ajoute la ville affichée à la liste. False si inconnue (pas encore résolue) ou déjà présente."""
+    lat, lon = prefs.get("latitude"), prefs.get("longitude")
+    name = str(prefs.get("label") or prefs.get("query") or "").strip()
+    saved = clean_saved(prefs.get("saved"))
+    if lat is None or lon is None or not name or any(same_place(o, lat, lon) for o in saved) or len(saved) >= MAX_SAVED:
+        return False
+    saved.append({"name": name, "latitude": float(lat), "longitude": float(lon)})  # type: ignore[arg-type]
+    prefs["saved"] = saved
+    return True
+
+
+def remove_saved_place(prefs: Dict[str, object], index: int) -> bool:
+    saved = clean_saved(prefs.get("saved"))
+    if not 0 <= index < len(saved):
+        return False
+    del saved[index]
+    prefs["saved"] = saved
+    return True
 
 
 def save_prefs(base_dir: Path, prefs: Dict[str, object]) -> None:
