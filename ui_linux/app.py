@@ -4398,12 +4398,14 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
         add_item(m_file, "Imprimer...", self._print_page)
         add_item(m_file, "Exporter en PDF...", self._export_page_pdf)
         add_item(m_file, "Enregistrer la page (snapshot MHTML)...", self._save_page_snapshot)
+        add_item(m_file, "Partager sur Nostr (nouvelle note)...", self._share_page_nostr)
         add_item(m_file, "Fermer l'onglet", self._close_current_tab)
         add_item(m_file, "Quitter", self._quit)
 
         # Édition
         m_edit = add_submenu(menu, "Édition")
         add_item(m_edit, "Copier l'URL de la page", self._copy_current_url)
+        add_item(m_edit, "Partager la page sur Nostr...", self._share_page_nostr)
         add_item(m_edit, "Définir la page actuelle comme accueil", self._set_home_current)
 
         # Affichage
@@ -7056,6 +7058,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
         """Fil public Nostr : notes, republications, articles NIP-23, annonces, abonnements."""
         lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
         q = dict(query or {})
+        prefill_msg = str(q.get("msg") or "").strip()
         from core import nostr_client as nc
         from core import nostr_feed as nf
         from core import follows as fl
@@ -7402,7 +7405,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
                          f"<input type='hidden' name='mode' value='{html.escape(mode, quote=True)}'>" +
                          reply_fields + kind_select + art_fields +
                          "<label for='fp-msg'>" + html.escape(tr('Message', 'Message')) + "</label>"
-                         "<textarea id='fp-msg' name='msg' required placeholder='" + html.escape(tr('Écrivez ici…', 'Write here…'), quote=True) + "'></textarea>"
+                         "<textarea id='fp-msg' name='msg' required placeholder='" + html.escape(tr('Écrivez ici…', 'Write here…'), quote=True) + "'>" + html.escape(prefill_msg) + "</textarea>"
                          "<div class='row' style='margin-top:8px'>"
                          "<button class='btn primary' type='submit'>" + html.escape(tr('Publier', 'Publish')) + "</button>"
                          "<a class='mini-btn' href='pb://feed?mode=ads&compose=1'>" + html.escape(tr('🏷️ Publier une annonce', '🏷️ Publish a listing')) + "</a>"
@@ -11663,6 +11666,16 @@ document.addEventListener('play', function(e){
         clipboard.set_text(tab.uri, -1)
         clipboard.store()
         self.update_status()
+
+    def _share_page_nostr(self):
+        """Ouvre une nouvelle note dans le fil avec le titre et l'URL de la page courante."""
+        tab = self.current_tab()
+        if not tab or not (tab.uri or '').startswith(('http://', 'https://')):
+            self._message("Partager sur Nostr", "Aucune page web à partager.")
+            return
+        title = (getattr(tab, 'title', '') or '').strip()
+        text = (title + "\n" + tab.uri) if title and title != tab.uri else tab.uri
+        self.open_url('pb://feed?compose=1&msg=' + quote(text, safe=''))
 
     def _open_profile_folder(self):
         folder = self.base_dir / "profiles" / "default"
