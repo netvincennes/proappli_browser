@@ -9,3 +9,6 @@ exports/
 # Bundled binaries (ffmpeg etc.), not committed
 bin/*
 !bin/README.md
+
+# pdf.js : son dossier build/ fait partie du lecteur PDF et doit être versionné
+!ui_linux/pdfjs/build/
