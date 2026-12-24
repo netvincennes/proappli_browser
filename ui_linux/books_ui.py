@@ -331,7 +331,7 @@ class BooksMixin:
         r = s['results'][i]
         it = self._books().find_ref(r['ref'])
         if it and it.get('file'):
-            out = self._icon_link(esc(self._book_link(it)), 'read', f"{tr('Lire', 'Read')} : {r['title']}")
+            out = self._icon_link(self._book_link(it).replace('&', '&amp;'), 'read', f"{tr('Lire', 'Read')} : {r['title']}")
         elif i in s['busy']:
             return f"<span tabindex='-1'>{esc(tr('Téléchargement…', 'Downloading…'))}</span>"
         elif r['get']:
@@ -646,6 +646,7 @@ class BooksMixin:
 
     @staticmethod
     def _book_link(it: dict, ch=None, p=None) -> str:
+        """Adresse de lecture. Dans un href : ne pas passer par esc(), qui neutralise « pb:// »."""
         pos = it.get('pos') or [0, 0]
         ch, p = pos[0] if ch is None else ch, (pos[1] if ch is None else 0) if p is None else p
         return f"pb://books?read={it['id']}&ch={_int(ch)}" + (f'&p={_int(p)}' if p else '')
@@ -734,6 +735,8 @@ class BooksMixin:
             f"<strong>{esc(tr('oui', 'yes') if lib.prefs['auto_epub'] else tr('non', 'no'))}</strong> "
             f"{self._book_btn('book-auto', tr('Changer', 'Change'), tr('ajout automatique', 'automatic adding'), ident='b-auto')}</p>"
             f"<p class='note'>{esc(tr('Vos livres restent sur cet ordinateur. Un fichier protégé par un verrou numérique (DRM) ne peut pas être lu ici.', 'Your books stay on this computer. DRM-protected files cannot be read here.'))}</p></section>")
+        sites = 'Sci-Hub, Library Genesis, Anna’s Archive, UbuWeb'
+        body.append(f"<p class='note' id='not-related' style='text-align:center'>{esc(tr(f'Sans lien avec {sites} ou The Pirate Bay.', f'Not related to {sites}, or The Pirate Bay.'))}</p>")
         return self._books_html(lang, tr('Livres', 'Books'), ''.join(body), '')
 
     def _books_row(self, it, names, lang) -> str:
@@ -748,7 +751,7 @@ class BooksMixin:
         acts, more = '', ''
         if it.get('file'):
             go = tr('Continuer la lecture', 'Continue reading') if pos != [0, 0] else tr('Lire', 'Read')
-            acts = self._icon_link(esc(self._book_link(it)), 'read', f"{go} : {title}", ident='b-' + ident)
+            acts = self._icon_link(self._book_link(it).replace('&', '&amp;'), 'read', f"{go} : {title}", ident='b-' + ident)
             more = ''.join(self._icon_btn(f'book-export?id={ident}&as={k}', 'saveas', f"{label} : {title}") for k, label in (
                 ('txt', tr('Enregistrer en texte (TXT)', 'Save as text (TXT)')),
                 ('html', tr('Enregistrer en page web (HTML)', 'Save as web page (HTML)')),

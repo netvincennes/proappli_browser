@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.5.1-beta — 2026-12-24
+
+- **Livres** : le bouton « Lire » de « Mes livres » ouvre de nouveau le livre ; mention « Sans lien avec Sci-Hub, Library Genesis… » en bas de la page.
+- **Boutons en icônes** (livres et fichiers texte, Linux et Windows) : modifier, enregistrer, enregistrer sous, imprimer, lire, partie précédente/suivante, ajouter à Mes livres, marque-pages, affichage/code, fichier d'origine, favoris, supprimer, etc. Le texte traduit (français ou anglais selon la langue des paramètres) reste dans `title` et `aria-label`.
+
 ## 0.5.0-beta — 2026-12-24
 
 - **Livres (`pb://books`, Ctrl+Maj+B)**, Linux et Windows :
@@ -14,7 +19,6 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   - lecture simple : taille, police, couleurs, largeur ; sommaire ; impression d'une partie ou du livre entier ;
   - lecture à voix haute sans Internet : Piper si une voix est installée, sinon espeak-ng ; voix du système sous Windows ;
   - tout au clavier et avec un lecteur d'écran (raccourcis dans la page et avec F1).
-- **Boutons en icônes** (livres et fichiers texte, Linux et Windows) : modifier, enregistrer, enregistrer sous, imprimer, lire, partie précédente/suivante, ajouter à Mes livres, marque-pages, affichage/code, fichier d'origine, favoris, supprimer, etc. Le texte traduit (français ou anglais selon la langue des paramètres) reste dans `title` et `aria-label`.
 - **Fichiers texte (.txt, .md, .log)**, Linux et Windows : affichés dans une page avec barre d'outils — lecture à voix haute,
   modification, enregistrer, enregistrer sous, imprimer, « Mes livres », marque-pages, affichage exact (colonnes, code), fichier d'origine.
   Le codage et les fins de ligne d'un fichier local sont gardés ; une question est posée avant de fermer un texte non enregistré.
