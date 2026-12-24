@@ -62,8 +62,9 @@ class DownloadsMixin:
             return
         self._downloads().finish(it, state, error)
         self._dl_cancels.pop(it.id, None)
+        added = state == DONE and self.books_on_download(it.path, it.private)     # EPUB : prêt à lire
         lang = self._effective_lang()
-        self._announce({DONE: '✓ ' + _t(lang, 'Téléchargé : ', 'Downloaded: '),
+        added or self._announce({DONE: '✓ ' + _t(lang, 'Téléchargé : ', 'Downloaded: '),
                         CANCELLED: '✕ ' + _t(lang, 'Téléchargement annulé : ', 'Download cancelled: ')}.get(
                             state, '✕ ' + _t(lang, 'Échec du téléchargement : ', 'Download failed: ')) + it.name)
         self._dl_refresh_pages()
@@ -138,6 +139,8 @@ class DownloadsMixin:
 
     def downloads_confirm_quit(self) -> bool:
         """Vrai si l'on peut fermer le navigateur."""
+        if not self.text_confirm_quit():
+            return False
         n = len(self._downloads().active())
         if not n:
             return True
@@ -158,6 +161,9 @@ class DownloadsMixin:
             self.dl_end(it, CANCELLED)
             if cancel:
                 cancel()
+            return True
+        if action == 'dl-read' and it and it.state == DONE:
+            (self.books_open_file if it.path.lower().endswith('.epub') else self.text_open_file)(it.path)
             return True
         if action in ('dl-open', 'dl-folder') and it and it.state == DONE:
             p = Path(it.path)
@@ -214,7 +220,9 @@ class DownloadsMixin:
             else:
                 buttons = ''
                 if it.state == DONE and Path(it.path).exists():
-                    buttons = btn('dl-open', it, tr('Ouvrir', 'Open')) + ' ' + btn('dl-folder', it, tr('Dossier', 'Folder')) + ' '
+                    if it.path.lower().endswith(('.epub', '.txt', '.md', '.log')):
+                        buttons = btn('dl-read', it, tr('Lire', 'Read')) + ' '
+                    buttons += btn('dl-open', it, tr('Ouvrir', 'Open')) + ' ' + btn('dl-folder', it, tr('Dossier', 'Folder')) + ' '
                 elif it.state != DONE and source and not it.private:
                     buttons = btn('dl-retry', it, tr('Réessayer', 'Retry')) + ' '
                 buttons += btn('dl-remove', it, tr('Retirer', 'Remove'))

@@ -2,6 +2,24 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.5.0-beta — 2026-12-24
+
+- **Livres (`pb://books`, Ctrl+Maj+B)**, Linux et Windows :
+  - recherche dans les catalogues libres (Projet Gutenberg, Wikisource, Internet Archive), dans la recherche de livres de
+    ProAppli Search ou avec un autre moteur ; liens vers Amazon, Fnac, Kobo, Les Libraires, Gallica, Google Livres, WorldCat
+    (rien n'est envoyé à ces sites avant le clic, aucun lien rémunéré) ;
+  - boutons directs vers les formats proposés (PDF, TXT, Kindle, DAISY, MP3, lecture en ligne), avec leur taille ;
+  - bibliothèque locale : favoris, dossiers, reprise de la lecture ; fichiers EPUB, TXT et HTML ; un clic sur un EPUB,
+    sur n'importe quel site, l'ajoute et l'ouvre (réglable, jamais depuis un onglet privé) ; conversion en texte ou en page web ;
+  - lecture simple : taille, police, couleurs, largeur ; sommaire ; impression d'une partie ou du livre entier ;
+  - lecture à voix haute sans Internet : Piper si une voix est installée, sinon espeak-ng ; voix du système sous Windows ;
+  - tout au clavier et avec un lecteur d'écran (raccourcis dans la page et avec F1).
+- **Fichiers texte (.txt, .md, .log)**, Linux et Windows : affichés dans une page avec barre d'outils — lecture à voix haute,
+  modification, enregistrer, enregistrer sous, imprimer, « Mes livres », marque-pages, affichage exact (colonnes, code), fichier d'origine.
+  Le codage et les fins de ligne d'un fichier local sont gardés ; une question est posée avant de fermer un texte non enregistré.
+- **Traduire et interroger une IA** sur un texte ou un livre : IA locale (Ollama, si installé), rien n'est envoyé sur Internet.
+  Google Traduction seulement après confirmation ; copie du passage pour une autre IA.
+
 ## 0.4.3-beta — 2026-12-23
 
 - **Météo (`pb://weather`) : « Mes villes »** — liste de villes enregistrées (jusqu'à 30) : un clic pour changer de ville, « ★ Enregistrer » pour ajouter la ville affichée, « × » pour en retirer une. La dernière ville choisie reste en mémoire et s'affiche à la prochaine ouverture. Stockage local dans `weather.json` (clé `saved`) ; les anciens fichiers restent lisibles.

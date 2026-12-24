@@ -146,10 +146,12 @@ from core.nostr import (  # noqa: E402
 )
 from core.avatars import DEFAULT_AVATAR_STYLE, generate_avatar, render_avatar_svg  # noqa: E402
 from core.privacy import clean_url  # noqa: E402
+from ui_linux.books_ui import BooksMixin  # noqa: E402
 from ui_linux.downloads_ui import DownloadsMixin  # noqa: E402
 from ui_linux.passwords_ui import PASSWORDS_JS, PasswordsMixin  # noqa: E402
 from ui_linux.updates_ui import UpdatesMixin, _downloads_dir  # noqa: E402
 from ui_linux.pdf_view import PdfViewMixin  # noqa: E402
+from ui_linux.text_ui import TextViewMixin  # noqa: E402
 from ui_linux import a11y  # noqa: E402
 from ui_linux.gestures import GESTURES_JS, GestureClient  # noqa: E402
 
@@ -679,6 +681,8 @@ class BrowserTab:
             # PDF : affiché avec pdf.js dans l'onglet au lieu d'être téléchargé.
             if resp is not None and resp.get_status_code() not in (204, 205) and self.app.pdf_handle_response(self, decision):
                 return True
+            if self.app.text_handle_response(self, decision):     # .txt : page avec barre d'outils
+                return True
             if resp is not None and not decision.is_mime_type_supported() and resp.get_status_code() not in (204, 205):
                 decision.download()
                 return True
@@ -1083,6 +1087,14 @@ class BrowserTab:
             self.webview.load_html(self.app.render_passwords_page(lang=lang, query=_pqs(_us(u).query)), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul.startswith("pb://text?"):
+            self.app.text_load(self, u)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://books" or ul.startswith("pb://books?"):
+            self.app.books_load(self, u)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
         if ul == "pb://downloads" or ul.startswith("pb://downloads?"):
             self._internal_uri = "pb://downloads"
             self.webview.load_html(self.app.render_downloads_page(lang=self.app._effective_lang() or "fr"), None)
@@ -1278,6 +1290,8 @@ class BrowserTab:
         if real and not real.startswith('about:'):
             self._internal_uri = ""
             return real
+        if self._internal_uri.startswith('pb://text?'):
+            return self.app.text_source(self._internal_uri) or self._internal_uri
         return self._internal_uri or real
 
     @property
@@ -1336,7 +1350,7 @@ def _popup_menu(menu, widget=None):
             pass
 
 
-class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
+class PrivateBrowser(BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -2804,6 +2818,10 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
                 f"<a href='pb://donate' style='color:var(--accent);text-decoration:none'>{html.escape(donate)}</a>"
                 f" · {html.escape(text)}</footer>")
 
+    # Pour les modules partagés : « from ui_linux.app import … » chargerait une deuxième copie du programme
+    # (lancé par python -m, il s'appelle __main__), avec un autre jeton : toutes les actions seraient refusées.
+    sign_internal_html = staticmethod(pb_sign_internal_html)
+
     def _local_nav(self, lang=None, active=""):
         """Menu commun des pages pb:// : icônes seules, nom en infobulle et pour les lecteurs d'écran."""
         lang = normalize_lang(lang or self._effective_lang())
@@ -2829,6 +2847,7 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
                 "</div></details>"
                 + link('news', 'pb://news')
                 + link('weather', 'pb://weather')
+                + link('books', 'pb://books')
                 + link('music', 'pb://music')
                 + link('play', 'pb://play')
                 + link('mail', 'pb://mail')
@@ -3794,6 +3813,7 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
         add_accel('F1', self._show_shortcuts, ctrl=False)
         add_accel('b', self._toggle_bookmarks_sidebar)
         add_accel('p', lambda: self.new_tab(self.settings.home_url, private=True), shift=True)
+        add_accel('b', lambda: self.new_tab('pb://books'), shift=True)
         add_accel('d', self._add_bookmark_current)
         add_accel('p', self._print_page)
         add_accel('j', self._show_downloads)
@@ -4055,6 +4075,8 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
         return tab
 
     def close_tab(self, tab: BrowserTab):
+        if not self.text_confirm_close(tab):
+            return
         # Stop media/network activity before dropping the tab (prevents audio continuing after close).
         try:
             tab._stop_media()
@@ -4180,6 +4202,8 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
 
     def _dl_started(self, _context, download, private: bool) -> None:
         from core import downloads as dlmod
+        if self.text_take_download(download):
+            return
         if self.pdf_take_download(download):
             return      # PDF téléchargé seulement pour être affiché (dossier temporaire)
         state = {'item': None}
@@ -4414,6 +4438,7 @@ class PrivateBrowser(PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin,
         add_item(m_view, "Aller à l'accueil", lambda: self.open_url(self.settings.home_url))
         add_item(m_view, "Page actualités (RSS)", lambda: self.open_url('pb://news'))
         add_item(m_view, "Page météo", lambda: self.open_url('pb://weather'))
+        add_item(m_view, "Livres : chercher, lire, écouter (Ctrl+Maj+B)", lambda: self.open_url('pb://books'))
         add_item(m_view, "Page musique (radios)", lambda: self.open_url('pb://music'))
         add_item(m_view, "Page jeux (Play)", lambda: self.open_url('pb://play'))
         add_item(m_view, "Page messagerie (Mail)", lambda: self.open_url('pb://mail'))
@@ -8318,6 +8343,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <ul>
 <li><code>pb://home</code> home and favorites; <code>pb://news</code> RSS feeds and public Telegram channels.</li>
 <li><code>pb://weather</code> Open-Meteo weather on demand (chosen city, local cache).</li>
+<li><code>pb://books</code> find, store, read, listen to and print free books (EPUB, TXT, HTML).</li>
 <li><code>pb://music</code> web radios; <code>pb://play</code> local and web games.</li>
 <li><code>pb://mail</code> local-first IMAP/SMTP client, connection on demand, sanitized HTML.</li>
 <li><code>pb://videos</code> multi-source search (YouTube, CrowdBunker, Odysee, PeerTube) and channel subscriptions.</li>
@@ -8405,6 +8431,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <ul>
 <li><code>pb://home</code> accueil et favoris ; <code>pb://news</code> flux RSS et chaînes Telegram publiques.</li>
 <li><code>pb://weather</code> météo Open-Meteo à la demande (ville choisie, cache local).</li>
+<li><code>pb://books</code> chercher, ranger, lire, écouter et imprimer des livres libres (EPUB, TXT, HTML).</li>
 <li><code>pb://music</code> webradios ; <code>pb://play</code> jeux locaux et web.</li>
 <li><code>pb://mail</code> client IMAP/SMTP local-first, connexion à la demande, HTML assaini.</li>
 <li><code>pb://videos</code> recherche multi-sources (YouTube, CrowdBunker, Odysee, PeerTube) et abonnements de chaînes.</li>
@@ -9974,6 +10001,10 @@ document.addEventListener('play', function(e){
         if self.handle_passwords_action(action, qs):
             return
         if self.handle_downloads_action(action, qs):
+            return
+        if self.handle_books_action(action, qs):
+            return
+        if self.handle_text_action(action, qs):
             return
         if action == 'mail-config':
             try:
@@ -13225,6 +13256,39 @@ document.addEventListener('play', function(e){
         dialog.destroy()
         self._mail_after_action(self.current_tab(), self.settings.mail_last_account or "")
 
+    def _ui_eval(self, tab, js: str, done) -> None:
+        """Valeur d'une expression JavaScript de la page : done(texte), ou done(None) en cas d'échec."""
+        def got(view, res):
+            try:
+                v = view.evaluate_javascript_finish(res)
+                value = v.to_string() if v.is_string() else None
+            except Exception as e:
+                print('page value failed:', e)
+                value = None
+            done(value)
+        tab.webview.evaluate_javascript(js, -1, None, None, None, got)
+
+    def _ui_pick_book(self, save: bool, title: str, default_name: str = ''):
+        chooser = Gtk.FileChooserDialog(title=title, parent=self,
+                                        action=Gtk.FileChooserAction.SAVE if save else Gtk.FileChooserAction.OPEN)
+        chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
+                            Gtk.STOCK_SAVE if save else Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        if save:
+            chooser.set_do_overwrite_confirmation(True)
+            chooser.set_current_name(default_name)
+        else:
+            flt = Gtk.FileFilter()
+            flt.set_name('EPUB, TXT, HTML')
+            for ext in ('epub', 'txt', 'html', 'htm', 'xhtml'):
+                flt.add_pattern('*.' + ext)
+                flt.add_pattern('*.' + ext.upper())
+            chooser.add_filter(flt)
+        chooser.set_current_folder(str(_downloads_dir()))
+        r = chooser.run()
+        filename = chooser.get_filename()
+        chooser.destroy()
+        return filename if r == Gtk.ResponseType.OK and filename else None
+
     def _ui_pick_file(self, save: bool, title: str, default_name: str = ''):
         chooser = Gtk.FileChooserDialog(title=title, parent=self,
                                         action=Gtk.FileChooserAction.SAVE if save else Gtk.FileChooserAction.OPEN)
@@ -13256,9 +13320,11 @@ document.addEventListener('play', function(e){
         dlg.destroy()
         return r == Gtk.ResponseType.OK
 
-    def _ui_clipboard(self, text: str) -> None:
+    def _ui_clipboard(self, text: str, keep: bool = False) -> None:
         cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
         cb.set_text(text, -1)
+        if keep:
+            return
 
         def _clear(expected=text):
             # Efface le presse-papiers après 30 s s'il contient encore la valeur copiée.

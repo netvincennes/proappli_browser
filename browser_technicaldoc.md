@@ -43,7 +43,7 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
 - HTTPS-only (forcé en mode Strict).
 - Nettoyage des paramètres de tracking (`utm_*`, `fbclid`, `gclid`, etc.).
 - Nettoyage données global, nettoyage par site, option “effacer à la fermeture”.
-- Pages internes locales `pb://home`, `pb://news`, `pb://weather`, `pb://music`, `pb://play`, `pb://mail`, `pb://dm`, `pb://forums`, `pb://feed`, `pb://videos`, `pb://ads`, `pb://contacts`, `pb://zaps`, `pb://about` (rendu HTML local, pas de dépendance distante pour le rendu).
+- Pages internes locales `pb://home`, `pb://news`, `pb://weather`, `pb://music`, `pb://books`, `pb://play`, `pb://mail`, `pb://dm`, `pb://forums`, `pb://feed`, `pb://videos`, `pb://ads`, `pb://contacts`, `pb://zaps`, `pb://about` (rendu HTML local, pas de dépendance distante pour le rendu).
 
 ### Données locales / personnalisation
 - Favoris locaux (JSON), historique local (SQLite), stats domaines bloqués (SQLite).
@@ -176,6 +176,7 @@ private-browser/
 - `profiles/default/bookmarks.json` : favoris.
 - `profiles/default/feeds.json` : flux RSS.
 - `profiles/default/radios.json` : radios.
+- `profiles/default/books/` : `library.json` (`schema_version`, `folders`, `items`, `prefs`, `0600`) et un fichier par livre (`<id>.epub|txt|html`).
 - `profiles/default/weather.json` : préférence ville météo + cache.
 - `profiles/default/identities.json` : identités/comptes locaux (`nsec` chiffré par `core/secret_box.py` ; fichier écrit en `0600`).
 - `profiles/default/mail.json` / secrets mail locaux (profil utilisateur, permissions restreintes).
@@ -198,6 +199,19 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - **`core/storage.py`** : historique/stats SQLite local (tables préfixées `_`) + carnet unifié `_contacts` (mail/Nostr/agenda).
 - **`core/rss.py` / `core/radios.py`** : données locales + fetch RSS/radios.
 - **`core/weather.py`** : géocodage/prévision Open-Meteo à la demande + cache local.
+- **`core/books.py`** : `pb://books` — bibliothèque, conversion EPUB/TXT/HTML, recherche, téléchargement. Le contenu d'un livre est
+  toujours réécrit par `rewrite_html` (liste blanche de balises, aucun lien externe) et chaque paragraphe reçoit un id `pN`. DRM refusé.
+  Wikisource : l'export EPUB refuse les programmes, le lien s'ouvre donc dans un onglet. Archive.org : domaine public ou licence libre seulement.
+- **`core/speech.py`** : lecture vocale locale (Piper, sinon espeak-ng), un paragraphe à la fois.
+- **`ui_linux/text_ui.py`** : `pb://text?doc=<id>`, commun GTK/Qt. GTK intercepte la réponse `text/plain` (`text_handle_response`), Qt
+  reprend le texte une fois la page brute chargée (`text_check_loaded`). Textes gardés en mémoire (`TextDoc`), écrits sur le disque
+  seulement par Enregistrer. `text_source()` rend l'adresse d'origine. `Content-Disposition: attachment` reste un téléchargement.
+- **`core/ai.py`** : Ollama sur `127.0.0.1:11434` uniquement, sans proxy ; passage de 3 500 caractères au plus (PC sans carte
+  graphique) ; le texte est traité comme une donnée et l'IA n'a aucun outil.
+- **`ui_linux/books_ui.py`** : page, actions `pb://action/book-*`, commun GTK/Qt. Les recherches restent en mémoire (`?find=<clé>`), hors
+  historique. Ne jamais écrire `from ui_linux.app import …` dans un
+  module partagé : lancé par `python -m`, le programme s'appelle `__main__` et serait chargé deux fois, avec un autre jeton d'action
+  (utiliser `self.sign_internal_html`). Ne pas mettre `form-action` dans la CSP : WebKitGTK annule alors tous les chargements suivants de l'onglet.
 - **`core/mail.py`** : IMAP/SMTP local-first, cache léger, HTML sanitisé, suppression IMAP ; alimente `_contacts`.
 - **`core/i18n.py`** : traductions FR/EN des pages locales.
 - **`core/themes.py`** : thèmes JSON + génération CSS GTK/page.
@@ -276,6 +290,10 @@ python3 -m ui_linux.app
 - Stabilisation contrats JSON/SQLite (versions de schéma).
 - Packaging Linux/Windows plus reproductible.
 - Mail : tests réels fournisseurs, dossiers IMAP complets, brouillons/PJ (optionnel), diagnostics UX.
+
+### Livres (`pb://books`), suite prévue
+- Annotations et surlignages par paragraphe (les ids `pN` et `pos` servent d'ancres).
+- Questions à une IA distante (l'IA locale est faite : `core/ai.py`), avec accord explicite avant tout envoi.
 
 ### Moyen terme
 - DNS DoH effectif selon plateforme.

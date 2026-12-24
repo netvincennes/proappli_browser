@@ -21,7 +21,7 @@ a = Analysis(
         (str(ROOT / 'README.md'), '.'),
         (str(ROOT / 'THIRD_PARTY_LICENSES.md'), '.'),
     ] + EXTRA,
-    hiddenimports=['ui_linux.app', 'ui_linux.passwords_ui', 'core.launch', 'PySide6.QtNetwork', 'PySide6.QtPositioning', 'PySide6.QtPrintSupport', 'core', 'qrcode', 'PIL.Image', 'websockets', 'cryptography'],
+    hiddenimports=['ui_linux.app', 'ui_linux.passwords_ui', 'ui_linux.books_ui', 'core.books', 'core.speech', 'ui_linux.text_ui', 'core.ai', 'core.launch', 'PySide6.QtNetwork', 'PySide6.QtPositioning', 'PySide6.QtPrintSupport', 'core', 'qrcode', 'PIL.Image', 'websockets', 'cryptography'],
     excludes=['gi', 'cairo', 'tkinter', 'pyzbar'],
 )
 pyz = PYZ(a.pure)

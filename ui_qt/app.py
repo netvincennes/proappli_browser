@@ -381,6 +381,32 @@ class Host(gtkapp.PrivateBrowser):
     def _update_yt_alt_buttons(self, *a, **k):
         return None
 
+    def _ui_eval(self, tab, js: str, done) -> None:
+        tab.view.page().runJavaScript(js, 0, lambda v: done(v if isinstance(v, str) else None))
+
+    def text_check_loaded(self, tab) -> None:
+        """Un .txt vient de s'afficher en texte brut : même contenu dans la page Texte (Qt ne donne pas la réponse)."""
+        url = tab.view.url().toString()
+        if not url.startswith(('http://', 'https://', 'file://')) or not self.text_wants(tab, url):
+            return
+        if url.startswith('file://'):
+            self.text_open_file(tab.view.url().toLocalFile(), tab)
+            return
+
+        def got(text):
+            if text and tab.view.url().toString() == url:
+                self.text_open_bytes(tab, text.encode('utf-8', 'replace'), url)
+        self._ui_eval(tab, "document.contentType==='text/plain'?document.body.textContent:null", got)
+
+    def _ui_pick_book(self, save: bool, title: str, default_name: str = ''):
+        folder = _downloads_dir()
+        if save:
+            path, _ = QFileDialog.getSaveFileName(self._qt_window, title, str(Path(folder) / default_name))
+        else:
+            path, _ = QFileDialog.getOpenFileName(self._qt_window, title, str(folder),
+                                                  'EPUB, TXT, HTML (*.epub *.txt *.html *.htm *.xhtml)')
+        return path or None
+
     def _ui_pick_file(self, save: bool, title: str, default_name: str = ''):
         start = str(Path.home() / default_name) if default_name else str(Path.home())
         if save:
@@ -395,9 +421,11 @@ class Host(gtkapp.PrivateBrowser):
                                 QMessageBox.StandardButton.Cancel)
         return r == QMessageBox.StandardButton.Ok
 
-    def _ui_clipboard(self, text: str) -> None:
+    def _ui_clipboard(self, text: str, keep: bool = False) -> None:
         cb = QApplication.clipboard()
         cb.setText(text)
+        if keep:
+            return
         # Effacé après 30 s s'il contient encore la valeur copiée.
         QTimer.singleShot(30000, lambda: cb.text() == text and cb.clear())
 
@@ -453,6 +481,8 @@ class Host(gtkapp.PrivateBrowser):
             table = {
                 'passwords': self.render_passwords_page,
                 'downloads': self.render_downloads_page,
+                'books': self.render_books_page,
+                'text': self.render_text_page,
                 'update': self.render_update_page,
                 'donate': self.render_donate_page,
                 'zaps': self.render_zaps_page,
@@ -842,6 +872,7 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.profile_btn)
         self.host._refresh_profile_button()
         act('🎮', 'Jeux', lambda: self.new_tab('pb://play'))
+        act('📖', 'Livres', lambda: self.new_tab('pb://books'), ['Ctrl+Shift+B'])
         act('🔑', 'Mots de passe', lambda: self.new_tab('pb://passwords'))
         self.downloads_action = act('⬇', 'Téléchargements', self.show_downloads, ['Ctrl+J'])
         act('♥', 'Soutenir le projet', lambda: self.new_tab('pb://donate'))
@@ -1175,6 +1206,8 @@ class MainWindow(QMainWindow):
                 current = v.url().toString()
                 if current.startswith('pb:') and tab is not None and tab._internal_uri:
                     current = tab._internal_uri
+                    if current.startswith('pb://text?'):
+                        current = self.host.text_source(current) or current
             if self.address.text() != current:
                 self.address.setText(current)     # 1er Échap : annule la saisie
                 self.address.selectAll()
@@ -1259,6 +1292,7 @@ class MainWindow(QMainWindow):
         view.loadStarted.connect(lambda v=view: self.interceptor.per_page.pop(v.url().host(), None))
         view.loadStarted.connect(lambda: self._refresh_nostr_scripts())
         view.loadFinished.connect(lambda ok, t=view._pb_tab: self._on_loaded(t, ok))
+        view.loadFinished.connect(lambda ok, t=view._pb_tab: ok and self.host.text_check_loaded(t))
         view.titleChanged.connect(lambda t, v=view: self._set_title(v, t))
         view.iconChanged.connect(lambda ic, v=view: self._set_icon(v, ic))
         view.urlChanged.connect(lambda u, v=view: self._set_icon(v, v.icon()))
@@ -1278,6 +1312,8 @@ class MainWindow(QMainWindow):
             self.close()
             return
         w = self.tabs.widget(index)
+        if w is not None and not self.host.text_confirm_close(getattr(w, '_pb_tab', None)):
+            return
         self.tabs.removeTab(index)
         if w is not None:
             tab = getattr(w, '_pb_tab', None)
@@ -1363,6 +1399,8 @@ class MainWindow(QMainWindow):
             u = v.url().toString()
             if u.startswith('pb:') and tab is not None and tab._internal_uri:
                 u = tab._internal_uri
+                if u.startswith('pb://text?'):
+                    u = self.host.text_source(u) or u     # adresse du fichier, comme pour un PDF
             self.address.setText(u)
             self._set_title(v, v.title())
 
