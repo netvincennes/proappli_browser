@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070816">
+<meta name="description" content="Glouton : jeu de labyrinthe libre et gratuit, en plein écran, au clavier, à la manette ou au doigt.">
+<title>Glouton · jeu de labyrinthe</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070816'/%3E%3Cpath d='M32 32L52 20A23 23 0 1 0 52 44Z' fill='%23ffd93b'/%3E%3C/svg%3E">
+<style>
+:root{--fond:#070816;--texte:#f3f4ff;--doux:#a9afd6;--or:#ffd93b;--bord:rgba(160,170,255,.28)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--fond);color:var(--texte);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;background:radial-gradient(ellipse 80% 60% at 50% 40%,#151a45,transparent 70%),var(--fond);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+header{display:flex;align-items:center;justify-content:center;gap:6px 18px;padding:6px 10px;flex-wrap:wrap}
+.info{display:flex;gap:6px;align-items:baseline;font-variant-numeric:tabular-nums}
+.info span{color:var(--doux);font-size:13px}.info b{font-size:19px}
+.outils{display:flex;gap:6px}
+button{font:inherit;color:var(--texte);background:rgba(120,130,255,.14);border:1px solid var(--bord);border-radius:12px;cursor:pointer}
+.outils button{width:44px;height:44px;display:grid;place-items:center;padding:0}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button:hover{background:rgba(120,130,255,.28)}
+button:focus-visible,a:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+#scene{flex:1;min-height:0;min-width:0;position:relative;touch-action:none}
+#jeu{position:absolute;inset:0;margin:auto;display:block}
+#ecran{position:absolute;inset:0;display:grid;place-items:center;padding:12px;overflow:auto;background:rgba(5,6,18,.62);touch-action:auto;z-index:2}
+.carte{width:min(430px,100%);text-align:center;background:rgba(16,19,52,.95);border:1px solid var(--bord);border-radius:22px;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.carte h1{margin:0 0 6px;font-size:34px;color:var(--or);letter-spacing:.5px}
+#decor{display:block;margin:0 auto 4px;width:300px;max-width:100%;height:auto}
+.carte p{margin:0 0 12px;color:var(--doux)}.carte #detail{color:var(--texte);white-space:pre-line}
+#jouer{background:var(--or);color:#1d1600;border:0;font-weight:700;font-size:19px;padding:12px 30px;min-height:48px}
+#jouer:hover{background:#ffe576}
+.credit{font-size:12.5px;margin:14px 0 0!important}.credit a{color:#b9c2ff}
+#manche{display:none;position:relative;width:184px;height:184px;margin:4px auto 12px;touch-action:none;flex:none;border-radius:50%;border:2px solid var(--bord);background:radial-gradient(circle,rgba(120,130,255,.05) 30%,rgba(120,130,255,.2));color:var(--doux)}
+#manche svg{position:absolute;inset:0;width:100%;height:100%;stroke-width:1.1}
+#manche path{opacity:.55}#manche path.actif{opacity:1;stroke:var(--or);stroke-width:1.8}
+#boule{position:absolute;left:50%;top:50%;width:78px;height:78px;margin:-39px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3a6,#ffd93b 45%,#f0a010);box-shadow:0 6px 18px rgba(0,0,0,.5);transition:transform .12s ease-out;pointer-events:none}
+#manche.tenu #boule{transition:none}
+.lecteur{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+body.tactile #manche{display:block}
+@media (orientation:landscape){body.tactile #manche{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:14px;margin:0}body.tactile #scene{margin-right:200px}}
+@media (max-height:480px){header{padding:2px 8px}.outils button{width:40px;height:40px}.carte{padding:12px 18px}.carte h1{font-size:26px}}
+body.tactile #ecran{align-items:start}
+/* Panneau des scores ProAppli : caché pendant la partie. */
+body.joue ~ .pbgu,body.joue ~ .pbgu-panel{display:none!important}
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <div class="info"><span data-t="score">Score</span><b id="score">0</b></div>
+    <div class="info"><span data-t="record">Record</span><b id="record">0</b></div>
+    <div class="info"><span data-t="niveau">Niveau</span><b id="niveau">1</b></div>
+    <div class="info"><span data-t="vies">Vies</span><b id="vies">3</b></div>
+    <div class="outils">
+      <button id="bPause" type="button"></button>
+      <button id="bSon" type="button"></button>
+      <button id="bPlein" type="button"></button>
+    </div>
+  </header>
+  <div id="scene">
+    <canvas id="jeu" role="img" aria-label="Labyrinthe"></canvas>
+    <div id="ecran"><div class="carte" role="dialog" aria-labelledby="titre">
+      <canvas id="decor" width="900" height="270" aria-hidden="true"></canvas>
+      <h1 id="titre">Glouton</h1>
+      <p id="detail" hidden></p>
+      <button id="jouer" type="button">Jouer</button>
+      <p id="aide" style="margin-top:14px"></p>
+      <p class="credit" id="credit"></p>
+    </div></div>
+  </div>
+  <div id="manche" role="img"><svg viewBox="0 0 48 48" aria-hidden="true"><path data-d="0" d="M41 21l3 3-3 3"/><path data-d="1" d="M21 41l3 3 3-3"/><path data-d="2" d="M7 21l-3 3 3 3"/><path data-d="3" d="M21 7l3-3 3 3"/></svg><div id="boule"></div></div>
+  <div class="lecteur" id="annonce" role="status" aria-live="polite"></div>
+</main>
+<script src="labyrinthes.js?v=2"></script>
+<script src="moteur.js?v=2"></script>
+<script src="../sdk/pbgames.js?v=1.9.0"></script>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id), fr = (navigator.language || 'fr').toLowerCase().startsWith('fr');
+  const T = fr ? {
+    score: 'Score', record: 'Record', niveau: 'Niveau', vies: 'Vies', jouer: 'Jouer', reprendre: 'Reprendre', rejouer: 'Rejouer', pause: 'Pause', fin: 'Partie terminée', nouveau: 'Nouveau record !',
+    son: 'Couper le son (M)', muet: 'Remettre le son (M)', bPause: 'Pause (Espace)', plein: 'Plein écran (F)', manche: 'Joystick', pret: 'À table !', carte: 'Labyrinthe', zzz: 'Petite sieste digestive', titreJ: 'Votre titre',
+    noms: ['Rougeaud', 'Clémentin', 'Glaçon', 'Pralinette'],
+    niveaux: ['À table !', 'On reprend du dessert ?', 'Encore un creux ?', 'La ceinture craque !', 'Buffet à volonté !', 'Menu fantôme !', 'Digestion en cours…', 'Rab de points !'],
+    morts: ['{n} vous a mis au régime !', 'Gobé par {n} !', '{n} n’a même pas dit bonjour !', 'Câlin raté avec {n} !', '{n} : 1, Glouton : 0'],
+    miams: ['Croc !', 'Miam !', 'Un goût de drap !', 'Burp !', 'Léger en bouche !'],
+    titres: [[0, 'Petit appétit'], [1000, 'Grignoteur du dimanche'], [3000, 'Gourmand confirmé'], [7000, 'Estomac sur pattes'], [15000, 'Terreur des buffets'], [30000, 'Ogre des labyrinthes'], [60000, 'Légende du ventre']],
+    aide: 'Glouton a un petit creux. Quatre fantômes au régime veulent l’en empêcher. Gobez un gros point : c’est vous qui les croquez !<br><br>Flèches, ZQSD, manette, joystick ou doigt.<br>Espace : pause · F : plein écran · M : son',
+    credit: 'Labyrinthes de <a href="https://github.com/mumuy/pacman" target="_blank" rel="noopener">mumuy/pacman</a> (licence MIT). Sans lien avec Pac-Man ni Bandai Namco.'
+  } : {
+    score: 'Score', record: 'Best', niveau: 'Level', vies: 'Lives', jouer: 'Play', reprendre: 'Resume', rejouer: 'Play again', pause: 'Paused', fin: 'Game over', nouveau: 'New record!',
+    son: 'Mute (M)', muet: 'Unmute (M)', bPause: 'Pause (Space)', plein: 'Full screen (F)', manche: 'Joystick', pret: 'Dig in!', carte: 'Maze', zzz: 'A little food nap', titreJ: 'Your title',
+    noms: ['Ruddy', 'Clementine', 'Icicle', 'Candyfloss'],
+    niveaux: ['Dig in!', 'Room for dessert?', 'Still hungry?', 'Belt about to snap!', 'All you can eat!', 'Ghost menu!', 'Digesting…', 'Second helping!'],
+    morts: ['{n} put you on a diet!', 'Gulped by {n}!', '{n} didn’t even say hello!', 'Hug gone wrong with {n}!', '{n}: 1, Glouton: 0'],
+    miams: ['Crunch!', 'Yum!', 'Tastes like bedsheets!', 'Burp!', 'Light and airy!'],
+    titres: [[0, 'Tiny appetite'], [1000, 'Weekend nibbler'], [3000, 'Certified foodie'], [7000, 'Stomach on legs'], [15000, 'Buffet terror'], [30000, 'Maze ogre'], [60000, 'Belly legend']],
+    aide: 'Glouton is peckish. Four dieting ghosts want to stop the feast. Gulp a big dot and you get to eat them!<br><br>Arrow keys, WASD, gamepad, joystick or swipe.<br>Space: pause · F: full screen · M: sound',
+    credit: 'Mazes from <a href="https://github.com/mumuy/pacman" target="_blank" rel="noopener">mumuy/pacman</a> (MIT licence). Not related to Pac-Man or Bandai Namco.'
+  };
+  document.documentElement.lang = fr ? 'fr' : 'en';
+  document.querySelectorAll('[data-t]').forEach(e => { e.textContent = T[e.dataset.t]; });
+  $('aide').innerHTML = T.aide; $('credit').innerHTML = T.credit; $('jeu').setAttribute('aria-label', T.carte);
+  const memo = { lire(k) { try { return localStorage.getItem('glouton.' + k); } catch (e) { return null; } }, ecrire(k, v) { try { localStorage.setItem('glouton.' + k, v); } catch (e) {} } };
+  const calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const icone = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+  const bouton = (b, d, nom) => { b.innerHTML = icone(d); b.setAttribute('aria-label', nom); b.title = nom; };
+  const annoncer = t => { $('annonce').textContent = t; };
+
+  // ---- Sons générés (aucun fichier) ----
+  let son = memo.lire('son') !== '0', audio = null, alterne = false;
+  function note(f1, f2, duree, type, vol, retard) {
+    if (!son || !audio) return;
+    const t = audio.currentTime + (retard || 0), o = audio.createOscillator(), g = audio.createGain();
+    o.type = type || 'triangle'; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + duree);
+    g.gain.setValueAtTime(vol || 0.1, t); g.gain.exponentialRampToValueAtTime(0.0001, t + duree);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + duree + 0.02);
+  }
+  const SONS = {
+    point() { alterne = !alterne; note(alterne ? 420 : 560, alterne ? 560 : 420, 0.07, 'triangle', 0.09); },
+    super() { note(180, 520, 0.35, 'square', 0.05); },
+    fantome() { note(300, 1300, 0.3, 'square', 0.06); },
+    fruit() { [660, 880, 1180].forEach((f, i) => note(f, f, 0.1, 'triangle', 0.12, i * 0.08)); },
+    bonusVie() { [523, 659, 784, 1046].forEach((f, i) => note(f, f, 0.14, 'triangle', 0.12, i * 0.1)); },
+    mort() { note(620, 70, 1.1, 'sawtooth', 0.07); },
+    gagne() { [523, 659, 784, 1046, 784, 1046].forEach((f, i) => note(f, f, 0.16, 'triangle', 0.12, i * 0.13)); },
+    depart() { note(392, 784, 0.18, 'triangle', 0.1); }
+  };
+
+  // ---- Partie ----
+  let mode = 'accueil', record = +memo.lire('record') || 0, eclats = [], bulles = [], phrase = '', neuf = false, secousse = 0, horloge = 0;
+  const ui = window.PBGames && PBGames.ui ? PBGames.ui({ game: 'glouton', best: 5 }) : null;
+  // Petit écran : l'encart « profil Nostr » est replié (il se rouvre en touchant « sans profil Nostr »).
+  if (innerWidth < 900 || innerHeight < 600) { const e = document.querySelector('.pbgu-cta'); if (e) e.hidden = true; }
+  const jeu = new Moteur(LABYRINTHES, (type, d) => {
+    if (SONS[type]) SONS[type]();
+    if (type === 'point') eclater(d.x, d.y, '#ffe9b0', 3);
+    if (type === 'super') eclater(d.x, d.y, '#ffd93b', 16);
+    if (type === 'fantome' || type === 'fruit') { eclater(d.x, d.y, '#8fe9ff', 18); bulles.push({ x: d.x, y: d.y, t: 1.1, n: d.n + (type === 'fantome' ? ' ' + auHasard(T.miams) : '') }); }
+    if (type === 'mort') { phrase = auHasard(T.morts).replace('{n}', T.noms[d]); annoncer(phrase); secousse = calme ? 0 : 0.4; vibrer(120); }
+    if (type === 'fantome') vibrer(30);
+    if (type === 'niveau') { dessinerMurs(); annoncer(`${T.niveau} ${d}`); }
+    if (type === 'vie' || type === 'bonusVie') annoncer(`${T.vies} : ${d}`);
+    if (type === 'fin') finir();
+  });
+  const auHasard = l => l[Math.random() * l.length | 0];
+  const vibrer = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (e) {} };
+  function eclater(x, y, c, n) {
+    if (calme) return;
+    for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = 1 + Math.random() * 4; eclats.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0.45, c }); }
+  }
+  function montrer(m, titre, action, detail) {
+    mode = m; $('ecran').hidden = m === 'joue'; document.body.classList.toggle('joue', m === 'joue');
+    $('titre').textContent = titre || ''; $('jouer').textContent = action || '';
+    $('detail').hidden = !detail; $('detail').textContent = detail || '';
+    if (m !== 'joue') $('jouer').focus({ preventScroll: true }); else if (document.activeElement) document.activeElement.blur();
+  }
+  function lancer() {
+    if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+    if (audio && audio.state === 'suspended') audio.resume();
+    if (mode === 'fini') { jeu.nouvelle(); dessinerMurs(); }
+    if (mode === 'accueil') pleinEcran(true);
+    montrer('joue'); annoncer(`${T.niveau} ${jeu.niveau}`);
+  }
+  function pause() { if (mode === 'joue') { montrer('pause', T.pause, T.reprendre, T.zzz); } else if (mode === 'pause') lancer(); }
+  function finir() {
+    neuf = jeu.score > 0 && jeu.score >= record;
+    const t = `${T.score} : ${jeu.score} · ${T.niveau} ${jeu.niveau}${neuf ? ' · ' + T.nouveau : ''}\n${T.titreJ} : « ${T.titres.filter(x => jeu.score >= x[0]).pop()[1]} »`;
+    montrer('fini', T.fin, T.rejouer, t); annoncer(`${T.fin}. ${t}`);
+    if (ui && jeu.score > 0) Promise.resolve(ui.submit(jeu.score, { mode: 'solo', level: jeu.niveau })).catch(() => {});
+  }
+  const enPlein = () => document.fullscreenElement || document.webkitFullscreenElement;
+  function pleinEcran(oui) {
+    const e = document.documentElement, f = oui ? (enPlein() ? null : e.requestFullscreen || e.webkitRequestFullscreen) : document.exitFullscreen || document.webkitExitFullscreen;
+    if (f) try { const r = f.call(oui ? e : document); if (r && r.catch) r.catch(() => {}); } catch (x) {}
+  }
+  function icones() {
+    bouton($('bPause'), 'M8 5v14M16 5v14', T.bPause);
+    bouton($('bSon'), son ? 'M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6' : 'M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4', son ? T.son : T.muet);
+    bouton($('bPlein'), 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', T.plein);
+  }
+  const changerSon = () => { son = !son; memo.ecrire('son', son ? '1' : '0'); icones(); };
+  $('jouer').onclick = lancer; $('bPause').onclick = pause; $('bSon').onclick = changerSon; $('bPlein').onclick = () => pleinEcran(!enPlein());
+
+  // ---- Clavier, doigt, manette ----
+  const TOUCHES = { ArrowRight: 0, ArrowDown: 1, ArrowLeft: 2, ArrowUp: 3, KeyD: 0, KeyS: 1, KeyA: 2, KeyW: 3 };
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const d = TOUCHES[e.code], surBouton = e.target.closest && e.target.closest('button,a');
+    if (d !== undefined && mode === 'joue') { jeu.diriger(d); e.preventDefault(); return; }
+    if (e.repeat) return;
+    if (e.code === 'Space' || e.code === 'Enter' || e.key.toLowerCase() === 'p') { if (surBouton && e.key.toLowerCase() !== 'p') return; if (mode === 'joue' || mode === 'pause') pause(); else lancer(); e.preventDefault(); }
+    else if (e.key.toLowerCase() === 'f') pleinEcran(!enPlein());
+    else if (e.key.toLowerCase() === 'm') changerSon();
+    else if (e.key === 'Escape' && mode === 'joue') pause();
+  });
+  let ancre = null; const scene = $('scene');
+  const tactile = () => document.body.classList.contains('tactile') || (document.body.classList.add('tactile'), taille());
+  if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('tactile');
+  addEventListener('pointerdown', e => { if (e.pointerType === 'touch') tactile(); }, true);
+  scene.addEventListener('pointerdown', e => { if (mode === 'joue') { ancre = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { scene.setPointerCapture(e.pointerId); } catch (x) {} } });
+  scene.addEventListener('pointermove', e => {
+    if (!ancre || ancre.id !== e.pointerId) return;
+    const dx = e.clientX - ancre.x, dy = e.clientY - ancre.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return;
+    jeu.diriger(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 0 : 2) : (dy > 0 ? 1 : 3)); ancre.x = e.clientX; ancre.y = e.clientY;
+  });
+  for (const t of ['pointerup', 'pointercancel']) scene.addEventListener(t, () => { ancre = null; });
+  // Joystick : le pouce pousse la boule, la direction reste gardée quand on lâche.
+  const manche = $('manche'), boule = $('boule'); let pouce = null, sens = -1;
+  manche.setAttribute('aria-label', T.manche);
+  const flecher = () => manche.querySelectorAll('path').forEach(p => p.classList.toggle('actif', +p.dataset.d === sens));
+  function pousser(e) {
+    const r = manche.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+    const d = Math.hypot(x, y), max = r.width * 0.31, k = d > max ? max / d : 1;
+    boule.style.transform = `translate(${x * k}px,${y * k}px)`;
+    if (d < 16) return;
+    // En diagonale, on garde l'axe actuel tant que l'autre ne domine pas nettement.
+    const biais = sens < 0 ? 1 : sens % 2 === 0 ? 1.25 : 0.8, horiz = Math.abs(x) * biais > Math.abs(y);
+    const n = horiz ? (x > 0 ? 0 : 2) : (y > 0 ? 1 : 3);
+    if (n !== sens) { sens = n; flecher(); vibrer(8); }
+    if (mode === 'joue') jeu.diriger(n);
+  }
+  function lacher() { pouce = null; sens = -1; flecher(); manche.classList.remove('tenu'); boule.style.transform = ''; }
+  manche.addEventListener('pointerdown', e => { if (pouce !== null) return; pouce = e.pointerId; try { manche.setPointerCapture(e.pointerId); } catch (x) {} manche.classList.add('tenu'); pousser(e); e.preventDefault(); });
+  manche.addEventListener('pointermove', e => { if (pouce === e.pointerId) pousser(e); });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) manche.addEventListener(t, e => { if (pouce === e.pointerId) lacher(); });
+  let start = false;
+  function manette() {
+    let p; try { p = [...navigator.getGamepads()].find(Boolean); } catch (e) { return; }
+    if (!p) return;
+    const b = i => p.buttons[i] && p.buttons[i].pressed, x = p.axes[0] || 0, y = p.axes[1] || 0;
+    const d = b(15) || x > 0.5 ? 0 : b(13) || y > 0.5 ? 1 : b(14) || x < -0.5 ? 2 : b(12) || y < -0.5 ? 3 : -1;
+    if (d >= 0 && mode === 'joue') jeu.diriger(d);
+    const s = b(9) || (b(0) && mode !== 'joue'); if (s && !start) mode === 'joue' || mode === 'pause' ? pause() : lancer(); start = s;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'joue') pause(); });
+  addEventListener('blur', () => { if (mode === 'joue') pause(); });
+
+  // ---- Dessin ----
+  const toile = $('jeu'), murs = document.createElement('canvas');
+  let c = toile.getContext('2d'), u = 10, ech = 1;
+  function taille() {
+    const w = scene.clientWidth, h = scene.clientHeight; if (!w || !h) return;
+    u = Math.max(6, Math.min(w / Moteur.L, h / Moteur.H)); ech = Math.min(3, devicePixelRatio || 1);
+    for (const t of [toile, murs]) { t.width = Math.round(u * Moteur.L * ech); t.height = Math.round(u * Moteur.H * ech); }
+    toile.style.width = u * Moteur.L + 'px'; toile.style.height = u * Moteur.H + 'px'; dessinerMurs();
+  }
+  function dessinerMurs() {
+    const g = murs.getContext('2d'), k = u * ech, m = jeu.murs;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, murs.width, murs.height); g.setTransform(k, 0, 0, k, 0, 0);
+    const mur = (x, y) => (y < 0 || x < 0 || y >= Moteur.H || x >= Moteur.L) ? 1 : m[y][x];
+    const chemin = new Path2D(), maison = new Path2D();
+    for (let y = 0; y < Moteur.H; y++) for (let x = 0; x < Moteur.L; x++) {
+      const v = m[y][x]; if (!v) continue;
+      const p = v === 2 ? maison : chemin, X = x + 0.5, Y = y + 0.5, a = (i, j) => mur(x + i, y + j);
+      const d = [a(1, 0) && !(a(1, -1) && a(1, 1) && a(0, -1) && a(0, 1)), a(0, 1) && !(a(-1, 1) && a(1, 1) && a(-1, 0) && a(1, 0)),
+        a(-1, 0) && !(a(-1, -1) && a(-1, 1) && a(0, -1) && a(0, 1)), a(0, -1) && !(a(-1, -1) && a(1, -1) && a(-1, 0) && a(1, 0))].map(Boolean);
+      const n = d.filter(Boolean).length; let coin = -1;
+      if (n === 2) for (let i = 0; i < 4; i++) if (d[i] && d[(i + 1) % 4]) coin = i;
+      if (coin >= 0) {
+        const j = (coin + 1) % 4, A = Moteur.DX, B = Moteur.DY;
+        p.moveTo(X + A[coin] / 2, Y + B[coin] / 2); p.quadraticCurveTo(X, Y, X + A[j] / 2, Y + B[j] / 2);
+      } else d.forEach((o, i) => { if (o) { p.moveTo(X, Y); p.lineTo(X + Moteur.DX[i] / 2, Y + Moteur.DY[i] / 2); } });
+    }
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.strokeStyle = jeu.carte.couleur; g.shadowColor = jeu.carte.couleur; g.shadowBlur = k * 0.7; g.lineWidth = 0.24; g.stroke(chemin);
+    g.shadowBlur = 0; g.strokeStyle = 'rgba(255,255,255,.62)'; g.lineWidth = 0.07; g.stroke(chemin);
+    g.strokeStyle = 'rgba(255,190,225,.9)'; g.lineWidth = 0.13; g.stroke(maison);
+  }
+  const TEINTES = ['#ff5468', '#ff9f45', '#3dd9ff', '#ff8fd0'];
+  function fantome(f) {
+    const p = jeu.pos(f), X = p.x + 0.5, Y = p.y + 0.5 + (f.etat === 'maison' && !calme ? Math.sin(horloge * 5 + f.id) * 0.12 : 0), r = 0.78;
+    const clign = f.peur && !f.decor && jeu.peur < 2 && (horloge * 6 | 0) % 2;
+    c.save(); c.translate(X, Y);
+    if (f.etat !== 'yeux') {
+      const col = f.peur ? (clign ? '#f4f5ff' : '#3450ff') : TEINTES[f.id];
+      const d = c.createLinearGradient(0, -r, 0, r); d.addColorStop(0, col); d.addColorStop(1, f.peur ? '#1b2796' : col + 'b0'); c.fillStyle = d;
+      c.beginPath(); c.arc(0, -0.05, r, Math.PI, 0); c.lineTo(r, r * 0.85);
+      const o = calme ? 0 : Math.sin(horloge * 12) * 0.08;
+      for (let i = 0; i < 3; i++) { const x = r - (i + 0.5) * r * 2 / 3; c.quadraticCurveTo(x + r / 6, r * 0.45 + o, x, r * 0.72 - o); c.quadraticCurveTo(x - r / 6, r * 1.05 - o, x - r / 3, r * 0.85); }
+      c.closePath(); c.fill();
+    }
+    if (f.peur && f.etat !== 'yeux') {
+      c.fillStyle = clign ? '#e23' : '#fff'; for (const s of [-1, 1]) { c.beginPath(); c.arc(s * 0.27, -0.15, 0.1, 0, 7); c.fill(); }
+      c.strokeStyle = c.fillStyle; c.lineWidth = 0.09; c.beginPath(); c.moveTo(-0.42, 0.32); for (let i = 1; i < 5; i++) c.lineTo(-0.42 + i * 0.21, i % 2 ? 0.2 : 0.32); c.stroke();
+    } else for (const s of [-1, 1]) {
+      const x = s * 0.29 + Moteur.DX[f.dir] * 0.08, y = -0.17 + Moteur.DY[f.dir] * 0.08;
+      c.fillStyle = '#fff'; c.beginPath(); c.ellipse(x, y, 0.2, 0.25, 0, 0, 7); c.fill();
+      c.fillStyle = '#141a52'; c.beginPath(); c.arc(x + Moteur.DX[f.dir] * 0.09, y + Moteur.DY[f.dir] * 0.11, 0.11, 0, 7); c.fill();
+    }
+    if (f.etat !== 'yeux') accessoire(f.id);
+    c.restore();
+  }
+  // Chacun son style : toque, lunettes, bonnet à pompon, nœud papillon.
+  function accessoire(i) {
+    const rond = (x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
+    if (i === 0) { c.fillStyle = '#fff'; rond(-0.24, -0.98, 0.2); rond(0.24, -0.98, 0.2); rond(0, -1.08, 0.24); c.fillRect(-0.36, -0.96, 0.72, 0.28); c.fillStyle = '#cfd4ee'; c.fillRect(-0.36, -0.74, 0.72, 0.07); }
+    if (i === 1) { c.strokeStyle = '#2a1a08'; c.lineWidth = 0.08; for (const s of [-1, 1]) { c.beginPath(); c.arc(s * 0.3, -0.17, 0.28, 0, 7); c.stroke(); } }
+    if (i === 2) { c.fillStyle = '#e8414f'; c.beginPath(); c.arc(0, -0.42, 0.6, Math.PI, 0); c.fill(); c.fillStyle = '#fff'; c.fillRect(-0.64, -0.52, 1.28, 0.15); rond(0, -1.04, 0.16); }
+    if (i === 3) { c.fillStyle = '#b5179e'; for (const s of [-1, 1]) { c.beginPath(); c.moveTo(0, -0.8); c.lineTo(s * 0.45, -1.06); c.lineTo(s * 0.45, -0.56); c.closePath(); c.fill(); } rond(0, -0.8, 0.12); }
+  }
+  function joueur() {
+    const j = jeu.joueur, p = jeu.pos(j); let b = jeu.etat === 'jeu' && !j.arret ? 0.06 + 0.24 * Math.abs(Math.sin(horloge * 14)) : 0.14;
+    if (jeu.etat === 'mort') b = 0.14 + (1 - 0.14) * Math.min(1, (1.6 - jeu.t) / 1.2);
+    if (b >= 0.995) return;
+    glouton(p.x + 0.5, p.y + 0.5, j.dir, b, jeu.etat === 'mort' ? 'mort' : '');
+  }
+  function glouton(X, Y, dir, b, humeur) {
+    c.save(); c.translate(X, Y); if (dir === 2) c.scale(-1, 1); else c.rotate(dir * Math.PI / 2);
+    c.shadowColor = '#ffd93b'; c.shadowBlur = u * ech * 0.6;
+    const d = c.createRadialGradient(-0.2, -0.25, 0.1, 0, 0, 0.85); d.addColorStop(0, '#fff3a6'); d.addColorStop(0.5, '#ffd93b'); d.addColorStop(1, '#ffae1f');
+    c.fillStyle = d; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 0.8, b * Math.PI, (2 - b) * Math.PI); c.closePath(); c.fill(); c.shadowBlur = 0;
+    if (humeur !== 'mort') {
+      c.fillStyle = 'rgba(255,110,90,.5)'; c.beginPath(); c.arc(-0.12, 0.3, 0.13, 0, 7); c.fill();
+      if (humeur === 'dodo') { c.strokeStyle = '#3a2600'; c.lineWidth = 0.08; c.lineCap = 'round'; c.beginPath(); c.arc(0.12, -0.42, 0.15, 0.3, 2.84); c.stroke(); }
+      else { c.fillStyle = '#fff'; c.beginPath(); c.arc(0.1, -0.44, 0.19, 0, 7); c.fill(); c.fillStyle = '#2a1a00'; c.beginPath(); c.arc(0.16, -0.43, 0.1, 0, 7); c.fill(); }
+    }
+    c.restore();
+  }
+  function dire(t) {
+    c.font = '800 1.35px system-ui'; const l = Math.min(26, c.measureText(t).width + 1.6);
+    c.fillStyle = 'rgba(8,10,34,.88)'; c.strokeStyle = '#ffd93b'; c.lineWidth = 0.1;
+    c.beginPath(); c.roundRect ? c.roundRect(14 - l / 2, 16.4, l, 2.3, 0.9) : c.rect(14 - l / 2, 16.4, l, 2.3); c.fill(); c.stroke();
+    c.fillStyle = '#ffd93b'; c.fillText(t, 14, 17.6, 25);
+  }
+  function dessiner(dt) {
+    const k = u * ech; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, toile.width, toile.height);
+    if (secousse > 0) { secousse -= dt; c.translate((Math.random() - 0.5) * k * 0.4, (Math.random() - 0.5) * k * 0.4); }
+    c.globalAlpha = jeu.etat === 'gagne' && !calme && (jeu.t * 5 | 0) % 2 ? 0.3 : 1; c.drawImage(murs, 0, 0); c.globalAlpha = 1;
+    c.scale(k, k);
+    c.fillStyle = '#ffe9c9'; c.beginPath();
+    const gros = calme ? 0.38 : 0.34 + 0.1 * Math.sin(horloge * 6);
+    for (let y = 0; y < Moteur.H; y++) for (let x = 0; x < Moteur.L; x++) { const v = jeu.points[y][x]; if (v) { const r = v === 2 ? gros : 0.13; c.moveTo(x + 0.5 + r, y + 0.5); c.arc(x + 0.5, y + 0.5, r, 0, 7); } }
+    c.fill();
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (jeu.fruit) { c.font = '1.4px system-ui'; c.fillText(['🍒', '🍓', '🍊', '🍎', '🍇', '🍉'][(jeu.niveau - 1) % 6], jeu.fruit.x + 0.5, jeu.fruit.y + 0.55); }
+    // Les personnages qui passent par un tunnel se voient des deux côtés.
+    c.save(); c.beginPath(); c.rect(0, 0, Moteur.L, Moteur.H); c.clip();
+    if (jeu.etat !== 'gagne') jeu.fantomes.forEach(f => { if (jeu.etat !== 'mort' || jeu.t > 1.3) fantome(f); });
+    if (jeu.gel <= 0) joueur();
+    c.restore();
+    eclats = eclats.filter(e => (e.t -= dt) > 0); for (const e of eclats) { e.x += e.vx * dt; e.y += e.vy * dt; c.globalAlpha = e.t / 0.45; c.fillStyle = e.c; c.fillRect(e.x + 0.44, e.y + 0.44, 0.14, 0.14); }
+    bulles = bulles.filter(b => (b.t -= dt) > 0); c.font = '700 1.05px system-ui'; for (const b of bulles) { c.globalAlpha = Math.min(1, b.t * 2); c.fillStyle = '#8fe9ff'; c.fillText(b.n, Math.max(5, Math.min(23, b.x + 0.5)), b.y + 0.2 - (1 - b.t)); }
+    c.globalAlpha = 1;
+    if (jeu.etat === 'pret' && mode === 'joue') { dire(jeu.manges ? T.pret : T.niveaux[(jeu.niveau - 1) % T.niveaux.length]); }
+    if (jeu.etat === 'mort') dire(phrase);
+  }
+  // Petite scène animée au-dessus du titre.
+  const cd = $('decor').getContext('2d');
+  function decorer(t) {
+    if (mode === 'joue') return;
+    const jeuC = c, h = horloge, n = calme ? 0 : t / 1000; c = cd; horloge = n;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 900, 270); c.scale(90, 90); c.textAlign = 'center'; c.textBaseline = 'middle';
+    const saut = i => calme ? 0 : -Math.abs(Math.sin(n * 5 + i * 0.9)) * 0.22;
+    const f = (id, x, y, dir, peur) => fantome({ id, x: x - 0.5, y: y - 0.5, dir, p: 0, etat: 'dehors', peur, decor: true });
+    const bouche = 0.06 + (calme ? 0.12 : 0.2 * Math.abs(Math.sin(n * 9)));
+    if (mode === 'accueil') {
+      [0, 1, 2, 3].forEach(i => f(i, 1 + i * 1.75, 1.8 + saut(i), 0, false)); glouton(7.75, 1.85, 0, bouche, '');
+      c.fillStyle = '#ffe9c9'; c.beginPath(); c.arc(9.1 - (n * 0.9) % 0.6, 1.9, 0.12, 0, 7); c.fill(); c.font = '0.7px system-ui'; c.fillText('🍒', 9.55, 1.85);
+    } else if (mode === 'pause') {
+      glouton(4.6, 1.8, 0, 0.03, 'dodo'); c.fillStyle = '#b9c2ff';
+      for (let i = 0; i < 3; i++) { const k = calme ? i / 3 : (n * 0.4 + i / 3) % 1; c.globalAlpha = 1 - k * 0.8; c.font = `800 ${0.35 + k * 0.4}px system-ui`; c.fillText('Z', 5.5 + k * 1.2, 1.5 - k * 1.1); } c.globalAlpha = 1;
+      f(2, 1.2, 1.9, 0, false); f(3, 8.8, 1.9, 2, false);
+    } else if (neuf) {
+      [0, 1].forEach(i => f(i, 1.3 + i * 1.8, 1.9 + saut(i), 0, true)); [2, 3].forEach(i => f(i, 3.3 + i * 1.8, 1.9 + saut(i), 2, true));
+      glouton(5, 1.8, 0, bouche, ''); c.font = '0.95px system-ui'; c.fillText('👑', 4.95, 0.72);
+    } else {
+      [0, 1, 2, 3].forEach(i => f(i, 1.2 + i * 1.75, 1.85 + saut(i), 1, false)); c.font = '1.25px system-ui'; c.fillText('🥗', 8.6, 1.9);
+    }
+    c = jeuC; horloge = h;
+  }
+  const poser = (id, v) => { if ($(id).textContent !== String(v)) $(id).textContent = v; };
+  let avant = 0, reste = 0;
+  function image(t) {
+    const dt = Math.min(0.1, (t - avant) / 1000 || 0); avant = t; manette();
+    if (mode === 'joue') { horloge += dt; reste += dt; while (reste >= 1 / 120) { reste -= 1 / 120; jeu.maj(1 / 120); if (mode !== 'joue') break; } }
+    if (jeu.score > record) { record = jeu.score; memo.ecrire('record', record); }
+    poser('score', jeu.score); poser('record', record); poser('niveau', jeu.niveau); poser('vies', jeu.vies);
+    dessiner(dt); decorer(t); requestAnimationFrame(image);
+  }
+  icones(); new ResizeObserver(taille).observe(scene); taille();
+  montrer('accueil', 'Glouton', T.jouer); requestAnimationFrame(image);
+  window.__glouton = jeu;
+})();
+</script>
+</body>
+</html>

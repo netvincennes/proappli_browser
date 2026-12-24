@@ -9485,6 +9485,22 @@ reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
                 "art": "♞ ♟ ♜",
             },
             {
+                "name": "Glouton",
+                "url": "https://proappli.com/_play/pacman/",
+                "desc": "Labyrinthe dans l'esprit de Pac-Man : clavier, manette ou doigt.",
+                "icon": "👻",
+                "bg": "linear-gradient(135deg,#0b1040,#2746d8)",
+                "art": "ᗧ · · ·",
+            },
+            {
+                "name": "Heal Battle",
+                "url": "https://proappli.com/healbattle/webpages/",
+                "desc": "Jeu de cartes : remèdes contre problèmes.",
+                "icon": "🌿",
+                "bg": "linear-gradient(135deg,#1b4332,#52b788)",
+                "art": "🫂 🃏 🌿",
+            },
+            {
                 "name": "Jeu de cartes",
                 "url": "https://proappli.com/play-cards.html",
                 "desc": "Jeu de cartes en ligne.",

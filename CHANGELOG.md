@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.5.2-beta — 2026-12-24
+
+- **Jeux (`pb://play`)** : ajout de **Glouton**, jeu de labyrinthe en plein écran (clavier, manette, joystick tactile, classement), et de **Heal Battle**, jeu de cartes.
+- **Partie serveur** : code de Glouton dans `packaging/proappli/_play/pacman/` ; labyrinthes de [mumuy/pacman](https://github.com/mumuy/pacman) (licence MIT).
+
 ## 0.5.1-beta — 2026-12-24
 
 - **Livres** : le bouton « Lire » de « Mes livres » ouvre de nouveau le livre ; mention « Sans lien avec Sci-Hub, Library Genesis… » en bas de la page.
