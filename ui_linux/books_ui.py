@@ -25,6 +25,42 @@ def _t(lang, fr, en):
     return en if lang == 'en' else fr
 
 
+# Icônes SVG des boutons d'action (trait currentColor, aucune ressource externe).
+# Le libellé traduit reste dans title et aria-label (nom accessible / alt du bouton).
+BTN_ICONS = {
+    'edit': "<path d='M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z'/><path d='M13.5 6.5l3 3'/>",
+    'save': "<path d='M5 3h11l3 3v15H5z'/><path d='M8 3v6h7V3'/><path d='M8 21v-7h8v7'/>",
+    'saveas': "<path d='M5 3h10l3 3v5'/><path d='M5 3v18h7'/><path d='M8 3v6h7V3'/><path d='M8 21v-6h5'/><path d='M18 14v6M15 17h6'/>",
+    'print': "<path d='M6 9V3h12v6'/><rect x='3' y='9' width='18' height='8' rx='2'/><path d='M6 14h12v7H6z'/>",
+    'read': "<path d='M12 6.5C10 4.8 7 4.3 3 4.5v14c4-.2 7 .3 9 2 2-1.7 5-2.2 9-2v-14c-4-.2-7 .3-9 2z'/><path d='M12 6.5v14'/>",
+    'play': "<path d='M7 4l13 8-13 8z'/>",
+    'pause': "<rect x='6' y='4' width='4' height='16' rx='1'/><rect x='14' y='4' width='4' height='16' rx='1'/>",
+    'restart': "<path d='M4 12a8 8 0 1 0 2.4-5.7'/><path d='M4 4v5h5'/>",
+    'prev': "<path d='M15 5l-7 7 7 7'/>",
+    'next': "<path d='M9 5l7 7-7 7'/>",
+    'bookadd': "<path d='M12 6.5C10 4.8 7 4.3 3 4.5v14c4-.2 7 .3 9 2 2-1.7 5-2.2 9-2v-14c-4-.2-7 .3-9 2z'/><path d='M12 6.5v9'/><path d='M8.5 11h7'/>",
+    'bookmarkadd': "<path d='M6 3h12v18l-6-4-6 4z'/><path d='M12 7v6M9 10h6'/>",
+    'display': "<rect x='3' y='4' width='18' height='13' rx='2'/><path d='M8 21h8M12 17v4'/>",
+    'code': "<path d='M8 7l-5 5 5 5'/><path d='M16 7l5 5-5 5'/><path d='M13.5 5l-3 14'/>",
+    'file': "<path d='M6 3h8l4 4v14H6z'/><path d='M14 3v4h4'/>",
+    'library': "<path d='M4 5h4v15H4zM9.5 5h4v15h-4z'/><path d='M15 6l4-1 3 14-4 1z'/>",
+    'downloadbook': "<path d='M5 4h9l4 4v6'/><path d='M5 4v16h7'/><path d='M14 4v4h4'/><path d='M17 14v6'/><path d='M14.5 17.5 17 20l2.5-2.5'/>",
+    'download': "<path d='M12 4v11'/><path d='M7.5 11.5 12 16l4.5-4.5'/><path d='M5 20h14'/>",
+    'star': "<path d='M12 3.5l2.6 5.3 5.9.9-4.3 4.2 1 5.8L12 17l-5.2 2.7 1-5.8-4.3-4.2 5.9-.9z'/>",
+    'starfill': "<path fill='currentColor' d='M12 3.5l2.6 5.3 5.9.9-4.3 4.2 1 5.8L12 17l-5.2 2.7 1-5.8-4.3-4.2 5.9-.9z'/>",
+    'delete': "<path d='M4 7h16'/><path d='M9 7V4h6v3'/><path d='M6 7l1 13h10l1-13'/><path d='M10 11v6M14 11v6'/>",
+    'external': "<path d='M14 4h6v6'/><path d='M20 4l-9 9'/><path d='M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5'/>",
+    'addfile': "<path d='M6 3h8l4 4v14H6z'/><path d='M14 3v4h4'/><path d='M12 11v6M9 14h6'/>",
+}
+
+
+def btn_icon(name: str) -> str:
+    """Icône SVG décorative (aria-hidden) : le nom accessible est porté par le bouton."""
+    return ("<svg class='ico' viewBox='0 0 24 24' width='20' height='20' fill='none' stroke='currentColor' "
+            "stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+            + BTN_ICONS.get(name, '') + "</svg>")
+
+
 def _q(query, key, default=''):
     v = (query or {}).get(key, default)
     return (v[0] if isinstance(v, list) else v) if v else default
@@ -44,7 +80,13 @@ LANG_CHOICES = (('fr', 'Français', 'French'), ('en', 'Anglais', 'English'), ('e
 CSS = """
 .wrap{max-width:980px;margin:0 auto}
 .btn,button.btn{display:inline-block;margin:0;padding:9px 13px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:600;font-size:14px;box-shadow:none;cursor:pointer;min-height:40px}
-button.main{background:var(--accent);color:var(--accent-text)}
+button.main,.btn.main{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.btn.ico-btn{display:inline-flex;align-items:center;justify-content:center;width:40px;min-width:40px;height:40px;padding:0;line-height:1;vertical-align:middle}
+.btn.ico-btn .ico{display:block;width:20px;height:20px;flex:none}
+.btn.ico-btn .ic-play,.btn.ico-btn .ic-pause{display:inline-flex;align-items:center}
+.btn.ico-btn .ic-pause{display:none}
+.btn.ico-btn.playing .ic-play{display:none}
+.btn.ico-btn.playing .ic-pause{display:inline-flex}
 .books{list-style:none;margin:0;padding:0}
 .books>li{padding:14px 0;border-top:1px solid var(--border)}
 .books>li:first-child{border-top:0}
@@ -106,7 +148,7 @@ function pos(n){if(!R.nopos)act('book-pos','&p='+n)}
 function mark(n){var o=art.querySelector('.say');if(o)o.classList.remove('say');cur=n;var e=para(n);
  if(e&&on){e.classList.add('say');var r=e.getBoundingClientRect(),t=document.querySelector('.bar').getBoundingClientRect().bottom;
   if(r.top<t+10||r.bottom>innerHeight-20)window.scrollBy(0,r.top-t-40)}}
-function state(v){on=v;btn.textContent=v?R.tPause:R.tPlay;if(!v){var o=art.querySelector('.say');if(o)o.classList.remove('say')}}
+function state(v){on=v;btn.classList.toggle('playing',v);var l=v?R.tPause:R.tPlay;btn.title=l;btn.setAttribute('aria-label',l);if(!v){var o=art.querySelector('.say');if(o)o.classList.remove('say')}}
 function next(){if(R.next)location.href=R.next+'&say=1';else{state(false);say(R.tEnd)}}
 function webSay(n){if(!on)return;var e=para(n);if(!e){next();return}mark(n);
  var parts=(e.innerText||'').match(/[^.!?;:]{1,220}[.!?;:]*\\s*/g)||[' '],i=0;
@@ -288,29 +330,29 @@ class BooksMixin:
         s = self._book_searches[key]
         r = s['results'][i]
         it = self._books().find_ref(r['ref'])
-        name = esc(' : ' + r['title'])
         if it and it.get('file'):
-            out = f"<a class='btn' href='{self._book_link(it)}'>{esc(tr('Lire', 'Read'))}<span class='vh'>{name}</span></a>"
+            out = self._icon_link(esc(self._book_link(it)), 'read', f"{tr('Lire', 'Read')} : {r['title']}")
         elif i in s['busy']:
             return f"<span tabindex='-1'>{esc(tr('Téléchargement…', 'Downloading…'))}</span>"
         elif r['get']:
-            out = self._book_btn(f'book-get?s={key}&i={i}', tr('Télécharger et lire', 'Download and read'), r['title'], 'main')
+            out = self._icon_btn(f'book-get?s={key}&i={i}', 'downloadbook',
+                                 f"{tr('Télécharger et lire', 'Download and read')} : {r['title']}", 'main')
         elif r.get('epub'):
-            out = (f"<a class='btn' href='{esc(r['epub'])}'>{esc(tr('Télécharger l’EPUB (nouvel onglet)', 'Download EPUB (new tab)'))}"
-                   f"<span class='vh'>{name}</span></a>")
+            out = self._icon_link(esc(r['epub']), 'download',
+                                  f"{tr('Télécharger l’EPUB (nouvel onglet)', 'Download EPUB (new tab)')} : {r['title']}")
         else:
             out = ''
         fav = bool(it and it.get('favorite'))
-        out += self._book_btn(f'book-fav?s={key}&i={i}', tr('★ En favori (retirer)', '★ Favourite (remove)') if fav
-                              else tr('☆ Ajouter aux favoris', '☆ Add to favourites'), r['title'])
+        fav_label = tr('Retirer des favoris', 'Remove from favourites') if fav else tr('Ajouter aux favoris', 'Add to favourites')
+        out += self._icon_btn(f'book-fav?s={key}&i={i}', 'starfill' if fav else 'star', f"{fav_label} : {r['title']}")
         for f in r.get('formats') or []:
             if f['kind'] == 'EPUB':        # déjà proposé par « Télécharger et lire »
                 continue
             label = {'HTML': tr('Lire en ligne', 'Read online')}.get(f['kind'], f['kind'])
             out += (f"<a class='btn' href='{esc(f['url'])}'>{esc(label)}{esc(' (' + f['size'] + ')' if f['size'] else '')}"
-                    f"<span class='vh'>{name}</span></a>")
-        return out + (f"<a class='btn' href='{esc(r['page'])}'>{esc(tr('Voir la page (nouvel onglet)', 'View page (new tab)'))}"
-                      f"<span class='vh'>{name}</span></a>")
+                    f"<span class='vh'>{esc(' : ' + r['title'])}</span></a>")
+        return out + self._icon_link(esc(r['page']), 'external',
+                                     f"{tr('Voir la page (nouvel onglet)', 'View page (new tab)')} : {r['title']}")
 
     def _books_results(self, key: str, lang: str) -> str:
         tr = lambda fr, en: _t(lang, fr, en)  # noqa: E731
@@ -589,6 +631,20 @@ class BooksMixin:
                 + f" data-go='pb://action/{esc(action)}'>{esc(label)}{hidden}</button>")
 
     @staticmethod
+    def _icon_btn(action: str, icon: str, label: str, cls: str = '', ident: str = '') -> str:
+        """Bouton d'action en icône seule ; le texte traduit reste dans title et aria-label."""
+        title = esc(label)
+        return (f"<button type='button' class='btn ico-btn {cls}'" + (f" id='{ident}'" if ident else '')
+                + f" title='{title}' aria-label='{title}' data-go='pb://action/{esc(action)}'>{btn_icon(icon)}</button>")
+
+    @staticmethod
+    def _icon_link(href: str, icon: str, label: str, cls: str = '', ident: str = '') -> str:
+        """Lien d'action en icône seule ; le texte traduit reste dans title et aria-label."""
+        title = esc(label)
+        return (f"<a class='btn ico-btn {cls}'" + (f" id='{ident}'" if ident else '')
+                + f" href='{href}' title='{title}' aria-label='{title}'>{btn_icon(icon)}</a>")
+
+    @staticmethod
     def _book_link(it: dict, ch=None, p=None) -> str:
         pos = it.get('pos') or [0, 0]
         ch, p = pos[0] if ch is None else ch, (pos[1] if ch is None else 0) if p is None else p
@@ -669,9 +725,9 @@ class BooksMixin:
             f"<li>{esc(tr('Aucun livre ici pour le moment.', 'No books here yet.'))}</li>"
         body.append(
             f"<section class='box' aria-labelledby='h-lib'><h2 id='h-lib'>{esc(tr('Mes livres', 'My books'))}</h2>"
-            f"<div class='acts'>{self._book_btn('book-import', tr('Ajouter un fichier (EPUB, TXT, HTML)', 'Add a file (EPUB, TXT, HTML)'), cls='main', ident='b-import')}</div>"
+            f"<div class='acts'>{self._icon_btn('book-import', 'addfile', tr('Ajouter un fichier (EPUB, TXT, HTML)', 'Add a file (EPUB, TXT, HTML)'), cls='main', ident='b-import')}</div>"
             f"<nav class='acts' aria-label='{esc(tr('Dossiers de livres', 'Book folders'))}'>{nav}</nav>"
-            + (f"<div class='acts'>{self._book_btn('book-folder-del?f=' + folder, tr('Supprimer ce dossier', 'Delete this folder'))}</div>"
+            + (f"<div class='acts'>{self._icon_btn('book-folder-del?f=' + folder, 'delete', tr('Supprimer ce dossier', 'Delete this folder'))}</div>"
                if folder in names else '')
             + f"<ul class='books'>{rows}</ul>"
             f"<p>{esc(tr('Quand je clique sur un fichier EPUB, l’ajouter ici et l’ouvrir :', 'When I click an EPUB file, add it here and open it:'))} "
@@ -687,31 +743,34 @@ class BooksMixin:
         info = [it.get('author'), names.get(it.get('folder'), ''), it.get('source')]
         if it.get('file') and pos != [0, 0]:
             info.append(tr(f"lu jusqu’à la partie {pos[0] + 1} sur {it.get('chapters', 1)}", f"read up to part {pos[0] + 1} of {it.get('chapters', 1)}"))
-        star = tr('Retirer des favoris', 'Remove from favourites') if it.get('favorite') else tr('Ajouter aux favoris', 'Add to favourites')
+        fav = bool(it.get('favorite'))
+        star = tr('Retirer des favoris', 'Remove from favourites') if fav else tr('Ajouter aux favoris', 'Add to favourites')
         acts, more = '', ''
         if it.get('file'):
             go = tr('Continuer la lecture', 'Continue reading') if pos != [0, 0] else tr('Lire', 'Read')
-            acts = f"<a class='btn' id='b-{ident}' href='{esc(self._book_link(it))}'>{esc(go)}<span class='vh'>{esc(' : ' + title)}</span></a>"
-            more = ''.join(self._book_btn(f'book-export?id={ident}&as={k}', label, title) for k, label in (
+            acts = self._icon_link(esc(self._book_link(it)), 'read', f"{go} : {title}", ident='b-' + ident)
+            more = ''.join(self._icon_btn(f'book-export?id={ident}&as={k}', 'saveas', f"{label} : {title}") for k, label in (
                 ('txt', tr('Enregistrer en texte (TXT)', 'Save as text (TXT)')),
                 ('html', tr('Enregistrer en page web (HTML)', 'Save as web page (HTML)')),
                 *((('epub', tr('Copier le fichier EPUB', 'Copy the EPUB file')),) if it['file'].endswith('.epub') else ())))
         elif str(it.get('page', '')).startswith(('https://', 'http://')):
             if str(it.get('ref', '')).startswith(('gutenberg:', 'archive:')):
-                acts = self._book_btn(f'book-fetch?id={ident}', tr('Télécharger et lire', 'Download and read'), title, 'main')
-            acts += (f"<a class='btn' id='b-{ident}' href='{esc(it['page'])}'>{esc(tr('Ouvrir la page (nouvel onglet)', 'Open page (new tab)'))}"
-                    f"<span class='vh'>{esc(' : ' + title)}</span></a>")
+                acts = self._icon_btn(f'book-fetch?id={ident}', 'downloadbook',
+                                      f"{tr('Télécharger et lire', 'Download and read')} : {title}", 'main')
+            acts += self._icon_link(esc(it['page']), 'external',
+                                    f"{tr('Ouvrir la page (nouvel onglet)', 'Open page (new tab)')} : {title}", ident='b-' + ident)
         folders = f"<option value=''>{esc(tr('Sans dossier', 'No folder'))}</option>" + ''.join(
             f"<option value='{esc(k)}'{' selected' if k == it.get('folder') else ''}>{esc(v)}</option>" for k, v in names.items())
+        delete_label = tr('Supprimer', 'Delete') + ' : ' + title
         return (f"<li><h3>{'★ ' if it.get('favorite') else ''}{esc(title)}</h3>"
                 f"<div class='note'>{esc(' — '.join(x for x in info if x))}</div>"
-                f"<div class='acts'>{acts}{self._book_btn(f'book-star?id={ident}', star, title, ident='s-' + ident)}</div>"
+                f"<div class='acts'>{acts}{self._icon_btn(f'book-star?id={ident}', 'starfill' if fav else 'star', f'{star} : {title}', ident='s-' + ident)}</div>"
                 f"<details><summary>{esc(tr('Ranger, convertir, supprimer', 'Organise, convert, delete'))}<span class='vh'>{esc(' : ' + title)}</span></summary>"
                 f"<form action='pb://action/book-move' method='get'><input type='hidden' name='id' value='{ident}'><div class='fields'>"
                 f"<div><label for='fo-{ident}'>{esc(tr('Dossier', 'Folder'))}</label><select id='fo-{ident}' name='folder'>{folders}</select></div>"
                 f"<div><label for='fn-{ident}'>{esc(tr('ou nouveau dossier', 'or new folder'))}</label><input type='text' id='fn-{ident}' name='new' maxlength='80'></div>"
                 f"<button type='submit' class='btn'>{esc(tr('Ranger', 'Move'))}</button></div></form>"
-                f"<div class='acts'>{more}{self._book_btn(f'book-del?id={ident}', tr('Supprimer', 'Delete'), title)}</div></details></li>")
+                f"<div class='acts'>{more}{self._icon_btn(f'book-del?id={ident}', 'delete', delete_label)}</div></details></li>")
 
     def _render_reader(self, lang, it, query) -> str:
         tr = lambda fr, en: _t(lang, fr, en)  # noqa: E731
@@ -739,8 +798,8 @@ class BooksMixin:
             links += parts
         prev = f'{base}{ch - 1}' if ch > 0 and not whole else ''
         nxt = f'{base}{ch + 1}' if ch + 1 < book.count and not whole else ''
-        moves = (f"<a class='btn' href='{prev}'>← {esc(tr('Partie précédente', 'Previous part'))}</a>" if prev else '') + \
-                (f"<a class='btn' href='{nxt}'>{esc(tr('Partie suivante', 'Next part'))} →</a>" if nxt else '')
+        moves = (self._icon_link(prev, 'prev', tr('Partie précédente', 'Previous part')) if prev else '') + \
+                (self._icon_link(nxt, 'next', tr('Partie suivante', 'Next part')) if nxt else '')
 
         keys = ''.join(f"<li><kbd>{k}</kbd> : {esc(v)}</li>" for k, v in (
             ('Ctrl+Maj+L', tr('lire à voix haute ou mettre en pause', 'read aloud or pause')),
@@ -749,14 +808,16 @@ class BooksMixin:
             ('Ctrl+Maj+M', tr('aller au sommaire', 'go to contents')), ('Ctrl+P', tr('imprimer', 'print'))))
         where = tr('Livre entier', 'Whole book') if whole else tr(f'Partie {ch + 1} sur {book.count}', f'Part {ch + 1} of {book.count}')
         speech, cfg = ('', {}) if whole else self._reader_speech(lang)
-        prints = self._book_btn('book-print', tr('Imprimer', 'Print') if whole or book.count == 1 else tr('Imprimer cette partie', 'Print this part'))
+        prints = self._icon_btn('book-print', 'print',
+                                tr('Imprimer', 'Print') if whole or book.count == 1 else tr('Imprimer cette partie', 'Print this part'))
         if not whole and book.count > 1:
-            prints += f"<a class='btn' href='pb://books?read={ident}&amp;all=1&amp;print=1'>{esc(tr('Imprimer tout le livre', 'Print the whole book'))}</a>"
+            prints += self._icon_link(f'pb://books?read={ident}&amp;all=1&amp;print=1', 'print',
+                                      tr('Imprimer tout le livre', 'Print the whole book'))
         body = (
             f"<a class='skip noprint' href='#text' onclick=\"focusOn('text');return false\">{esc(tr('Aller au texte', 'Skip to text'))}</a>"
             f"<div class='noprint'>{self._local_nav(lang, 'books')}</div>"
             f"<h1 id='book-title' lang='{esc(it.get('lang') or lang)}'>{esc(title)}</h1><p class='sub'>{esc(' — '.join(x for x in (it.get('author'), where) if x))}</p>"
-            f"<div class='bar noprint'><div class='acts' style='margin:0'><a class='btn' href='pb://books'>{esc(tr('Mes livres', 'My books'))}</a>{speech}{moves}</div>"
+            f"<div class='bar noprint'><div class='acts' style='margin:0'>{self._icon_link('pb://books', 'library', tr('Mes livres', 'My books'))}{speech}{moves}</div>"
             "<p id='status' role='status' style='margin:4px 0 0'></p></div>"
             "<div class='noprint'>"
             + (f"<details id='toc'><summary>{esc(tr('Sommaire', 'Contents'))}</summary><nav class='toc' aria-label='{esc(tr('Sommaire', 'Contents'))}'><ul style='list-style:none;padding-left:0'>{links or '<li>' + esc(where) + '</li>'}</ul></nav></details>" if not whole else '')
@@ -786,12 +847,15 @@ class BooksMixin:
     def _reader_speech(self, lang):
         """Boutons de lecture vocale et réglages du script."""
         tr = lambda fr, en: _t(lang, fr, en)  # noqa: E731
-        play = '▶ ' + tr('Lire à voix haute', 'Read aloud')
+        play = tr('Lire à voix haute', 'Read aloud')
+        pause = tr('Pause', 'Pause')
+        restart = tr('Relire depuis le début de la partie', 'Read again from the start of this part')
         engine = 'web' if sys.platform == 'win32' else 'host' if speech_available() else 'none'
-        return (f"<button type='button' class='btn main' id='b-say'>{esc(play)}</button>"
-                f"<button type='button' class='btn' id='b-restart'>{esc(tr('Relire depuis le début de la partie', 'Read again from the start of this part'))}</button>",
+        return (f"<button type='button' class='btn main ico-btn' id='b-say' title='{esc(play)}' aria-label='{esc(play)}'>"
+                f"<span class='ic-play'>{btn_icon('play')}</span><span class='ic-pause'>{btn_icon('pause')}</span></button>"
+                f"<button type='button' class='btn ico-btn' id='b-restart' title='{esc(restart)}' aria-label='{esc(restart)}'>{btn_icon('restart')}</button>",
                 {'act': 'pb://action/', 'engine': engine, 'rate': self._books().prefs['rate'], 'all': False,
-                 'tPlay': play, 'tPause': '⏸ ' + tr('Pause', 'Pause'), 'tEnd': tr('Fin du texte.', 'End of the text.'),
+                 'tPlay': play, 'tPause': pause, 'tEnd': tr('Fin du texte.', 'End of the text.'),
                  'tFirst': tr('C’est la première partie.', 'This is the first part.'), 'tLast': tr('C’est la dernière partie.', 'This is the last part.'),
                  'tNoVoice': tr('Aucune voix disponible. Sous Linux, installez espeak-ng. Un lecteur d’écran peut aussi lire cette page.',
                                 'No voice available. On Linux, install espeak-ng. A screen reader can also read this page.')})

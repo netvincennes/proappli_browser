@@ -476,22 +476,24 @@ class TextViewMixin:
             return self.render_books_page(lang=lang)
         edit = q.get('edit') == '1'
         btn = lambda act, label, ident='', cls='': self._book_btn(f'text-{act}?id={doc.id}', label, cls=cls, ident=ident)  # noqa: E731
-        saves = btn('save', tr('Enregistrer', 'Save')) + btn('saveas', tr('Enregistrer sous…', 'Save as…'))
+        ibtn = lambda act, icon, label, ident='', cls='': self._icon_btn(  # noqa: E731
+            f'text-{act}?id={doc.id}', icon, label, cls=cls, ident=ident)
+        saves = ibtn('save', 'save', tr('Enregistrer', 'Save')) + ibtn('saveas', 'saveas', tr('Enregistrer sous…', 'Save as…'))
         state = tr(' — modifié, non enregistré', ' — changed, not saved') if doc.dirty else ''
         where = unquote(doc.src) if not doc.path else doc.path
         head = (f"<div class='noprint'>{self._local_nav(lang, 'books')}</div><h1 id='book-title'>{esc(doc.name)}</h1>"
                 f"<p class='sub noprint'>{esc(where)}{esc(state)}</p>")
         status = "<p id='status' role='status' style='margin:4px 0 0'></p></div>"
         if edit:
-            body = (head + f"<div class='bar noprint'><div class='acts' style='margin:0'>{btn('read', tr('Terminer et lire', 'Finish and read'), cls='main')}{saves}</div>{status}"
+            body = (head + f"<div class='bar noprint'><div class='acts' style='margin:0'>{ibtn('read', 'read', tr('Terminer et lire', 'Finish and read'), cls='main')}{saves}</div>{status}"
                     f"<label for='ed'>{esc(tr('Texte du fichier (Ctrl+S pour enregistrer)', 'File text (Ctrl+S to save)'))}</label>"
                     f"<textarea id='ed' data-id='{doc.id}' spellcheck='true' style='font-size:{self._books().prefs['size']}px'>\n{esc_area(doc.text)}</textarea>")
             return self._books_html(lang, doc.name, body, EDIT_JS, self._reader_css() + TEXT_CSS)
         ch = min(_num(q.get('ch')), doc.count - 1)
         base = f'pb://text?doc={doc.id}&ch='
         prev, nxt = f'{base}{ch - 1}' if ch else '', f'{base}{ch + 1}' if ch + 1 < doc.count else ''
-        moves = (f"<a class='btn' href='{prev}'>← {esc(tr('Partie précédente', 'Previous part'))}</a>" if prev else '') + \
-                (f"<a class='btn' href='{nxt}'>{esc(tr('Partie suivante', 'Next part'))} →</a>" if nxt else '')
+        moves = (self._icon_link(prev, 'prev', tr('Partie précédente', 'Previous part')) if prev else '') + \
+                (self._icon_link(nxt, 'next', tr('Partie suivante', 'Next part')) if nxt else '')
         toc = ''
         if doc.count > 1:
             toc = f"<details id='toc'><summary>{esc(tr(f'Partie {ch + 1} sur {doc.count}', f'Part {ch + 1} of {doc.count}'))}</summary><nav class='toc'><ul>" + ''.join(
@@ -501,11 +503,11 @@ class TextViewMixin:
         text = doc.chapter(ch)['html'] or f"<p>{esc(tr('Ce fichier est vide.', 'This file is empty.'))}</p>"
         body = (
             f"<a class='skip noprint' href='#text' onclick=\"focusOn('text');return false\">{esc(tr('Aller au texte', 'Skip to text'))}</a>{head}"
-            f"<div class='bar noprint'><div class='acts' style='margin:0'>{speech}{btn('edit', tr('Modifier', 'Edit'), 'b-edit')}{saves}"
-            f"{btn('print', tr('Imprimer', 'Print'))}{moves}</div>{status}"
-            f"<div class='noprint'><div class='acts'>{btn('book', tr('Ajouter à Mes livres', 'Add to My books'))}{btn('mark', tr('Ajouter aux marque-pages', 'Add to bookmarks')) if doc.src else ''}"
-            f"{btn('exact', tr('Affichage confortable', 'Comfortable layout') if doc.exact else tr('Affichage exact (colonnes, code)', 'Exact layout (columns, code)'))}"
-            f"{btn('raw', tr('Voir le fichier d’origine', 'View original file')) if doc.src else ''}</div>"
+            f"<div class='bar noprint'><div class='acts' style='margin:0'>{speech}{ibtn('edit', 'edit', tr('Modifier', 'Edit'), 'b-edit')}{saves}"
+            f"{ibtn('print', 'print', tr('Imprimer', 'Print'))}{moves}</div>{status}"
+            f"<div class='noprint'><div class='acts'>{ibtn('book', 'bookadd', tr('Ajouter à Mes livres', 'Add to My books'))}{ibtn('mark', 'bookmarkadd', tr('Ajouter aux marque-pages', 'Add to bookmarks')) if doc.src else ''}"
+            f"{ibtn('exact', 'display' if doc.exact else 'code', tr('Affichage confortable', 'Comfortable layout') if doc.exact else tr('Affichage exact (colonnes, code)', 'Exact layout (columns, code)'))}"
+            f"{ibtn('raw', 'file', tr('Voir le fichier d’origine', 'View original file')) if doc.src else ''}</div>"
             f"{self._ai_panel(lang)}{toc}{self._reader_prefs(lang, 'text-prefs', {'id': doc.id})}</div>"
             f"<article id='text' tabindex='-1' class='reader {pr['colors']} {pr['font']} {pr['width']}' style='font-size:{pr['size']}px' "
             f"lang='{self._text_lang(doc)}' aria-label='{esc(doc.name)}'>{text}</article><div class='acts noprint'>{moves}</div>")
