@@ -2,6 +2,10 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.7.1-beta — 2026-12-25
+
+- TV en direct : les langues, les thèmes et les listes « Monde » ne montrent plus que les chaînes des pays proposés. Ces listes gardent les langues principales : français, anglais, allemand, espagnol, italien, portugais, néerlandais, russe, hébreu et langues des Philippines. La page d'un pays montre toutes les langues d'Europe.
+
 ## 0.7.0-beta — 2026-12-25
 
 - Musique (`pb://music`) : « Ma musique » lit les fichiers du dossier `music` (tout lire, au hasard, en boucle, recherche). Vidéos : nouvel onglet « Mes vidéos » pour le dossier `videos`. Un son ou une vidéo ouvert depuis « Mes fichiers » se lance dans ces pages.

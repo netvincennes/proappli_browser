@@ -24,6 +24,8 @@ from pathlib import Path
 from core.userfiles import write_json
 
 AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'
+from core.iptv_hidden import HIDDEN, MINOR  # noqa: E402
+
 COUNTRY = 'https://iptv-org.github.io/iptv/countries/{cc}.m3u'
 # Pays proposés : Europe, États-Unis, Israël et Philippines.
 SHOWN = set('''AL AD AT BA BE BG BY CH CY CZ DE DK EE ES FI FR GR HR HU IE IS IT LI LT LU LV MC MD ME MK 
@@ -49,7 +51,7 @@ PACKS = [
         ('movies', 'Films', 'Movies'), ('series', 'Séries', 'Series'), ('kids', 'Enfants (kids)', 'Kids'), ('sports', 'Sport', 'Sports'))]),
     ('Monde', 'World', [
         ('free', 'Sélection Free-TV', 'Free-TV selection', 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8'),
-        ('all', 'Toutes les chaînes', 'All channels', _ORG + 'index.m3u')]),
+        ('all', 'Toutes les chaînes de ces pays', 'All channels from these countries', _ORG + 'index.m3u')]),
 ]
 LINKS = [  # (nom, adresse, français, anglais)
     ('Famelack', 'https://famelack.com/', 'parcourir des chaînes', 'browse channels'),
@@ -107,10 +109,20 @@ def parse_m3u(text: str, trusted: bool = False) -> list[dict]:
             name = re.sub(r'\s*(\[[^\]]*\]|\(\d{3,4}[pi]\))', '', label).strip()
             logo = attr.get('tvg-logo', '')
             if name and not special and (web_url(line) if trusted else public_url(line)):
-                out.append({'name': name[:120], 'id': attr.get('tvg-id', '').split('@')[0], 'group': attr.get('group-title', '')[:60],
+                out.append({'name': name[:120], 'id': attr.get('tvg-id', '').split('@')[0], 'feed': attr.get('tvg-id', ''), 'group': attr.get('group-title', '')[:60],
                             'logo': logo if public_url(logo) else '', 'url': line, 'geo': 'geo-blocked' in tags})
             info = None
     return out
+
+
+def spoken(e: dict) -> bool:
+    """Langue d'Europe, hébreu, langue des Philippines, ou langue inconnue."""
+    return e['id'].lower() not in HIDDEN and e['feed'].lower() not in HIDDEN
+
+
+def shown(e: dict) -> bool:
+    """Chaîne d'un pays proposé, d'après son identifiant (« Arte.fr »), et d'une langue principale. Sans pays connu : non."""
+    return '.' in e['id'] and e['id'].rsplit('.', 1)[1].upper() in SHOWN and spoken(e) and not MINOR & {e['id'].lower(), e['feed'].lower()}
 
 
 def _weak(url: str) -> bool:
@@ -334,10 +346,10 @@ class Tv:
             url = next((x[3] for _f, _e, rows in PACKS for x in rows if x[0] == src[2:]), None)
             if url is None:
                 raise TvError('Liste inconnue.')
-            return self._keys(merge(parse_m3u(self._fetch(url).read_text(encoding='utf-8', errors='replace'))))
+            return self._keys(merge([e for e in parse_m3u(self._fetch(url).read_text(encoding='utf-8', errors='replace')) if shown(e)]))
         if not re.fullmatch('[A-Z]{2}', src):
             raise TvError('Pays inconnu.')
-        entries = parse_m3u(self._fetch(COUNTRY.format(cc=src.lower())).read_text(encoding='utf-8', errors='replace'))
+        entries = [e for e in parse_m3u(self._fetch(COUNTRY.format(cc=src.lower())).read_text(encoding='utf-8', errors='replace')) if spoken(e)]
         if src != 'FR':
             chans = merge(entries)
             if guide:
