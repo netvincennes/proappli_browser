@@ -2,6 +2,15 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## À venir (non publié)
+
+- Carnet IA dans la barre de gauche (Ctrl+Maj+I), sous Linux et Windows : questions sur la page affichée, un projet ou tous les fichiers. Chaque numéro ouvre le passage exact.
+- Ajouter à un projet la page, la vidéo ou des documents (Word, Excel, PowerPoint, PDF, HTML, EPUB…), convertis en Markdown de ProAppli Office.
+- Texte des vidéos : YouTube par des sites alternatifs d'abord, CrowdBunker, PeerTube et les sites connus de yt-dlp ; Odysee donne seulement le titre et la description.
+- Créer avec l'IA locale : résumé, fiche, questions fréquentes, chronologie, carte des idées, quiz, cartes à retenir, podcast à deux voix.
+- Choisir l'IA : télécharger un modèle local adapté à la mémoire de l'ordinateur, ou utiliser son compte OpenRouter (clé chiffrée, jamais depuis un onglet privé).
+- Quiz au format de Tabler, jouables dans `pb://quiz` et dans le jeu de quiz (« Mon quiz », solo, sans classement).
+
 ## 0.6.0-beta — 2026-12-25
 
 - **TV en direct (`pb://tv`, onglet de `pb://videos`)** : chaînes gratuites d'Europe, des États-Unis, d'Israël et des Philippines, par langue, par thème ou du monde entier, recherche, programme (maintenant, ce soir), favoris, filtre, ajout d'une chaîne ou d'une liste IPTV (`.m3u`, `.m3u8`). Les chaînes qui ne répondent pas sont cachées.

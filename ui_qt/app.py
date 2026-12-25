@@ -59,6 +59,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QMessageBox,
     QTabWidget,
     QToolBar,
+    QDockWidget,
 )
 
 import ui_linux.app as gtkapp  # noqa: E402  (sans GTK grâce à gi_stub)
@@ -71,7 +72,22 @@ from ui_linux.passwords_ui import PASSWORDS_JS  # noqa: E402
 from ui_linux.updates_ui import _downloads_dir  # noqa: E402
 from core import downloads as dlmod  # noqa: E402
 from core import __version__  # noqa: E402
-from core import launch  # noqa: E402
+from core import launch, tomd  # noqa: E402
+
+
+def _pdf_pages(path) -> list[str]:
+    """Texte d'un PDF page par page, avec la bibliothèque PDF de Qt (Windows n'a pas pdftotext)."""
+    from PySide6.QtPdf import QPdfDocument
+    doc = QPdfDocument()
+    if doc.load(str(path)) != QPdfDocument.Error.None_:
+        raise tomd.ConvertError('Ce PDF est abîmé ou protégé par un mot de passe.')
+    try:
+        return [doc.getAllText(i).text() for i in range(min(doc.pageCount(), 3000))]
+    finally:
+        doc.close()
+
+
+tomd.pdf_reader = _pdf_pages
 
 PB_ACTION_PREFIX = gtkapp.PB_ACTION_PREFIX
 PB_SIGNED_PREFIX = gtkapp.PB_SIGNED_PREFIX
@@ -292,6 +308,20 @@ class Host(gtkapp.PrivateBrowser):
 
     def _refresh_sidebar(self, *a, **k):
         return False
+
+    # --- Carnet IA (ui_linux.ask_ui), dans un volet à gauche ---
+    def _ui_ask_panel(self):
+        if getattr(self, '_ask_view', None) is None:
+            self._ask_view = AskPanel(self._qt_window)
+        return self._ask_view
+
+    def _ui_ask_show(self, show: bool) -> None:
+        self._ui_ask_panel().dock.setVisible(bool(show))
+        if not show:
+            self._qt_window.focus_page()
+
+    def _ui_page_js(self, js: str, then) -> None:
+        self._qt_window.view().page().runJavaScript(js, lambda r: then(str(r or '')))
 
     _refresh_tabs_sidebar = _refresh_sidebar
 
@@ -834,6 +864,53 @@ class KeyboardHelper(QObject):
         return False
 
 
+class AskPage(QWebEnginePage):
+    """Page du carnet : ses actions portent le jeton secret, ses liens s'ouvrent dans un onglet."""
+
+    def __init__(self, window: 'MainWindow', parent=None):
+        super().__init__(window.profile, parent)
+        self.window = window
+
+    def acceptNavigationRequest(self, url: QUrl, nav_type, is_main_frame: bool) -> bool:
+        u = url.toString()
+        if u.startswith(PB_SIGNED_PREFIX):
+            QTimer.singleShot(0, lambda: self.window.host.handle_action(u))
+            return False
+        if nav_type in (QWebEnginePage.NavigationType.NavigationTypeLinkClicked, QWebEnginePage.NavigationType.NavigationTypeFormSubmitted):
+            if u.startswith(('http://', 'https://', 'pb://')) and not u.startswith(PB_ACTION_PREFIX):
+                QTimer.singleShot(0, lambda: self.window.new_tab(u))
+            return False
+        return url.scheme() in ('data', 'about', '') or u == 'pb://ask'
+
+
+class AskPanel:
+    """Volet gauche du carnet IA."""
+
+    def __init__(self, window: 'MainWindow'):
+        self.dock = QDockWidget('Carnet IA', window)
+        self.dock.setObjectName('ask')
+        self.dock.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea)
+        self.view = QWebEngineView(self.dock)
+        self.view.setPage(AskPage(window, self.view))
+        self.view.setAccessibleName('Carnet IA')
+        self.dock.setWidget(self.view)
+        window.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.dock)
+        window.resizeDocks([self.dock], [380], Qt.Orientation.Horizontal)
+        self.dock.hide()
+
+    def visible(self) -> bool:
+        return self.dock.isVisible()
+
+    def load_html(self, html: str) -> None:
+        self.view.setHtml(gtkapp.pb_sign_internal_html(html), QUrl('pb://ask'))
+
+    def run_javascript(self, js: str) -> None:
+        self.view.page().runJavaScript(js)
+
+    def focus(self) -> None:
+        self.view.setFocus(Qt.FocusReason.ShortcutFocusReason)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, start_urls: list[str] | None = None):
         super().__init__()
@@ -910,6 +987,7 @@ class MainWindow(QMainWindow):
         self.host._refresh_profile_button()
         act('🎮', 'Jeux', lambda: self.new_tab('pb://play'))
         act('📁', 'Mes fichiers', lambda: self.new_tab('pb://files'), ['Ctrl+Shift+E'])
+        act('🧠', 'Carnet IA : questions, résumés, quiz', lambda: self.host.toggle_ask(), ['Ctrl+Shift+I'])
         act('📖', 'Livres', lambda: self.new_tab('pb://books'), ['Ctrl+Shift+B'])
         act('🔑', 'Mots de passe', lambda: self.new_tab('pb://passwords'))
         self.downloads_action = act('⬇', 'Téléchargements', self.show_downloads, ['Ctrl+J'])
@@ -1073,6 +1151,14 @@ class MainWindow(QMainWindow):
             zone = 1
         else:
             zone = 2
+        ask = getattr(self.host, '_ask_view', None)
+        if ask is not None and ask.visible():           # carnet IA ouvert : entre les onglets et la page
+            here = fw is not None and ask.dock.isAncestorOf(fw)
+            if (zone == 1 and direction > 0) or (zone == 2 and direction < 0 and not here):
+                ask.focus()
+                return
+            if here:
+                zone = 1 if direction > 0 else 2
         nxt = (zone + direction) % 3
         if nxt == 1 and not bar.isVisible():
             nxt = (nxt + direction) % 3

@@ -6,7 +6,7 @@
 
   const I18N = {
     fr: {
-      brand: 'Quiz', title: 'Quiz multijoueur', pack: 'Thème', subject: 'Matière', level: 'Niveau', all: 'Toutes', allLevels: 'Tous', pseudo: 'Pseudo', anon: 'Anonyme', pseudoHint: 'facultatif', nostrId: 'Votre identité Nostr',
+      myQuiz: 'Mon quiz (fichier .table.md)', badQuiz: 'Ce fichier ne contient pas de question à choix.', mineReady: 'Votre quiz est prêt : {n} question(s). Il reste sur votre appareil, sans classement.', mineSolo: 'Votre quiz se joue seulement en solo.', brand: 'Quiz', title: 'Quiz multijoueur', pack: 'Thème', subject: 'Matière', level: 'Niveau', all: 'Toutes', allLevels: 'Tous', pseudo: 'Pseudo', anon: 'Anonyme', pseudoHint: 'facultatif', nostrId: 'Votre identité Nostr',
       intro: 'Répondez en même temps que les autres, avec chrono et bonus de rapidité. Créez votre profil Nostr pour apparaître au classement.',
       solo: 'Partie solo', createRoom: 'Créer une room', joinRoom: 'Rejoindre',
       wallGlobal: 'Classement général', wallPack: 'Classement du pack',
@@ -22,7 +22,7 @@
       answerGiven: 'Réponse envoyée. En attente des autres…', joinHint: 'Partagez le code ci-dessus.'
     },
     en: {
-      brand: 'Quiz', title: 'Multiplayer quiz', pack: 'Topic', subject: 'Subject', level: 'Level', all: 'All', allLevels: 'All', pseudo: 'Nickname', anon: 'Anonymous', pseudoHint: 'optional', nostrId: 'Your Nostr identity',
+      myQuiz: 'My quiz (.table.md file)', badQuiz: 'This file has no multiple-choice question.', mineReady: 'Your quiz is ready: {n} question(s). It stays on your device, with no leaderboard.', mineSolo: 'Your quiz can only be played solo.', brand: 'Quiz', title: 'Multiplayer quiz', pack: 'Topic', subject: 'Subject', level: 'Level', all: 'All', allLevels: 'All', pseudo: 'Nickname', anon: 'Anonymous', pseudoHint: 'optional', nostrId: 'Your Nostr identity',
       intro: 'Answer at the same time as everyone else, with a timer and speed bonus. Create your Nostr profile to appear on the leaderboard.',
       solo: 'Solo game', createRoom: 'Create a room', joinRoom: 'Join',
       wallGlobal: 'Global leaderboard', wallPack: 'Pack leaderboard',
@@ -186,6 +186,20 @@
     p.hash = await sha256Hex(text);
     return p;
   }
+  // Quiz de l'utilisateur (Tabler, Private Browser) : lu ici, jamais envoyé ; solo et sans classement.
+  async function openMine(file) {
+    if (!file) return;
+    const parsed = file.size < 2000000 ? parseTableMd((await file.text()).replace(/^\uFEFF/, '')) : { questions: [] };
+    if (!parsed.questions.length) { $('homeMsg').textContent = T('badQuiz'); return; }
+    $('subjectSel').value = ''; $('levelSel').value = '';
+    S.packs = S.packs.filter(p => !p.mine);
+    S.pack = { id: 'mon-quiz', mine: true, questions: parsed.questions, hash: '', meta: { title: '📄 ' + (parsed.meta.title || file.name) } };
+    S.packs.unshift(S.pack);
+    renderPackSelect();
+    refreshWalls();
+    $('homeMsg').textContent = T('mineReady').replace('{n}', parsed.questions.length);
+    $('btnSolo').focus();
+  }
   function filteredPacks() {
     const m = $('subjectSel').value, n = $('levelSel').value;
     return S.packs.filter(p => (!m || p.meta.matiere === m) && (!n || p.meta.niveau === n));
@@ -229,7 +243,7 @@
       $('wallGlobal').innerHTML = wallRows(g);
     } catch (e) { $('wallGlobal').innerHTML = '<span class="muted">—</span>'; }
     try {
-      const pk = S.pack ? S.pack.id : '';
+      const pk = S.pack && !S.pack.mine ? S.pack.id : '';
       const p = pk ? await PBGames.Scores.top('quiz', { best: 5, pack: pk }) : [];
       $('wallPack').innerHTML = wallRows(p);
     } catch (e) { $('wallPack').innerHTML = '<span class="muted">—</span>'; }
@@ -337,6 +351,7 @@
   }
   async function createRoom() {
     if (!S.pack) { toast(T('noPack')); return; }
+    if (S.pack.mine) { toast(T('mineSolo')); return; }
     try {
       installNet();
       await NET.create(myName());
@@ -575,7 +590,7 @@
     const myScore = S.scores[S.myPid] || 0;
     const myCorrect = S.correct[S.myPid] || 0;
     $('endMsg').textContent = '';
-    if (myScore <= 0) return;
+    if (myScore <= 0 || (S.pack && S.pack.mine)) return;
     if (!canPublish()) { $('endMsg').textContent = T('notPublished'); return; }
     try {
       const r = await PBGames.Scores.submit('quiz', myScore, {
@@ -700,6 +715,7 @@
       S.pack = S.packs.find(p => p.id === $('packSel').value) || null;
       refreshWalls();
     });
+    $('myFile').addEventListener('change', e => openMine(e.target.files[0]));
     $('btnSolo').addEventListener('click', startSolo);
     $('btnCreateRoom').addEventListener('click', createRoom);
     $('btnJoinRoom').addEventListener('click', joinRoom);

@@ -328,3 +328,13 @@ python3 -m ui_linux.app
 - Forums Nostr : NIP-28/NIP-72, cache avatars/images distant optionnel (consentement).
 - I2P optionnel (profil/réseau isolé).
 - Portage Android/macOS (Android non prioritaire ; priorité à l’architecture portable).
+
+## Carnet IA
+
+- `core/tomd.py` : tout document en `.doc.md`, `.table.md` ou `.pres.md`. PDF : `pdftotext`, ou `tomd.pdf_reader` (QtPdf) dans la version Qt.
+- `core/videotext.py` : sous-titres et description des vidéos. `core/notebook.py` : discussion citée, créations, podcast.
+- `ui_linux/ask_ui.py` : panneau partagé (GTK : mode « IA » de la barre latérale ; Qt : `QDockWidget`) et `pb://quiz?p=<fichier>`.
+- Sources : `documents/<projet>/sources/`. Créations : `documents/<projet>/ia/`, jamais relues comme sources.
+- Discussions : `profiles/default/index/discussions.json`. Celle de « Cette page » n'est pas enregistrée ; rien n'est ajouté depuis un onglet privé.
+- Réponses de quiz : jamais de virgule dans une réponse, car Tabler coupe à chaque virgule.
+- `core/ai_choice.py` : modèles conseillés selon la mémoire, compte OpenRouter. Clé chiffrée par `secret_box` dans `profiles/default/openrouter.json`. `provider.data_collection=deny`, sauf pour les modèles gratuits (avertissement affiché). La recherche par le sens et les pages Livres, Texte et Mes fichiers restent locales.

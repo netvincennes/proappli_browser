@@ -77,6 +77,7 @@ SHORTCUTS = [
         ("Ctrl+ + / Ctrl+ - / Ctrl+0", "Zoom avant / arrière / normal"),
         ("Ctrl+J", "Téléchargements"),
         ("Ctrl+Maj+E", "Mes fichiers : liens, projets, recherche"),
+        ("Ctrl+Maj+I", "Carnet IA : questions, résumés, quiz, podcast"),
         ("Ctrl+Maj+B", "Livres : chercher, lire, écouter"),
         ("Ctrl+Maj+L", "Dans un livre : lire à voix haute / pause"),
         ("Ctrl+Maj+flèches", "Dans un livre : partie (gauche, droite) ou paragraphe (haut, bas)"),

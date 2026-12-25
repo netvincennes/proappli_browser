@@ -149,6 +149,7 @@ from core.nostr import (  # noqa: E402
 from core.avatars import DEFAULT_AVATAR_STYLE, generate_avatar, render_avatar_svg  # noqa: E402
 from core.privacy import clean_url  # noqa: E402
 from ui_linux.books_ui import BooksMixin  # noqa: E402
+from ui_linux.ask_ui import AskMixin  # noqa: E402
 from ui_linux.files_ui import FilesMixin  # noqa: E402
 from ui_linux.tv_ui import HLS_JS, TvMixin  # noqa: E402
 from ui_linux.downloads_ui import DownloadsMixin  # noqa: E402
@@ -1115,6 +1116,12 @@ class BrowserTab:
             self.app.tv_load(self, u)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul.startswith("pb://quiz?"):
+            from urllib.parse import parse_qs, urlsplit
+            self._internal_uri = u
+            self.webview.load_html(self.app.render_quiz_page(self.app._effective_lang() or 'fr', (parse_qs(urlsplit(u).query).get('p') or [''])[0]), None)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
         if ul == "pb://files" or ul.startswith("pb://files?"):
             self.app.files_load(self, u)
             GLib.idle_add(self.app.sync_url_entry, self)
@@ -1381,7 +1388,50 @@ def _popup_menu(menu, widget=None):
             pass
 
 
-class PrivateBrowser(TvMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
+class AskPanel:
+    """Vue web du carnet IA, dans la barre latérale. Ses liens s'ouvrent dans un onglet ; ses actions portent le jeton secret."""
+
+    def __init__(self, app: "PrivateBrowser"):
+        self.app = app
+        self.view = WebKit2.WebView.new_with_context(app.web_context)
+        s = self.view.get_settings()
+        s.set_enable_developer_extras(False)
+        s.set_javascript_can_access_clipboard(False)
+        app._apply_text_settings(s)
+        self.view.connect('decide-policy', self._policy)
+        self.view.connect('context-menu', lambda *_a: False)
+        self.box = Gtk.ScrolledWindow()
+        self.box.add(self.view)
+        self.box.show_all()
+        app.sidebar_stack.add_named(self.box, 'ai')
+
+    def _policy(self, _view, decision, kind):
+        if kind not in (WebKit2.PolicyDecisionType.NAVIGATION_ACTION, WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
+            return False
+        url = decision.get_navigation_action().get_request().get_uri() or ''
+        if url in ('', 'about:blank'):
+            return False
+        decision.ignore()
+        if url.startswith(PB_SIGNED_PREFIX):
+            GLib.idle_add(lambda: self.app.handle_home_action(url) and False)
+        elif url.startswith(('http://', 'https://', 'pb://')) and not url.startswith(PB_ACTION_PREFIX):
+            GLib.idle_add(lambda: self.app.open_url_in_new_tab(url) and False)
+        return True
+
+    def visible(self) -> bool:
+        return getattr(self.app, '_sidebar_mode', '') == 'ai' and self.app.sidebar.get_visible()
+
+    def load_html(self, html: str) -> None:
+        self.view.load_html(pb_sign_internal_html(html), None)
+
+    def run_javascript(self, js: str) -> None:
+        self.view.run_javascript(js, None, None, None)
+
+    def focus(self) -> None:
+        self.view.grab_focus()
+
+
+class PrivateBrowser(TvMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -3613,9 +3663,13 @@ class PrivateBrowser(TvMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMi
         sidebar.pack_start(side_header, False, False, 0)
         self.side_tabs_btn = Gtk.ToggleButton(label="Onglets")
         self.side_bm_btn = Gtk.ToggleButton(label="Favoris")
+        self.side_ai_btn = Gtk.ToggleButton(label="IA")
+        self.side_ai_btn.set_tooltip_text("Carnet IA : questions, résumés, quiz (Ctrl+Maj+I)")
+        self._a11y_name(self.side_ai_btn, "Carnet IA")
         try:
             self.side_tabs_btn.set_name("pb-side-tabs")
             self.side_bm_btn.set_name("pb-side-bookmarks")
+            self.side_ai_btn.set_name("pb-side-ai")
         except Exception:
             pass
         self.side_tabs_btn.set_active(True)
@@ -3623,7 +3677,9 @@ class PrivateBrowser(TvMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMi
         self.side_tabs_btn.connect("toggled", self._on_sidebar_mode_toggled, "tabs")
         self.side_bm_btn.connect("toggled", self._on_sidebar_mode_toggled, "bookmarks")
         side_header.pack_start(self.side_tabs_btn, True, True, 0)
+        self.side_ai_btn.connect("toggled", self._on_sidebar_mode_toggled, "ai")
         side_header.pack_start(self.side_bm_btn, True, True, 0)
+        side_header.pack_start(self.side_ai_btn, True, True, 0)
 
         self.sidebar_stack = Gtk.Stack()
         self.sidebar_stack.set_transition_type(Gtk.StackTransitionType.NONE)
@@ -3861,6 +3917,7 @@ class PrivateBrowser(TvMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMi
         add_accel('p', lambda: self.new_tab(self.settings.home_url, private=True), shift=True)
         add_accel('b', lambda: self.new_tab('pb://books'), shift=True)
         add_accel('e', lambda: self.new_tab('pb://files'), shift=True)
+        add_accel('i', self.toggle_ask, shift=True)
         add_accel('d', self._add_bookmark_current)
         add_accel('p', self._print_page)
         add_accel('j', self._show_downloads)
@@ -3927,7 +3984,9 @@ class PrivateBrowser(TvMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMi
                 return True
         if not self.sidebar.get_visible():
             return False
-        if getattr(self, "_sidebar_mode", "tabs") == "bookmarks":
+        if getattr(self, "_sidebar_mode", "tabs") == "ai":
+            self._ui_ask_panel().focus()
+        elif getattr(self, "_sidebar_mode", "tabs") == "bookmarks":
             self.bm_tree.grab_focus()
             if self.bm_tree.get_cursor()[0] is None and len(self.bm_store):
                 self.bm_tree.set_cursor(Gtk.TreePath(0))
@@ -4486,6 +4545,7 @@ class PrivateBrowser(TvMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMi
         add_item(m_view, "Page actualités (RSS)", lambda: self.open_url('pb://news'))
         add_item(m_view, "Page météo", lambda: self.open_url('pb://weather'))
         add_item(m_view, "Mes fichiers : liens, projets, recherche (Ctrl+Maj+E)", lambda: self.open_url('pb://files'))
+        add_item(m_view, "Carnet IA : questions, résumés, quiz, podcast (Ctrl+Maj+I)", lambda: self.toggle_ask(True))
         add_item(m_view, "Livres : chercher, lire, écouter (Ctrl+Maj+B)", lambda: self.open_url('pb://books'))
         add_item(m_view, "Page musique (radios)", lambda: self.open_url('pb://music'))
         add_item(m_view, "Page jeux (Play)", lambda: self.open_url('pb://play'))
@@ -8420,6 +8480,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <ul>
 <li><code>pb://home</code> home and favorites; <code>pb://news</code> RSS feeds and public Telegram channels.</li>
 <li><code>pb://weather</code> Open-Meteo weather on demand (chosen city, local cache).</li>
+<li>AI notebook (Ctrl+Shift+I, left sidebar): questions about the page or a project with exact passages, summaries, quizzes, podcast; everything stays on the computer.</li>
 <li><code>pb://files</code> your files folder: links, projects, books, images; search and questions to the local AI.</li>
 <li><code>pb://books</code> find, store, read, listen to and print free books (EPUB, TXT, HTML).</li>
 <li><code>pb://music</code> web radios; <code>pb://play</code> local and web games.</li>
@@ -8510,6 +8571,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <ul>
 <li><code>pb://home</code> accueil et favoris ; <code>pb://news</code> flux RSS et chaînes Telegram publiques.</li>
 <li><code>pb://weather</code> météo Open-Meteo à la demande (ville choisie, cache local).</li>
+<li>Carnet IA (Ctrl+Maj+I, barre de gauche) : questions sur la page ou un projet avec les passages exacts, résumés, quiz, podcast ; tout reste sur l’ordinateur.</li>
 <li><code>pb://files</code> votre dossier : liens, projets, livres, images ; recherche et questions à l’IA locale.</li>
 <li><code>pb://books</code> chercher, ranger, lire, écouter et imprimer des livres libres (EPUB, TXT, HTML).</li>
 <li><code>pb://music</code> webradios ; <code>pb://play</code> jeux locaux et web.</li>
@@ -10100,6 +10162,8 @@ document.addEventListener('play', function(e){
         if self.handle_downloads_action(action, qs):
             return
         if self.handle_tv_action(action, qs):
+            return
+        if self.handle_ask_action(action, qs):
             return
         if self.handle_files_action(action, qs):
             return
@@ -12387,31 +12451,52 @@ document.addEventListener('play', function(e){
         self.notebook.set_current_page((cur - 1) % n)
 
     def _on_sidebar_mode_toggled(self, btn, mode):
-        # keep the two toggle buttons in sync
+        """Onglets, Favoris ou IA : un seul bouton enfoncé à la fois."""
+        buttons = {"tabs": self.side_tabs_btn, "bookmarks": self.side_bm_btn, "ai": self.side_ai_btn}
         if not btn.get_active():
-            # prevent both off: if user unclicked active one, re-activate it
-            if mode == "tabs" and not self.side_bm_btn.get_active():
-                btn.set_active(True)
-            elif mode == "bookmarks" and not self.side_tabs_btn.get_active():
-                btn.set_active(True)
+            if not any(b.get_active() for b in buttons.values()):
+                btn.set_active(True)        # toujours une vue choisie
             return
-        if mode == "tabs":
-            if self.side_bm_btn.get_active():
-                self.side_bm_btn.set_active(False)
-            self._sidebar_mode = "tabs"
-            self.sidebar_stack.set_visible_child_name("tabs")
+        self._sidebar_mode = mode
+        for name, other in buttons.items():
+            if name != mode and other.get_active():
+                other.set_active(False)
+        if mode == "ai":
+            self._ui_ask_panel()            # créé au premier usage
+        self.sidebar.set_size_request(380 if mode == "ai" else 240, -1)
+        self.sidebar_stack.set_visible_child_name(mode)
+        if mode == "ai":
+            self._nb_say(focus='nq')
+        elif mode == "tabs":
             self._refresh_tabs_sidebar()
         else:
-            if self.side_tabs_btn.get_active():
-                self.side_tabs_btn.set_active(False)
-            self._sidebar_mode = "bookmarks"
-            self.sidebar_stack.set_visible_child_name("bookmarks")
             self._refresh_bookmarks_sidebar()
 
         try:
             self._apply_sidebar_mode_style()
         except Exception:
             pass
+
+    # --- Carnet IA (ui_linux.ask_ui) : vue web dans la barre latérale ---
+    def _ui_ask_panel(self):
+        if getattr(self, '_ask_view', None) is None:
+            self._ask_view = AskPanel(self)
+        return self._ask_view
+
+    def _ui_ask_show(self, show: bool) -> None:
+        self._set_sidebar_mode("ai" if show else "tabs")
+
+    def _ui_page_js(self, js: str, then) -> None:
+        view = self.current_webview()
+
+        def done(v, result, *_a):
+            try:
+                text = v.run_javascript_finish(result).get_js_value().to_string()
+            except Exception as e:
+                print('page text:', repr(e))
+                text = ''
+            then(text)
+        view.run_javascript(js, None, done, None)
 
     def _apply_sidebar_mode_style(self):
         stack = getattr(self, 'sidebar_stack', None)
@@ -12442,10 +12527,7 @@ document.addEventListener('play', function(e){
                 pass
 
     def _set_sidebar_mode(self, mode: str):
-        if mode == "bookmarks":
-            self.side_bm_btn.set_active(True)
-        else:
-            self.side_tabs_btn.set_active(True)
+        {"bookmarks": self.side_bm_btn, "ai": self.side_ai_btn}.get(mode, self.side_tabs_btn).set_active(True)
 
     def _toggle_bookmarks_sidebar(self):
         if getattr(self, "_sidebar_mode", "tabs") == "bookmarks":

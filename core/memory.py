@@ -7,19 +7,16 @@ from __future__ import annotations
 import heapq
 import os
 import re
-import shutil
 import sqlite3
-import subprocess
 import threading
-import zipfile
 from array import array
 from html import unescape
 from operator import mul
 from pathlib import Path
 
-from core import ai, userfiles
+from core import ai, tomd, userfiles
 
-VERSION = 1
+VERSION = 2
 CHUNK = 900
 MAX_FILE = 60 * 1024 * 1024
 MAX_TEXT = 3_000_000
@@ -27,7 +24,8 @@ MAX_CHUNKS = 40000
 MAX_SENSE = 150          # passages par fichier comparés par le sens ; au-delà (gros livres), par les mots seulement
 TEXT_SUFFIXES = {'.txt', '.md', '.csv', '.json', '.log', '.text', '.srt', '.vtt', '.ics', '.vcf'}
 HTML_SUFFIXES = {'.html', '.htm', '.xhtml'}
-OFFICE = {'.docx': 'word/document.xml', '.odt': 'content.xml', '.ods': 'content.xml', '.odp': 'content.xml'}
+OFFICE = {'.docx', '.odt', '.ods', '.odp', '.xlsx', '.pptx', '.pdf'}
+MADE = '/ia/'            # dossier des textes écrits par l'IA : trouvables, mais jamais repris comme source
 
 
 def _decode(data: bytes) -> str:
@@ -52,6 +50,9 @@ def extract(path: Path) -> tuple[str, str]:
         return (d['title'], d['title'] + '\n' + d['url']) if d else (title, '')
     if path.stat().st_size > MAX_FILE:
         return title, ''
+    if suffix == '.md':
+        meta, text = tomd.split_front(_decode(path.read_bytes())[:MAX_TEXT])
+        return meta.get('title') or re.sub(r'\.(doc|table|pres)$', '', title), text
     if suffix in TEXT_SUFFIXES:
         return title, _decode(path.read_bytes())[:MAX_TEXT]
     if suffix in HTML_SUFFIXES:
@@ -73,11 +74,10 @@ def extract(path: Path) -> tuple[str, str]:
             if z:
                 z.close()
     if suffix in OFFICE:
-        with zipfile.ZipFile(path) as z, z.open(OFFICE[suffix]) as f:
-            return title, _untag(f.read(MAX_TEXT * 4).decode('utf-8', 'replace'))[:MAX_TEXT]
-    if suffix == '.pdf' and shutil.which('pdftotext'):
-        r = subprocess.run(['pdftotext', '-q', '-enc', 'UTF-8', str(path.absolute()), '-'], capture_output=True, timeout=60)
-        return title, r.stdout.decode('utf-8', 'replace')[:MAX_TEXT]
+        try:
+            return title, '\n\n'.join(m for _t, _k, m in tomd.convert(path))[:MAX_TEXT]
+        except tomd.ConvertError:
+            return title, ''
     return title, ''
 
 
@@ -291,20 +291,51 @@ class Memory:
                 break
         return out
 
+    def passages(self, question: str, scope: str, model: str, limit: int = ai.PASSAGE, before: str = '') -> list[dict]:
+        """Extraits à donner à l'IA, les plus proches d'abord. before : question précédente, pour comprendre « et combien ? »."""
+        out, size, seen = [], 0, set()
+        found = self.search(question, scope, 12, model, per_file=3)
+        if before and len(re.findall(r'\w{4,}', question)) < 5:
+            more = self.search(before + ' ' + question, scope, 8, model, per_file=3)
+            found = [x for pair in zip(found, more) for x in pair] + found[len(more):] + more[len(found):]
+        for r in found:
+            key = (r['rel'], r['n'])
+            if not r['text'] or key in seen or MADE in r['rel'] or size + len(r['text']) + len(r['title']) > limit:
+                continue
+            seen.add(key)
+            size += len(r['text']) + len(r['title'])
+            out.append(r)
+        return out
+
     def passage(self, question: str, scope: str, model: str, limit: int = ai.PASSAGE) -> tuple[str, list[dict]]:
-        """Extraits à donner à l'IA, chacun précédé de son titre, et la liste des fichiers utilisés."""
-        parts, used, size = [], [], 0
-        for r in self.search(question, scope, 12, model, per_file=3):
-            if not r['text']:
-                continue
-            part = f"[{r['title']}]\n{r['text']}"
-            if size + len(part) > limit:
-                continue
-            parts.append(part)
-            size += len(part)
-            if r['rel'] not in [u['rel'] for u in used]:
-                used.append(r)
-        return '\n\n'.join(parts), used
+        """Les mêmes extraits en un seul texte, et la liste des fichiers utilisés."""
+        rows = self.passages(question, scope, model, limit)
+        used = {r['rel']: r for r in reversed(rows)}
+        return '\n\n'.join(f"[{r['title']}]\n{r['text']}" for r in rows), [r for r in rows if used.get(r['rel']) is r]
+
+    def around(self, rel: str, n: int) -> list[str]:
+        """Le passage avec celui d'avant et celui d'après : [avant, passage, après]."""
+        db = self._db()
+        try:
+            rows = dict(db.execute('select n, text from chunks where rel=? and n between ? and ?', (rel, n - 1, n + 1)))
+        finally:
+            db.close()
+        return [rows.get(n - 1, ''), rows.get(n, ''), rows.get(n + 1, '')]
+
+    def texts(self, scope: str) -> list[tuple[str, str, list[str]]]:
+        """[(fichier, titre, passages dans l'ordre)] des sources, sans les textes de l'IA ni la fiche du projet."""
+        cond, args = self._scope(scope)
+        db = self._db()
+        try:
+            rows = db.execute(f"select c.rel, c.n, c.text from chunks c where c.text<>'' and {cond} order by c.rel, c.n", args).fetchall()
+            titles = dict(db.execute('select rel, title from files'))
+        finally:
+            db.close()
+        out = {}
+        for rel, _n, text in rows:
+            if MADE not in rel and not rel.endswith('/projet.md') and not rel.startswith('bookmarks/'):
+                out.setdefault(rel, []).append(text)
+        return [(rel, titles.get(rel) or rel, parts) for rel, parts in out.items()]
 
 
 def snippet(text: str, query: str, size: int = 220) -> str:
