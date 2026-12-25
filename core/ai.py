@@ -2,27 +2,89 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 import time
 import urllib.request
+from array import array
 
 BASE = 'http://127.0.0.1:11434'
 PASSAGE = 3500          # caractères donnés à l'IA : au-delà, un PC sans carte graphique met des minutes
+EMBED_MODEL, EMBED_SIZE = 'embeddinggemma', '622 Mo'      # petit, plus de 100 langues
 _cache = (0.0, [])
 # Jamais par un proxy, même si le système en déclare un.
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 
 
 def models() -> list[str]:
-    """Modèles installés, du plus léger au plus lourd ; [] si Ollama est absent ou arrêté."""
+    """Modèles de conversation installés, du plus léger au plus lourd ; [] si Ollama est absent ou arrêté."""
+    return [m for m in _installed() if not _is_embed(m)]
+
+
+def _is_embed(name: str) -> bool:
+    return 'embed' in name or name.startswith('bge-')
+
+
+def embed_model() -> str:
+    """Petit modèle qui compare le sens des textes, s'il est installé ; le conseillé d'abord."""
+    found = [m for m in _installed() if _is_embed(m)]
+    return next((m for m in found if m.startswith(EMBED_MODEL)), found[0] if found else '')
+
+
+def running() -> bool:
+    try:
+        with _open(BASE + '/api/version', timeout=0.6):
+            return True
+    except Exception:
+        return False
+
+
+def embed(texts: list[str], model: str, query: bool = False) -> list[array]:
+    """Vecteurs normalisés. Calculés sur cet ordinateur."""
+    if model.startswith(EMBED_MODEL):       # consignes prévues par ce modèle
+        texts = [('task: search result | query: ' if query else 'title: none | text: ') + t for t in texts]
+    body = json.dumps({'model': model, 'input': texts, 'truncate': True, 'keep_alive': '2m'}).encode()
+    with _open(urllib.request.Request(BASE + '/api/embed', body, {'Content-Type': 'application/json'}), timeout=300) as r:
+        rows = json.loads(r.read(200_000_000))['embeddings']
+    out = []
+    for v in rows:
+        if model.startswith(EMBED_MODEL):
+            v = v[:256]                     # ce modèle garde son sens même raccourci : trois fois plus rapide
+        n = math.sqrt(sum(x * x for x in v)) or 1.0
+        out.append(array('f', [x / n for x in v]))
+    return out
+
+
+def pull(model: str, on_progress) -> None:
+    """Télécharge un modèle avec Ollama ; on_progress(pourcentage)."""
+    global _cache
+    body = json.dumps({'model': model, 'stream': True}).encode()
+    last, ok = -1, False
+    with _open(urllib.request.Request(BASE + '/api/pull', body, {'Content-Type': 'application/json'}), timeout=600) as r:
+        for line in r:
+            d = json.loads(line)
+            if d.get('error'):
+                raise OSError(str(d['error'])[:200])
+            ok = ok or d.get('status') == 'success'
+            if (d.get('total') or 0) > 1_000_000:
+                pc = int(100 * (d.get('completed') or 0) / d['total'])
+                if pc // 5 != last // 5:
+                    last = pc
+                    on_progress(pc)
+    if not ok:
+        raise OSError('téléchargement interrompu')
+    _cache = (0.0, [])
+
+
+def _installed() -> list[str]:
     global _cache
     if time.time() - _cache[0] < 30:
         return _cache[1]
     try:
         with _open(BASE + '/api/tags', timeout=0.6) as r:
             rows = json.loads(r.read(2_000_000)).get('models') or []
-        found = [str(m['name']) for m in sorted(rows, key=lambda m: m.get('size') or 0) if 'embed' not in str(m.get('name'))]
+        found = [str(m['name']) for m in sorted(rows, key=lambda m: m.get('size') or 0)]
     except Exception:
         found = []
     _cache = (time.time(), found)

@@ -350,6 +350,8 @@ class TextViewMixin:
         elif action == 'text-exact':
             doc.exact, doc._parts = not doc.exact, None
             back(tr('Mise en page changée.', 'Layout changed.'))
+        elif action in ('text-mark', 'text-book') and self.private_refused():
+            pass
         elif action == 'text-mark':
             from core.bookmarks import add_bookmark
             if doc.src:

@@ -1,6 +1,7 @@
 """Livres (pb://books) : bibliothèque locale, conversion EPUB / texte / HTML, recherche de livres libres.
 
-Données dans profiles/default/books/ : library.json (0600) et un fichier par livre. Rien n'est envoyé
+Données dans proappli/monapp/books/ (voir core/userfiles.py), avec de vrais noms et de vrais dossiers ; avant le
+choix de ce dossier, dans profiles/default/books/ : library.json et un fichier par livre. Rien n'est envoyé
 sur Internet, sauf les recherches et téléchargements demandés par l'utilisateur.
 
 Un livre vient d'Internet : son contenu n'est jamais affiché tel quel. Il est réécrit avec une courte
@@ -24,6 +25,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urlsplit
 from xml.etree import ElementTree as ET
+
+from core import userfiles
 
 UA = 'Mozilla/5.0 PrivateBrowser'
 MAX_BOOK = 80 * 1024 * 1024          # fichier téléchargé ou importé
@@ -537,12 +540,23 @@ RATES = (60, 80, 100, 120, 140, 170, 200)
 
 class Library:
     def __init__(self, base_dir):
-        self.dir = Path(base_dir) / 'profiles' / 'default' / 'books'
+        app = userfiles.app_dir(base_dir)
+        self.base_dir = base_dir
+        self.user = app is not None         # dossier de l'utilisateur : titres et dossiers lisibles
+        self.dir = app / 'books' if app else Path(base_dir) / 'profiles' / 'default' / 'books'
         self.path = self.dir / 'library.json'
         self.items: list[dict] = []
         self.folders: list[dict] = []
         self.prefs = dict(PREFS)
         self._open = ('', None)
+        self._bad: set[str] = set()         # fichiers illisibles déjà signalés
+        self.missing = self.user and not self.dir.is_dir()
+        self._load()
+
+    def _data(self) -> dict:
+        return {'schema_version': 1, 'folders': self.folders, 'items': self.items, 'prefs': self.prefs}
+
+    def _load(self):
         try:
             d = json.loads(self.path.read_text(encoding='utf-8'))
         except FileNotFoundError:
@@ -558,17 +572,22 @@ class Library:
         self.folders = [x for x in d.get('folders', []) if isinstance(x, dict) and x.get('id') and x.get('name')]
         self.set_prefs(d.get('prefs') or {}, save=False)
 
-    def save(self):
+    def _ready(self):
+        if self.user:
+            userfiles.need(self.base_dir)   # clé USB débranchée : ne rien recréer ailleurs
         self.dir.mkdir(parents=True, exist_ok=True)
-        try:
-            os.chmod(self.dir, 0o700)
-        except OSError:
-            pass
+        if not self.user:
+            try:
+                os.chmod(self.dir, 0o700)
+            except OSError:
+                pass
+
+    def save(self):
+        self._ready()
         tmp = self.path.with_suffix('.tmp')
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump({'schema_version': 1, 'folders': self.folders, 'items': self.items, 'prefs': self.prefs},
-                      f, ensure_ascii=False, indent=1)
+            json.dump(self._data(), f, ensure_ascii=False, indent=1)
         os.replace(tmp, self.path)
 
     def set_prefs(self, d: dict, save=True):
@@ -595,9 +614,127 @@ class Library:
 
     def file(self, it: dict) -> Path | None:
         name = str(it.get('file') or '')
-        if not re.fullmatch(r'[0-9a-f]{32}\.(epub|txt|html)', name):
+        if re.fullmatch(r'[0-9a-f]{32}\.(epub|txt|html)', name):
+            return self.dir / name
+        parts = name.split('/')
+        if not self.user or not name.lower().endswith(BOOK_SUFFIXES) or '\\' in name or ':' in name \
+                or any(not x or x.startswith('.') for x in parts):
             return None
-        return self.dir / name
+        return self.dir.joinpath(*parts)
+
+    def _target(self, it: dict, suffix: str) -> Path:
+        """Emplacement d'un livre : « Dossier/Titre.epub », ou un numéro avec l'ancien rangement."""
+        if not self.user:
+            return self.dir / f"{it['id']}.{suffix}"
+        name = next((f['name'] for f in self.folders if f['id'] == it.get('folder')), '')
+        folder = self.dir / userfiles.clean_name(name, '') if userfiles.clean_name(name, '') else self.dir
+        folder.mkdir(parents=True, exist_ok=True)
+        return userfiles.free_path(folder, userfiles.clean_name(it.get('title') or 'livre') + '.' + suffix)
+
+    def _close(self, it: dict):
+        if self._open[0] == it['id']:
+            z = getattr(self._open[1], 'zip', None)
+            self._open = ('', None)
+            if z:
+                z.close()                 # Windows refuse de déplacer ou d'effacer un fichier ouvert
+
+    def move(self, it: dict, fid: str):
+        """Classe un livre dans un dossier ; le fichier suit."""
+        it['folder'] = fid
+        p = self.file(it)
+        if self.user and p and p.is_file():
+            self._close(it)
+            try:
+                target = self._target(it, p.suffix.lstrip('.').lower())
+                os.rename(p, target)
+                it['file'] = target.relative_to(self.dir).as_posix()
+            except OSError as e:
+                print('book move failed:', e)      # le classement reste noté, le fichier ne bouge pas
+        self.save()
+
+    def sync(self) -> int:
+        """Prend en compte ce qui a été fait à la main dans le dossier books : livres ajoutés, renommés, effacés."""
+        if not self.user or not self.dir.is_dir():
+            return 0
+        found = {}
+        for cur, dirs, files in os.walk(self.dir):
+            dirs[:] = [d for d in dirs if not d.startswith('.')]
+            for f in files:
+                p = Path(cur) / f
+                if f.lower().endswith(BOOK_SUFFIXES) and not f.startswith('.') and len(found) < 5000:
+                    found[p.relative_to(self.dir).as_posix()] = p
+        known = {x['file']: x for x in self.items if x.get('file')}
+        lost = {x.get('sha256'): x for f, x in known.items() if f not in found and x.get('sha256')}
+        fresh = [(rel, p) for rel, p in found.items() if rel not in known and rel not in self._bad]
+        changed = 0
+        for rel, p in fresh[:200]:
+            try:
+                if p.stat().st_size > MAX_BOOK:
+                    raise BookError('trop gros')
+                digest = hashlib.sha256(p.read_bytes()).hexdigest()
+                it = lost.pop(digest, None)
+                if it is None:
+                    book = open_book(p)
+                    book.chapter(0)
+                    it = {'id': uuid.uuid4().hex, 'added': int(time.time()), 'favorite': False, 'pos': [0, 0], 'sha256': digest,
+                          'size': p.stat().st_size, 'chapters': book.count, 'title': book.title or p.stem, 'author': book.author, 'lang': book.lang}
+                    z = getattr(book, 'zip', None)
+                    if z:
+                        z.close()
+                    self.items.append(it)
+                else:
+                    self._close(it)
+                it['file'] = rel
+                folder = rel.split('/')[0] if '/' in rel else ''
+                cur = next((f['name'] for f in self.folders if f['id'] == it.get('folder')), '')
+                if userfiles.clean_name(cur, '') != folder:
+                    it['folder'] = self.folder(folder)
+                changed += 1
+            except (BookError, OSError, ValueError, zipfile.BadZipFile) as e:
+                print('book skipped:', rel, e)
+                self._bad.add(rel)
+        for it in lost.values():            # fichier effacé à la main : la fiche ne reste que si c'est un favori
+            self._close(it)
+            it['file'] = ''
+            changed += 1
+            if not it.get('favorite'):
+                self.items.remove(it)
+        if changed:
+            self.save()
+        return changed
+
+    def copy_into(self, target: Path) -> int:
+        """Copie vérifiée de toute la bibliothèque vers un nouveau dossier books. Ne touche pas à l'original."""
+        new = Library.__new__(Library)
+        new.__dict__.update(base_dir=self.base_dir, user=True, dir=Path(target), path=Path(target) / 'library.json',
+                            items=[], folders=[], prefs=dict(self.prefs), _open=('', None), _bad=set())
+        new._load()
+        have = {x['id'] for x in new.items} | {x.get('sha256') for x in new.items if x.get('sha256')}
+        n = 0
+        for it in self.items:
+            if it['id'] in have or (it.get('sha256') and it['sha256'] in have):
+                continue
+            copy, src = dict(it), self.file(it)
+            name = next((f['name'] for f in self.folders if f['id'] == it.get('folder')), '')
+            if name:
+                f = next((x for x in new.folders if x['name'].casefold() == name.casefold()), None)
+                if f is None:
+                    f = {'id': uuid.uuid4().hex[:12], 'name': name}
+                    new.folders.append(f)
+                copy['folder'] = f['id']
+            if src and src.is_file():
+                p = new._target(copy, src.suffix.lstrip('.').lower())
+                userfiles.copy_checked(src, p)
+                copy['file'] = p.relative_to(new.dir).as_posix()
+            else:
+                copy['file'] = ''
+            new.items.append(copy)
+            n += 1
+        for f in self.folders:
+            if not any(x['name'].casefold() == f['name'].casefold() for x in new.folders):
+                new.folders.append(dict(f))
+        userfiles.write_json(new.path, new._data())
+        return n
 
     def open(self, it: dict) -> Book:
         if self._open[0] != it['id']:
@@ -625,13 +762,13 @@ class Library:
             it = {'id': uuid.uuid4().hex, 'added': int(time.time()), 'favorite': False, 'folder': '', 'pos': [0, 0]}
             self.items.append(it)
         suffix = 'epub' if isinstance(book, EpubBook) else 'txt' if isinstance(book, PlainBook) else 'html'
-        self.dir.mkdir(parents=True, exist_ok=True)
-        name = f"{it['id']}.{suffix}"
-        fd = os.open(self.dir / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        self._ready()
+        it['title'] = book.title or info.get('title') or path.stem
+        target = self._target(it, suffix)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, 'wb') as f:
             f.write(data)
-        it.update(file=name, sha256=digest, size=len(data), chapters=book.count,
-                  title=book.title or info.get('title') or path.stem, author=book.author or info.get('author', ''),
+        it.update(file=target.relative_to(self.dir).as_posix(), sha256=digest, size=len(data), chapters=book.count, author=book.author or info.get('author', ''),
                   lang=book.lang or info.get('lang', ''))
         for k in ('ref', 'source', 'page'):
             if info.get(k):
@@ -650,12 +787,10 @@ class Library:
         return it
 
     def remove(self, it: dict):
+        if self.user:
+            userfiles.need(self.base_dir)
         p = self.file(it)
-        if self._open[0] == it['id']:
-            z = getattr(self._open[1], 'zip', None)
-            self._open = ('', None)
-            if z:
-                z.close()                 # Windows refuse d'effacer un fichier ouvert
+        self._close(it)
         self.items = [x for x in self.items if x['id'] != it['id']]
         self.save()
         if p:
@@ -676,11 +811,17 @@ class Library:
 
     def remove_folder(self, fid: str):
         """Retire le dossier ; ses livres restent dans la bibliothèque, sans dossier."""
+        gone = next((x['name'] for x in self.folders if x['id'] == fid), '')
         self.folders = [x for x in self.folders if x['id'] != fid]
         for x in self.items:
             if x.get('folder') == fid:
-                x['folder'] = ''
+                self.move(x, '')
         self.save()
+        if self.user and userfiles.clean_name(gone, ''):
+            try:
+                os.rmdir(self.dir / userfiles.clean_name(gone, ''))      # seulement s'il est vide
+            except OSError:
+                pass
 
 
 # --- recherche -------------------------------------------------------------------------------------

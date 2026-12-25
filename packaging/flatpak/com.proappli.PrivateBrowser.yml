@@ -14,6 +14,7 @@ finish-args:
   - --device=dri
   - --socket=pulseaudio            # radios, vidéos
   - --filesystem=xdg-download      # téléchargements
+  - --filesystem=~/proappli:create # dossier de l'utilisateur (livres, liens, projets)
   - --talk-name=org.freedesktop.secrets        # trousseau (clés Nostr, mots de passe mail chiffrés)
   - --talk-name=org.freedesktop.Notifications
 modules:

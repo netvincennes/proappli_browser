@@ -591,6 +591,11 @@ def _resolve_youtube(ref: Dict[str, Any]) -> Dict[str, Any]:
             note = "Flux YouTube résolu via yt-dlp (URL temporaire)."
         else:
             note = "Pas de flux progressif direct; ouvrir la source."
+        # Image et son dans un seul flux HLS : lu directement là où le moteur le permet (WebKitGTK).
+        master = next((_norm_text(f.get('manifest_url')) for f in fmts if isinstance(f, dict)
+                       and 'm3u8' in _norm_text(f.get('protocol')) and _norm_text(f.get('manifest_url')).startswith('https://')), '')
+        if master:
+            variants.append({"url": master, "mime": "application/vnd.apple.mpegurl", "quality": ""})
     except Exception as e:
         note = f"Résolution yt-dlp indisponible: {e}"
     return {

@@ -191,6 +191,8 @@ class BooksMixin:
 
     def _books(self) -> B.Library:
         lib = getattr(self, '_book_lib', None)
+        if lib is not None and lib.missing and lib.dir.is_dir():      # clé USB rebranchée : relire la vraie bibliothèque
+            self._book_lib = lib = B.Library(self.base_dir)
         if lib is None:
             lib = self._book_lib = B.Library(self.base_dir)
             self._book_searches = {}      # clé -> recherche ; en mémoire seulement, jamais dans l'historique
@@ -202,8 +204,10 @@ class BooksMixin:
 
     # --- chargement -------------------------------------------------------------------------------
     def books_load(self, tab, url: str) -> None:
-        self._books()
+        lib = self._books()
         query = parse_qs(urlsplit(url).query, keep_blank_values=True)
+        if not _q(query, 'read'):
+            lib.sync()
         q = _q(query, 'q').strip()[:200]
         if 'q' in query and q:
             engine = _q(query, 'src', 'free')
@@ -527,6 +531,8 @@ class BooksMixin:
             return False
         lib, lang = self._books(), self._effective_lang()
         tr = lambda fr, en: _t(lang, fr, en)  # noqa: E731
+        if action in ('book-get', 'book-fav', 'book-import', 'book-fetch') and self.private_refused():
+            return True
         try:
             self._books_action(action, qs, lib, tr)
         except (BookError, OSError) as e:
@@ -599,8 +605,7 @@ class BooksMixin:
         elif action == 'book-move':
             name = _q(qs, 'new').strip()
             fid = lib.folder(name) if name else _q(qs, 'folder')
-            it['folder'] = fid if any(x['id'] == fid for x in lib.folders) else ''
-            lib.save()
+            lib.move(it, fid if any(x['id'] == fid for x in lib.folders) else '')
             where = next((x['name'] for x in lib.folders if x['id'] == it['folder']), tr('sans dossier', 'no folder'))
             self._books_reload(it['title'] + tr(' : rangé dans ', ': moved to ') + where + '.', 'h-lib')
         elif action == 'book-del':
@@ -651,7 +656,7 @@ class BooksMixin:
         ch, p = pos[0] if ch is None else ch, (pos[1] if ch is None else 0) if p is None else p
         return f"pb://books?read={it['id']}&ch={_int(ch)}" + (f'&p={_int(p)}' if p else '')
 
-    def _books_html(self, lang, title, body, script, extra_css='') -> str:
+    def _books_html(self, lang, title, body, script, extra_css='', csp='') -> str:
         flash, focus = self._book_flash, self._book_focus
         self._book_flash = self._book_focus = ''
         tail = (f'setTimeout(function(){{say({json.dumps(flash)})}},400);' if flash else '') + \
@@ -659,8 +664,8 @@ class BooksMixin:
         vh = '.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}'
         # Pas de « form-action » ici : WebKitGTK annule alors tous les chargements suivants de l'onglet.
         return (f"<!doctype html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">"
-                "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; "
-                "style-src 'unsafe-inline'; script-src 'unsafe-inline'\">"
+                "<meta http-equiv=\"Content-Security-Policy\" content=\"" + (csp or "default-src 'none'; img-src data:; "
+                "style-src 'unsafe-inline'; script-src 'unsafe-inline'") + "\">"
                 f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{esc(title)}</title>"
                 f"{self._page_style(CSS + vh + extra_css)}</head>\n<body><div class=\"wrap\">{body}{self._local_footer(lang)}</div>"
                 f"<script>{JS_COMMON.replace('__SEEN__', str(getattr(self, '_book_seq', 0)))}{script}{tail.replace('</', '<' + chr(92) + '/')}</script></body></html>")

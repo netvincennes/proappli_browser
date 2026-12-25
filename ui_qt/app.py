@@ -27,7 +27,7 @@ from ui_qt import gi_stub  # noqa: E402
 
 gi_stub.install()
 
-from PySide6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QLockFile, QMarginsF, QObject, Qt, QTimer, QUrl  # noqa: E402
+from PySide6.QtCore import QBuffer, QByteArray, QEvent, QFile, QIODevice, QLockFile, QMarginsF, QObject, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPageLayout, QPageSize  # noqa: E402
 from PySide6.QtWebEngineCore import (  # noqa: E402
@@ -101,14 +101,15 @@ class QtWebView:
             except Exception:
                 pass
         key = tab._internal_uri or 'pb://home'
-        tab.window.scheme_handler.pending[key] = content
-        tab.serving = key
+        # Même écriture que celle reçue par PbSchemeHandler et view.url() (accents décodés par Qt).
+        tab.serving = QUrl(key).toString()
+        tab.window.scheme_handler.pending[tab.serving] = content
         self.view.setUrl(QUrl(key))
 
     def load_uri(self, uri):
         uri = str(uri)
         if uri.startswith('pb:'):
-            self.tab.serving = uri
+            self.tab.serving = QUrl(uri).toString()
         self.view.setUrl(QUrl(uri))
 
     def get_uri(self):
@@ -407,6 +408,40 @@ class Host(gtkapp.PrivateBrowser):
                                                   'EPUB, TXT, HTML (*.epub *.txt *.html *.htm *.xhtml)')
         return path or None
 
+    TV_IN_PAGE = False
+
+    def _ui_tv_play(self, name: str, url: str, failed) -> bool:
+        """Qt WebEngine n'a pas le H.264 : la télévision est lue par Qt Multimedia, dans sa fenêtre."""
+        import threading
+        from core.iptv import final_url
+        self._tv_asked = asked = object()
+
+        def show(u):
+            if self._tv_asked is not asked:
+                return False                    # une autre chaîne a été choisie entre-temps
+            if getattr(self, '_tv_window', None) is None:
+                from ui_qt.tv_window import TvWindow
+                self._tv_window = TvWindow(self._tf, self._announce)
+            self._tv_window.play(name, u, failed)
+            return False
+        self._announce(name + self._tf(' : connexion…', ': connecting…'))
+
+        def work():
+            u = final_url(url)
+            gtkapp.GLib.idle_add(show, u)
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def _ui_pick_folder(self, title: str):
+        return QFileDialog.getExistingDirectory(self._qt_window, title, str(Path.home())) or None
+
+    def _ui_pick_files(self, title: str):
+        return QFileDialog.getOpenFileNames(self._qt_window, title, str(_downloads_dir()))[0]
+
+    def _ui_trash(self, path) -> bool:
+        ok = QFile.moveToTrash(str(path))
+        return bool(ok[0] if isinstance(ok, tuple) else ok)
+
     def _ui_pick_file(self, save: bool, title: str, default_name: str = ''):
         start = str(Path.home() / default_name) if default_name else str(Path.home())
         if save:
@@ -482,6 +517,8 @@ class Host(gtkapp.PrivateBrowser):
                 'passwords': self.render_passwords_page,
                 'downloads': self.render_downloads_page,
                 'books': self.render_books_page,
+                'files': self.render_files_page,
+                'tv': self.render_tv_page,
                 'text': self.render_text_page,
                 'update': self.render_update_page,
                 'donate': self.render_donate_page,
@@ -872,6 +909,7 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.profile_btn)
         self.host._refresh_profile_button()
         act('🎮', 'Jeux', lambda: self.new_tab('pb://play'))
+        act('📁', 'Mes fichiers', lambda: self.new_tab('pb://files'), ['Ctrl+Shift+E'])
         act('📖', 'Livres', lambda: self.new_tab('pb://books'), ['Ctrl+Shift+B'])
         act('🔑', 'Mots de passe', lambda: self.new_tab('pb://passwords'))
         self.downloads_action = act('⬇', 'Téléchargements', self.show_downloads, ['Ctrl+J'])
@@ -944,6 +982,8 @@ class MainWindow(QMainWindow):
                 self.new_tab(u)
         else:
             self.new_tab(self.host.settings.home_url or 'pb://home')
+            if self.host.files_first_run():
+                self.new_tab('pb://files')      # proposé une seule fois
 
     def open_from_launcher(self, targets: list[str]) -> None:
         """Adresses transmises par une autre copie du programme : nouveaux onglets dans cette fenêtre."""
@@ -1263,6 +1303,8 @@ class MainWindow(QMainWindow):
         if not self.host.downloads_confirm_quit():
             event.ignore()
             return
+        if getattr(self.host, '_tv_window', None) is not None:
+            self.host._tv_window.close()
         self.dispose()
         super().closeEvent(event)
 

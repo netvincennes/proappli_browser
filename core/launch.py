@@ -53,6 +53,10 @@ def target_from_arg(arg: str, cwd: Optional[str] = None) -> Optional[str]:
         if not p.is_absolute():
             p = Path(cwd or os.getcwd()) / p
         if p.exists():
+            if p.suffix.lower() == '.url' and p.is_file():      # marque-page : ouvrir la page, sites web seulement
+                from core.bookmarks import read_url_file
+                link = (read_url_file(p) or {}).get('url', '')
+                return link if link.lower().startswith(('http://', 'https://')) else None
             return p.resolve().as_uri()
     except (OSError, ValueError):
         pass

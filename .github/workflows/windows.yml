@@ -157,6 +157,22 @@ jobs:
           if (Test-Path 'HKCU:\Software\Classes\PrivateBrowserURL') { throw "type PrivateBrowserURL non retiré" }
           if (Test-Path 'HKCU:\Software\Classes\PrivateBrowserPDF') { throw "type PrivateBrowserPDF non retiré" }
           Write-Host "Désinstallation OK"
+          # « Pour tous les utilisateurs » : Program Files, puis mise à jour au même endroit et désinstallation.
+          $all = "$env:ProgramFiles\PrivateBrowser"
+          foreach ($opts in @('/S','/ALLUSERS'), @('/S')) {
+            $p = Start-Process $setup -ArgumentList $opts -Wait -PassThru
+            if ($p.ExitCode -ne 0 -or -not (Test-Path "$all\PrivateBrowser.exe")) { throw "installation pour tous : échec ($($p.ExitCode))" }
+          }
+          if (Test-Path "$dir\PrivateBrowser.exe") { throw "la mise à jour « pour tous » a créé une copie dans le dossier de l'utilisateur" }
+          $loc = (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PrivateBrowser').InstallLocation
+          if ($loc -ne $all) { throw "InstallLocation inattendu : $loc" }
+          python -c "from core import default_browser as d; s = d.windows_status(); print(s); assert s['installed'], s"
+          if ($LASTEXITCODE -ne 0) { throw "core.default_browser ne voit pas l'installation pour tous" }
+          Start-Process "$all\Uninstall.exe" -ArgumentList '/S' -Wait
+          Start-Sleep 5
+          if (Test-Path "$all\PrivateBrowser.exe") { throw "désinstallation « pour tous » incomplète" }
+          if (Test-Path 'HKLM:\Software\Clients\StartMenuInternet\PrivateBrowser') { throw "déclaration « pour tous » non retirée" }
+          Write-Host "Installation pour tous OK"
       - uses: actions/upload-artifact@v4
         with:
           name: private-browser-windows

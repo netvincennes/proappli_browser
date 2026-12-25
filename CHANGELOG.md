@@ -2,6 +2,20 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## À venir (non publié)
+
+- **TV en direct (`pb://tv`, onglet de `pb://videos`)** : chaînes gratuites de plus de 200 pays, par langue, par thème ou du monde entier, recherche, programme (maintenant, ce soir), favoris, filtre, ajout d'une chaîne ou d'une liste IPTV (`.m3u`, `.m3u8`). Les chaînes qui ne répondent pas sont cachées.
+- **Vidéos YouTube** : un clic sur une vidéo d'abonnement la lance (il ne se passait rien sous Linux) ; lecture dans la page, sans coupure (Linux).
+- **Vidéos** : l'actualisation des abonnements n'interrompt plus la vidéo en cours ; ses messages s'affichent de nouveau.
+- **Mes fichiers (`pb://files`, Ctrl+Maj+E)** : un vrai dossier `proappli/monapp`, choisi par l'utilisateur et commun à tous ses profils, pour les livres, liens, projets, images, vidéos, musique et pages web. Ouvrir, ajouter, renommer, déplacer, mettre à la corbeille.
+- **Marque-pages en fichiers `.url`**, dans de vrais dossiers (`bookmarks/daily` pour ceux de tous les jours). Sous Linux, Private Browser peut ouvrir ces fichiers.
+- **Livres** rangés avec leur vrai titre ; un fichier ajouté, renommé ou effacé à la main est pris en compte.
+- **Les données existantes sont copiées et vérifiées** ; les anciennes restent en place comme sauvegarde.
+- **Recherche dans tous les fichiers ou dans un projet**, par les mots et, en option, par le sens (modèle local, avec Ollama).
+- **Questions à l'IA locale sur un projet**, avec la liste des fichiers utilisés.
+- **Navigation privée** : marque-pages et livres n'y sont plus enregistrés.
+- **Windows** : installation « pour moi » (conseillée) ou « pour tous les utilisateurs » (Program Files).
+
 ## 0.5.2-beta — 2026-12-24
 
 - **Jeux (`pb://play`)** : ajout de **Glouton**, jeu de labyrinthe en plein écran (clavier, manette, joystick tactile, classement), et de **Heal Battle**, jeu de cartes.

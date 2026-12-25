@@ -76,6 +76,7 @@ SHORTCUTS = [
         ("Ctrl+F", "Rechercher dans la page (F3 / Maj+F3 : suivant / précédent)"),
         ("Ctrl+ + / Ctrl+ - / Ctrl+0", "Zoom avant / arrière / normal"),
         ("Ctrl+J", "Téléchargements"),
+        ("Ctrl+Maj+E", "Mes fichiers : liens, projets, recherche"),
         ("Ctrl+Maj+B", "Livres : chercher, lire, écouter"),
         ("Ctrl+Maj+L", "Dans un livre : lire à voix haute / pause"),
         ("Ctrl+Maj+flèches", "Dans un livre : partie (gauche, droite) ou paragraphe (haut, bas)"),

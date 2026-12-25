@@ -43,7 +43,11 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
 - HTTPS-only (forcé en mode Strict).
 - Nettoyage des paramètres de tracking (`utm_*`, `fbclid`, `gclid`, etc.).
 - Nettoyage données global, nettoyage par site, option “effacer à la fermeture”.
-- Pages internes locales `pb://home`, `pb://news`, `pb://weather`, `pb://music`, `pb://books`, `pb://play`, `pb://mail`, `pb://dm`, `pb://forums`, `pb://feed`, `pb://videos`, `pb://ads`, `pb://contacts`, `pb://zaps`, `pb://about` (rendu HTML local, pas de dépendance distante pour le rendu).
+- Pages internes locales `pb://home`, `pb://news`, `pb://weather`, `pb://music`, `pb://books`, `pb://tv`, `pb://play`, `pb://mail`, `pb://dm`, `pb://forums`, `pb://feed`, `pb://videos`, `pb://ads`, `pb://contacts`, `pb://zaps`, `pb://about` (rendu HTML local, pas de dépendance distante pour le rendu).
+- **TV et vidéos** : `core/iptv.py` (listes iptv-org et TVradioZap, programme xmltvfr et iptv-epg.org, vérification des flux), `ui_linux/tv_ui.py` (page), réglages dans `profiles/default/tv.json`.
+  - Linux : hls.js dans la page, puis lecture directe WebKitGTK (`WEBKIT_GST_ENABLE_HLS_SUPPORT=1`), puis flux suivant. `pb://tv` et `pb://videos` sont chargées avec leur propre adresse (`_tv_show`), sinon WebKit refuse les vidéos `blob:`.
+  - YouTube (Linux) : `ui_linux/media_relay.py`, protocole `pb-media://` limité à `*.googlevideo.com` et protégé par un jeton.
+  - Qt/Windows : Qt WebEngine n'a pas le H.264 ; `ui_qt/tv_window.py` lit la télévision avec Qt Multimedia dans une fenêtre. YouTube y passe par le lecteur intégré de proappli.com.
 
 ### Données locales / personnalisation
 - Favoris locaux (JSON), historique local (SQLite), stats domaines bloqués (SQLite).
@@ -188,6 +192,16 @@ private-browser/
 - `data/lists/` : caches/listes de blocage.
 
 Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolutions.
+
+### Dossier de l'utilisateur (`proappli/monapp`)
+
+- Trois emplacements séparés : le programme ; le dossier visible `proappli/monapp` (`core/userfiles.py`) ; la partie privée (`base_dir` : clés, mots de passe, réglages, index). **Aucun secret dans le dossier visible.**
+- Emplacement noté dans `profiles/default/files.json` (`root`). Par défaut `~/proappli` ; avec `PRIVATE_BROWSER_HOME`, `<base>/proappli`. Sans choix, l'ancien rangement sert encore.
+- `documents/<projet>/projet.md` (même modèle que Talk), `books/` + `library.json`, `bookmarks/**/*.url` + `.ordre.json`, `images/`, `videos/`, `music/`, `webpages/`, `databases/`.
+- `setup()` copie, vérifie (SHA-256), puis seulement après note le nouveau dossier. Les originaux ne sont jamais effacés. Dossier absent (clé USB) : lecture vide, écriture refusée, rien n'est recréé.
+- Un projet, pour la recherche et l'IA : `documents/<projet>` et les dossiers du même nom dans les autres rubriques.
+- Index `profiles/default/index/fichiers.sqlite` (jamais dans `data/`, qui part dans les paquets) (`core/memory.py`) : FTS5 et, si Ollama a `embeddinggemma`, vecteurs (256 valeurs, 150 premiers passages de chaque fichier). Reconstructible : l'effacer est sans danger.
+- `pb://files` (`ui_linux/files_ui.py`, GTK et Qt) : aucun programme n'est lancé depuis cette page ; types inconnus : leur dossier s'ouvre.
 
 ## 6. Composants (résumé)
 

@@ -8,7 +8,7 @@ import threading
 import time
 import datetime
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 import os as _os
 
 # Barres de défilement classiques plutôt que flottantes : avec les barres flottantes de GTK,
@@ -19,6 +19,8 @@ _os.environ.setdefault("GTK_OVERLAY_SCROLLING", "0")
 
 import gi
 
+# Lecture des flux HLS (.m3u8, télévision en direct) : désactivée par défaut dans WebKitGTK récent.
+_os.environ.setdefault('WEBKIT_GST_ENABLE_HLS_SUPPORT', '1')
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
@@ -127,7 +129,7 @@ NIP07_ALWAYS_CONFIRM_KINDS = {0, 3, 4, 5, 14, 1059, 10002, 13194}
 
 from core.adblock import rules_json  # noqa: E402
 from core.blocker import Blocker, domain_from_url, load_list_file, save_list_file  # noqa: E402
-from core.bookmarks import add_bookmark, bookmarks_path, load_bookmarks, move_bookmark, remove_bookmark, save_bookmarks, update_bookmark  # noqa: E402
+from core.bookmarks import add_bookmark, as_dicts, bookmarks_path, dissolve_folder, load_bookmarks, move_bookmark, remove_bookmark, update_bookmark  # noqa: E402
 from core.config import Settings, SEARCH_ENGINES, DNS_PRESETS, default_config_path, default_data_dir, list_cache_dir  # noqa: E402
 from core.lists import ensure_builtin_lists, load_enabled_lists, update_list_from_url  # noqa: E402
 from core.storage import add_blocked_event, add_history, blocked_stats, clear_blocked_events, clear_history, init_db, list_history  # noqa: E402
@@ -147,6 +149,8 @@ from core.nostr import (  # noqa: E402
 from core.avatars import DEFAULT_AVATAR_STYLE, generate_avatar, render_avatar_svg  # noqa: E402
 from core.privacy import clean_url  # noqa: E402
 from ui_linux.books_ui import BooksMixin  # noqa: E402
+from ui_linux.files_ui import FilesMixin  # noqa: E402
+from ui_linux.tv_ui import HLS_JS, TvMixin  # noqa: E402
 from ui_linux.downloads_ui import DownloadsMixin  # noqa: E402
 from ui_linux.passwords_ui import PASSWORDS_JS, PasswordsMixin  # noqa: E402
 from ui_linux.updates_ui import UpdatesMixin, _downloads_dir  # noqa: E402
@@ -324,6 +328,7 @@ class BrowserTab:
             if context is None:
                 self.context.connect('download-started', app._dl_started, True)
                 app.pdf_install_scheme(self.context)
+                app.media_relay().install(self.context)
         else:
             self.context = app.web_context
         try:
@@ -400,7 +405,7 @@ class BrowserTab:
         settings.set_enable_smooth_scrolling(True)
         settings.set_enable_javascript(True)
         settings.set_javascript_can_access_clipboard(False)
-        settings.set_media_playback_requires_user_gesture(True)
+        settings.set_media_playback_requires_user_gesture(True)      # levé sur pb://videos et pb://tv, voir load()
         self.app._apply_text_settings(settings)
         try:
             settings.set_enable_webrtc(True)
@@ -418,6 +423,7 @@ class BrowserTab:
         self.webview.connect("notify::favicon", self._on_favicon_changed)
         self.favicon = None   # GdkPixbuf 16 px de la page, ou None
         self.webview.connect("decide-policy", self._on_decide_policy)
+        self.webview.connect("create", self._on_create)
         self.webview.connect("context-menu", self._on_context_menu)
         self.webview.connect("resource-load-started", self._on_resource_load_started)
         try:
@@ -645,6 +651,13 @@ class BrowserTab:
         # proactive metric check; actual blocking is done by content filter
         self.app.should_allow(url, self, count=True, record_only=True)
 
+    def _on_create(self, _webview, nav):
+        """window.open() d'une page : nouvel onglet, seulement après un geste de l'utilisateur (pas de fenêtres surgissantes)."""
+        url = nav.get_request().get_uri() or ''
+        if nav.is_user_gesture() and url.startswith(('http://', 'https://')) and self.app.should_allow(url, self, count=False):
+            GLib.idle_add(lambda: self._open_link_tab(clean_url(url)) and False)
+        return None
+
     def _open_link_tab(self, url: str, background: bool = False) -> None:
         """Lien d'une page ouvert dans un nouvel onglet (privé si celui-ci est privé)."""
         tab = self.app.new_tab(url, private=self.private, background=background,
@@ -711,6 +724,10 @@ class BrowserTab:
             req = nav.get_request()
             url = req.get_uri() or ""
 
+            # Page vidéo ou TV que le navigateur vient de préparer lui-même (load_html avec sa propre adresse).
+            if url in ('pb://tv', 'pb://videos') and getattr(self, '_tv_html', '') == url:
+                self._tv_html = ''
+                return False
             # Lecteur PDF (pb-pdf://) : jamais ouvert par un site web.
             if url.startswith("pb-pdf://") and not self.app.pdf_navigation_ok(self, url):
                 decision.ignore()
@@ -837,6 +854,9 @@ class BrowserTab:
     def _on_load_changed(self, webview, event):
         if event == WebKit2.LoadEvent.STARTED:
             self.blocked_requests = 0
+            # Pages vidéo du navigateur : la lecture suit un clic, mais commence après la recherche du flux.
+            ours = str(self.uri or '').startswith(('pb://videos', 'pb://tv'))
+            webview.get_settings().set_media_playback_requires_user_gesture(not ours)
             try:
                 self.app.set_loading_state(self, True, 0)
             except Exception:
@@ -1091,6 +1111,14 @@ class BrowserTab:
             self.app.text_load(self, u)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul == "pb://tv" or ul.startswith("pb://tv?"):
+            self.app.tv_load(self, u)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://files" or ul.startswith("pb://files?"):
+            self.app.files_load(self, u)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
         if ul == "pb://books" or ul.startswith("pb://books?"):
             self.app.books_load(self, u)
             GLib.idle_add(self.app.sync_url_entry, self)
@@ -1185,6 +1213,7 @@ class BrowserTab:
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul == "pb://videos" or ul.startswith("pb://videos?") or ul.startswith("pb://videos/") or ul == "pb:videos" or ul.startswith("pb:videos?") or ul.startswith("pb:videos/"):
+            from urllib.parse import parse_qs, urlsplit    # load() les importe plus bas : noms locaux ici aussi
             lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
             self._internal_uri = "pb://videos"
             q = {}
@@ -1196,19 +1225,19 @@ class BrowserTab:
             except Exception:
                 q = {}
             if q.get('refresh') == 'subs':
-                self.webview.load_html(self.app.render_videos_page(lang=lang, query={k:v for k,v in q.items() if k!='refresh'}, loading_subs=True), None)
+                self.app._tv_show(self, self.app.render_videos_page(lang=lang, query={k:v for k,v in q.items() if k!='refresh'}, loading_subs=True), 'pb://videos')
                 self.app._videos_refresh_subs_async()
             else:
                 auto = False
                 try:
-                    auto = self.app._videos_autorefresh_due()
+                    auto = not q.get('sub_ok') and self.app._videos_autorefresh_due()
                 except Exception:
                     auto = False
                 if auto:
-                    self.webview.load_html(self.app.render_videos_page(lang=lang, query=q, loading_subs=True), None)
+                    self.app._tv_show(self, self.app.render_videos_page(lang=lang, query=q, loading_subs=True), 'pb://videos')
                     GLib.idle_add(self.app._videos_refresh_subs_async)
                 else:
-                    self.webview.load_html(self.app.render_videos_page(lang=lang, query=q), None)
+                    self.app._tv_show(self, self.app.render_videos_page(lang=lang, query=q), 'pb://videos')
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul == "pb://zaps" or ul.startswith("pb://zaps?") or ul == "pb:zaps" or ul.startswith("pb:zaps?"):
@@ -1287,6 +1316,8 @@ class BrowserTab:
         real = self.webview.get_uri() or ""
         if real.startswith('pb-pdf://'):
             return self.app.pdf_display_uri(real)
+        if real in ('pb://tv', 'pb://videos') and self._internal_uri.startswith('pb://'):
+            return self._internal_uri       # pages chargées avec leur propre adresse (vidéo hls.js)
         if real and not real.startswith('about:'):
             self._internal_uri = ""
             return real
@@ -1350,7 +1381,7 @@ def _popup_menu(menu, widget=None):
             pass
 
 
-class PrivateBrowser(BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
+class PrivateBrowser(TvMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -2526,7 +2557,7 @@ class PrivateBrowser(BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, 
             def done():
                 try:
                     if tab and getattr(tab, '_internal_uri','').startswith('pb://videos'):
-                        tab.webview.load_html(self.render_videos_page(query={'sub_ok':'1' if ok else '0','sub_msg':msg}), None)
+                        self._tv_show(tab, self.render_videos_page(query={'sub_ok':'1' if ok else '0','sub_msg':msg}), 'pb://videos')
                     else:
                         self.open_url('pb://videos?sub_ok=' + ('1' if ok else '0') + '&sub_msg=' + quote(msg))
                 except Exception:
@@ -2630,6 +2661,12 @@ class PrivateBrowser(BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, 
                 GLib.idle_add(self._message, "Téléchargement", str(e))
         threading.Thread(target=work, daemon=True).start()
 
+    def media_relay(self):
+        if getattr(self, '_media_relay', None) is None:
+            from ui_linux.media_relay import MediaRelay
+            self._media_relay = MediaRelay()
+        return self._media_relay
+
     def _videos_refresh_subs_async(self):
         if getattr(self, '_videos_refreshing', False):
             return
@@ -2656,7 +2693,12 @@ class PrivateBrowser(BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, 
                 self._videos_refreshing = False
                 try:
                     if tab and getattr(tab, '_internal_uri','').startswith('pb://videos'):
-                        tab.webview.load_html(self.render_videos_page(query={'sub_ok':'1' if ok else '0','sub_msg':msg}), None)
+                        # Ne pas redessiner la page pendant une lecture ou une recherche : cela coupait la vidéo.
+                        target = 'pb://videos?' + urlencode({'sub_ok': '1' if ok else '0', 'sub_msg': msg[:300]})
+                        self._files_js(tab._internal_uri, "(function(){var w=document.getElementById('player-wrap'),s=document.getElementById('status'),"
+                                       "q=[].some.call(document.querySelectorAll('#q,#suburl'),function(x){return x.value||document.activeElement===x});"
+                                       "if((w&&w.classList.contains('active'))||q){if(s&&!(w&&w.classList.contains('active')))s.textContent="
+                                       + json.dumps(msg[:300]).replace('</', '<\\/') + "}else location.href=" + json.dumps(target) + "})()")
                 except Exception:
                     pass
                 return False
@@ -2847,6 +2889,7 @@ class PrivateBrowser(BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, 
                 "</div></details>"
                 + link('news', 'pb://news')
                 + link('weather', 'pb://weather')
+                + link('files', 'pb://files')
                 + link('books', 'pb://books')
                 + link('music', 'pb://music')
                 + link('play', 'pb://play')
@@ -2898,6 +2941,7 @@ class PrivateBrowser(BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, 
             pass
         self.web_context.connect('download-started', self._dl_started, False)
         self.pdf_install_scheme(self.web_context)      # lecteur PDF (pdf.js)
+        self.media_relay().install(self.web_context)   # vidéos YouTube dans pb://videos
         self.connect('delete-event', lambda *_: not self.downloads_confirm_quit())
         self.cookie_manager = self.web_context.get_cookie_manager()
         self._apply_cookie_policy()
@@ -2943,6 +2987,8 @@ class PrivateBrowser(BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, 
                 self.new_tab(u)
         else:
             self.new_tab(start_url)
+            if start_url != "pb://welcome" and self.files_first_run():
+                self.new_tab("pb://files")      # proposé une seule fois
         self.start_update_check()
 
     def open_from_launcher(self, targets):
@@ -3814,6 +3860,7 @@ class PrivateBrowser(BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, 
         add_accel('b', self._toggle_bookmarks_sidebar)
         add_accel('p', lambda: self.new_tab(self.settings.home_url, private=True), shift=True)
         add_accel('b', lambda: self.new_tab('pb://books'), shift=True)
+        add_accel('e', lambda: self.new_tab('pb://files'), shift=True)
         add_accel('d', self._add_bookmark_current)
         add_accel('p', self._print_page)
         add_accel('j', self._show_downloads)
@@ -4438,6 +4485,7 @@ class PrivateBrowser(BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, 
         add_item(m_view, "Aller à l'accueil", lambda: self.open_url(self.settings.home_url))
         add_item(m_view, "Page actualités (RSS)", lambda: self.open_url('pb://news'))
         add_item(m_view, "Page météo", lambda: self.open_url('pb://weather'))
+        add_item(m_view, "Mes fichiers : liens, projets, recherche (Ctrl+Maj+E)", lambda: self.open_url('pb://files'))
         add_item(m_view, "Livres : chercher, lire, écouter (Ctrl+Maj+B)", lambda: self.open_url('pb://books'))
         add_item(m_view, "Page musique (radios)", lambda: self.open_url('pb://music'))
         add_item(m_view, "Page jeux (Play)", lambda: self.open_url('pb://play'))
@@ -4451,6 +4499,7 @@ class PrivateBrowser(BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, 
         add_item(m_view, "Téléchargements (Ctrl+J)", self._show_downloads)
         add_item(m_view, "Soutenir le projet", lambda: self.open_url('pb://donate'))
         add_item(m_view, "Vidéos (pb://videos, expérimental)", lambda: self.open_url('pb://videos'))
+        add_item(m_view, "TV en direct (pb://tv)", lambda: self.open_url('pb://tv'))
         add_item(m_view, "Plein écran (F11)", lambda: self.set_game_fullscreen(not self._fs_mode))
         add_item(m_view, "Zoom avant (Ctrl+)", lambda: self._adjust_zoom(0.1))
         add_item(m_view, "Zoom arrière (Ctrl-)", lambda: self._adjust_zoom(-0.1))
@@ -6008,6 +6057,10 @@ function pbDonateCopy(id){
 </div></body></html>"""
 
     def render_videos_page(self, lang: str = "fr", query=None, loading_subs: bool = False) -> str:
+        relay, hls_js = '', ''
+        if self.TV_IN_PAGE and HLS_JS.is_file():
+            relay = f'pb-media://v/?k={self.media_relay().token}&u='
+            hls_js = '<script>' + HLS_JS.read_text(encoding='utf-8') + '</script>'
         from core import video_subscriptions as vsub
         from urllib.parse import quote as _q
         lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
@@ -6175,6 +6228,7 @@ function pbDonateCopy(id){
 .v-btn:hover{{border-color:var(--accent);text-decoration:none}}
 .v-btn.primary{{background:var(--accent);color:#fff;border-color:var(--accent)}}
 .v-btn.small{{padding:6px 10px;font-size:12px}}
+.tabs2{{display:flex;gap:8px;margin:0 0 14px}}.tabs2 a{{text-decoration:none}}.tabs2 a[aria-current]{{background:var(--accent);color:var(--accent-text,#fff);border-color:var(--accent)}}
 .v-row{{display:flex;gap:8px;flex-wrap:wrap;align-items:center}}
 .v-results{{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}}
 .v-card{{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:14px;background:var(--surface2);padding:10px;transition:transform .12s ease,box-shadow .12s ease,border-color .12s ease}}
@@ -6217,6 +6271,7 @@ pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:
 @media (max-width:700px){{.v-results{{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}}}}
 </style></head><body><div class='wrap'>
 {self._local_nav(lang, 'videos')}
+{self.video_tabs(lang, False)}
 <h1>{html.escape(title)}</h1>
 <p class='v-muted' style='margin-top:-4px'>{html.escape(intro)}</p>
 {sub_notice}
@@ -6297,6 +6352,7 @@ pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:
   <pre class='v-log' id='log'></pre>
 </details>
 </div>
+{hls_js}
 <script>
 const PBV = (() => {{
   const pending = new Map();
@@ -6377,6 +6433,8 @@ function cleanName(v) {{
   return String(v||'').replace(/^[=\\s-]+|[=\\s-]+$/g, '');
 }}
 
+let hlsPlayer = null;
+function dropHls() {{ if (hlsPlayer) {{ hlsPlayer.destroy(); hlsPlayer = null; }} }}
 function hideEmbed() {{
   const w = document.getElementById('embed-wrap');
   const f = document.getElementById('embed-frame');
@@ -6387,6 +6445,7 @@ function hideEmbed() {{
 function showEmbed(url) {{
   const w = document.getElementById('embed-wrap');
   const f = document.getElementById('embed-frame');
+  dropHls();
   try {{ player.pause(); }} catch (e) {{}}
   player.removeAttribute('src');
   player.load();
@@ -6402,6 +6461,7 @@ async function exitFullscreenIfAny() {{
   }} catch (e) {{}}
 }}
 function closePlayer() {{
+  dropHls();
   try {{ player.pause(); }} catch (e) {{}}
   player.removeAttribute('src');
   player.load();
@@ -6514,6 +6574,7 @@ async function playRef(ref, title, sourceUrl) {{
     currentSourceUrl = sourceUrl || '';
     playerMeta.textContent = '';
     hideEmbed();
+    dropHls();
     player.removeAttribute('src');
     player.load();
     if (sourceUrl) {{
@@ -6528,7 +6589,10 @@ async function playRef(ref, title, sourceUrl) {{
     const res = await PBV.send('resolve_stream', {{ ref, quality: 'best' }});
     if (res && res.sourceUrl) currentSourceUrl = res.sourceUrl;
     const variants = (res.variants || []).filter(v => v && v.url);
-    const playable = variants.filter(v => /mp4|webm|ogg/i.test(String(v.mime||'').toLowerCase()));
+    const relay = {json.dumps(relay)};
+    const hls = !!(relay && ref && ref.provider === 'youtube' && window.Hls && Hls.isSupported());
+    const playable = variants.filter(v => /mp4|webm|ogg/i.test(String(v.mime||'')) || (hls && /mpegurl/i.test(String(v.mime||''))));
+    if (hls) playable.sort((a, b) => /mpegurl/i.test(b.mime) - /mpegurl/i.test(a.mime));
     if (!playable.length) {{
       // Prefer an embedded player (YouTube, Odysee, CrowdBunker) over a failed HLS attempt.
       if (res.embedUrl) {{
@@ -6554,14 +6618,26 @@ async function playRef(ref, title, sourceUrl) {{
       return;
     }}
     hideEmbed();
-    const chosen = playable.find(v => /mp4/i.test(String(v.mime||''))) || playable[0];
+    const chosen = (ref && ref.provider === 'youtube') ? playable[0] : playable.find(v => /mp4/i.test(String(v.mime||''))) || playable[0];
     player.onerror = () => {{
+      if (!player.getAttribute('src')) return;
+      if (res.embedUrl) {{ showEmbed(res.embedUrl); return; }}
       const src = res.sourceUrl || sourceUrl || '';
       playerMeta.innerHTML = {json.dumps('Lecture impossible dans l’aperçu.' if lang!='en' else 'Cannot play in the preview.')}
         + (src ? ' <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + {json.dumps('Ouvrir la source' if lang!='en' else 'Open source')} + '</a>' : '');
       setStatus({json.dumps('Lecture impossible dans l’aperçu.' if lang!='en' else 'Cannot play in the preview.')});
     }};
-    player.src = chosen.url;
+    if (hls && /mpegurl/i.test(chosen.mime)) {{
+      const h = hlsPlayer = new Hls({{ xhrSetup: (x, u) => x.open('GET', relay + encodeURIComponent(u), true) }});
+      let again = 1;
+      h.on(Hls.Events.ERROR, (e, d) => {{
+        if (h !== hlsPlayer || !d.fatal) return;
+        if (d.type === Hls.ErrorTypes.MEDIA_ERROR && again--) h.recoverMediaError();
+        else if (res.embedUrl) showEmbed(res.embedUrl);
+      }});
+      h.loadSource(chosen.url);
+      h.attachMedia(player);
+    }} else player.src = chosen.url;
     player.play().catch(()=>{{}});
     const q = chosen.quality ? (' · ' + chosen.quality) : '';
     playerMeta.textContent = {json.dumps(lbl_playing)} + q;
@@ -6602,6 +6678,11 @@ function refForSubscription(url, platform) {{
       const i = seg.indexOf(':');
       return {{ provider: 'odysee', name: i >= 0 ? seg.slice(0, i) : seg, id: i >= 0 ? seg.slice(i+1) : '', url }};
     }}
+    if (platform === 'youtube') {{
+      const parts = (u.pathname || '').split('/').filter(Boolean);
+      const id = u.searchParams.get('v') || (u.hostname === 'youtu.be' ? parts[0] : /^(shorts|live|embed)$/.test(parts[0] || '') ? parts[1] : '') || '';
+      return {{ provider: 'youtube', id, url }};
+    }}
     return {{ provider: platform, url }};
   }} catch (e) {{
     return {{ provider: platform, url }};
@@ -6613,10 +6694,6 @@ document.querySelectorAll('[data-sub-url]').forEach(btn => {{
     const plat = (btn.getAttribute('data-sub-platform') || '').toLowerCase();
     const title = btn.getAttribute('data-sub-title') || '';
     if (!url) return;
-    if (plat === 'youtube' || /youtube\\.com|youtu\\.be/.test(url)) {{
-      window.open(url, '_blank', 'noopener');
-      return;
-    }}
     playRef(refForSubscription(url, plat), title, url);
   }});
 }});
@@ -8343,9 +8420,11 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <ul>
 <li><code>pb://home</code> home and favorites; <code>pb://news</code> RSS feeds and public Telegram channels.</li>
 <li><code>pb://weather</code> Open-Meteo weather on demand (chosen city, local cache).</li>
+<li><code>pb://files</code> your files folder: links, projects, books, images; search and questions to the local AI.</li>
 <li><code>pb://books</code> find, store, read, listen to and print free books (EPUB, TXT, HTML).</li>
 <li><code>pb://music</code> web radios; <code>pb://play</code> local and web games.</li>
 <li><code>pb://mail</code> local-first IMAP/SMTP client, connection on demand, sanitized HTML.</li>
+<li><code>pb://tv</code> live TV by country, programme, your own IPTV streams.</li>
 <li><code>pb://videos</code> multi-source search (YouTube, CrowdBunker, Odysee, PeerTube) and channel subscriptions.</li>
 </ul>
 <h3>Nostr and Lightning</h3>
@@ -8431,9 +8510,11 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <ul>
 <li><code>pb://home</code> accueil et favoris ; <code>pb://news</code> flux RSS et chaînes Telegram publiques.</li>
 <li><code>pb://weather</code> météo Open-Meteo à la demande (ville choisie, cache local).</li>
+<li><code>pb://files</code> votre dossier : liens, projets, livres, images ; recherche et questions à l’IA locale.</li>
 <li><code>pb://books</code> chercher, ranger, lire, écouter et imprimer des livres libres (EPUB, TXT, HTML).</li>
 <li><code>pb://music</code> webradios ; <code>pb://play</code> jeux locaux et web.</li>
 <li><code>pb://mail</code> client IMAP/SMTP local-first, connexion à la demande, HTML assaini.</li>
+<li><code>pb://tv</code> TV en direct par pays, programme, vos propres flux IPTV.</li>
 <li><code>pb://videos</code> recherche multi-sources (YouTube, CrowdBunker, Odysee, PeerTube) et abonnements de chaînes.</li>
 </ul>
 <h3>Nostr et Lightning</h3>
@@ -10018,6 +10099,10 @@ document.addEventListener('play', function(e){
             return
         if self.handle_downloads_action(action, qs):
             return
+        if self.handle_tv_action(action, qs):
+            return
+        if self.handle_files_action(action, qs):
+            return
         if self.handle_books_action(action, qs):
             return
         if self.handle_text_action(action, qs):
@@ -10071,6 +10156,8 @@ document.addEventListener('play', function(e){
             self.open_url('pb://play')
             return
         if action == 'add-bookmark':
+            if self.private_refused():
+                return
             bm_url = (qs.get('url', [''])[0] or '').strip()
             title = (qs.get('title', [''])[0] or '').strip() or bm_url
             if bm_url:
@@ -11140,8 +11227,7 @@ document.addEventListener('play', function(e){
         try:
             out_dir.mkdir(parents=True, exist_ok=True)
             (out_dir / "settings.json").write_text((self.base_dir / "profiles" / "default" / "settings.json").read_text(encoding="utf-8") if (self.base_dir / "profiles" / "default" / "settings.json").exists() else "{}", encoding="utf-8")
-            bm = bookmarks_path(self.base_dir)
-            (out_dir / "bookmarks.json").write_text(bm.read_text(encoding="utf-8") if bm.exists() else "[]\n", encoding="utf-8")
+            (out_dir / "bookmarks.json").write_text(json.dumps(as_dicts(load_bookmarks(self.base_dir)), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             hist = [{"visited_at": a, "title": b, "url": c} for a, b, c in list_history(self.base_dir, limit=5000)]
             (out_dir / "history.json").write_text(json.dumps(hist, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             self._message("Export complete", f"Exported to:\n{out_dir}")
@@ -11176,7 +11262,7 @@ document.addEventListener('play', function(e){
                 title = str(row.get("title", "")).strip() or url
                 if not url:
                     continue
-                add_bookmark(self.base_dir, title, url)
+                add_bookmark(self.base_dir, title, url, str(row.get("folder", "")))
                 imported += 1
             self._refresh_bookmarks_sidebar()
             self._message("Bookmarks imported", f"Imported {imported} bookmarks from:\n{path}")
@@ -11680,7 +11766,7 @@ document.addEventListener('play', function(e){
 
     def _add_bookmark_current(self, *_args):
         tab = self.current_tab()
-        if not tab or not tab.uri:
+        if not tab or not tab.uri or self.private_refused():
             return
         add_bookmark(self.base_dir, tab.title, tab.uri)
         self._refresh_bookmarks_sidebar()
@@ -12624,11 +12710,7 @@ document.addEventListener('play', function(e){
                                        buttons=Gtk.ButtonsType.OK_CANCEL, text="Supprimer le dossier ?")
             dialog.format_secondary_text(f"Les favoris du dossier \"{folder}\" seront conservés (sans dossier).")
             if dialog.run() == Gtk.ResponseType.OK:
-                bms = load_bookmarks(self.base_dir)
-                for bm in bms:
-                    if bm.folder == folder:
-                        bm.folder = ""
-                save_bookmarks(self.base_dir, bms)
+                dissolve_folder(self.base_dir, folder)
                 self._refresh_bookmarks_sidebar()
             dialog.destroy()
             return
@@ -13304,6 +13386,30 @@ document.addEventListener('play', function(e){
         filename = chooser.get_filename()
         chooser.destroy()
         return filename if r == Gtk.ResponseType.OK and filename else None
+
+    def _ui_pick_folder(self, title: str):
+        chooser = Gtk.FileChooserDialog(title=title, parent=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
+        chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, "Choisir ce dossier", Gtk.ResponseType.OK)
+        chooser.set_current_folder(os.path.expanduser('~'))
+        r, name = chooser.run(), chooser.get_filename()
+        chooser.destroy()
+        return name if r == Gtk.ResponseType.OK and name else None
+
+    def _ui_pick_files(self, title: str):
+        chooser = Gtk.FileChooserDialog(title=title, parent=self, action=Gtk.FileChooserAction.OPEN)
+        chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_ADD, Gtk.ResponseType.OK)
+        chooser.set_select_multiple(True)
+        chooser.set_current_folder(str(_downloads_dir()))
+        r, names = chooser.run(), chooser.get_filenames()
+        chooser.destroy()
+        return names if r == Gtk.ResponseType.OK else []
+
+    def _ui_trash(self, path) -> bool:
+        try:
+            return Gio.File.new_for_path(str(path)).trash(None)
+        except GLib.Error as e:
+            print('trash failed:', e.message)
+            return False
 
     def _ui_pick_file(self, save: bool, title: str, default_name: str = ''):
         chooser = Gtk.FileChooserDialog(title=title, parent=self,

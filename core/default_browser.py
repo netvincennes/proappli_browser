@@ -127,8 +127,13 @@ def linux_set_default() -> Tuple[bool, str]:
 def _win_read(path: str, name: str = '') -> Optional[str]:
     try:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
-            return str(winreg.QueryValueEx(k, name)[0])
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):     # « pour moi », puis « pour tous »
+            try:
+                with winreg.OpenKey(hive, path) as k:
+                    return str(winreg.QueryValueEx(k, name)[0])
+            except OSError:
+                continue
+        raise OSError(path)
     except OSError:
         return None
 
