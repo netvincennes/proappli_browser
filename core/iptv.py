@@ -25,6 +25,9 @@ from core.userfiles import write_json
 
 AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'
 COUNTRY = 'https://iptv-org.github.io/iptv/countries/{cc}.m3u'
+# Pays proposés : Europe, États-Unis, Israël et Philippines.
+SHOWN = set('''AL AD AT BA BE BG BY CH CY CZ DE DK EE ES FI FR GR HR HU IE IS IT LI LT LU LV MC MD ME MK 
+    MT NL NO PL PT RO RS RU SE SI SK SM UA UK VA XK IL PH US'''.split())
 COUNTRIES = 'https://iptv-org.github.io/api/countries.json'
 EXTRA = {'FR': 'https://tvradiozap.eu/index.php/d/tvrztv.m3u'}     # complète seulement les chaînes du programme
 GUIDE_FR = 'https://xmltvfr.fr/xmltv/xmltv_tnt.zip'
@@ -280,6 +283,8 @@ class Tv:
         self.lists = [x for x in d.get('lists') or [] if web_url(x.get('url', ''))]
         self.favs = [c for c in d.get('favs') or [] if c.get('name')]
         self.country = str(d.get('country') or 'FR')[:12]
+        if self.country not in SHOWN:
+            self.country = 'FR'
         try:
             self.checked = json.loads((self.cache / 'verifies.json').read_text())
         except (OSError, ValueError):
@@ -309,7 +314,7 @@ class Tv:
     def countries(self) -> list[dict]:
         try:
             rows = json.loads(self._fetch(COUNTRIES, 30 * 86400).read_text(encoding='utf-8'))
-            return [{'code': c['code'], 'name': c['name'], 'flag': c.get('flag', '')} for c in rows if re.fullmatch('[A-Z]{2}', c['code'])]
+            return [{'code': c['code'], 'name': c['name'], 'flag': c.get('flag', '')} for c in rows if c['code'] in SHOWN]
         except (TvError, OSError, ValueError, KeyError):
             return [{'code': 'FR', 'name': 'France', 'flag': '🇫🇷'}]
 

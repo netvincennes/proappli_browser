@@ -2,9 +2,9 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## À venir (non publié)
+## 0.6.0-beta — 2026-12-25
 
-- **TV en direct (`pb://tv`, onglet de `pb://videos`)** : chaînes gratuites de plus de 200 pays, par langue, par thème ou du monde entier, recherche, programme (maintenant, ce soir), favoris, filtre, ajout d'une chaîne ou d'une liste IPTV (`.m3u`, `.m3u8`). Les chaînes qui ne répondent pas sont cachées.
+- **TV en direct (`pb://tv`, onglet de `pb://videos`)** : chaînes gratuites d'Europe, des États-Unis, d'Israël et des Philippines, par langue, par thème ou du monde entier, recherche, programme (maintenant, ce soir), favoris, filtre, ajout d'une chaîne ou d'une liste IPTV (`.m3u`, `.m3u8`). Les chaînes qui ne répondent pas sont cachées.
 - **Vidéos YouTube** : un clic sur une vidéo d'abonnement la lance (il ne se passait rien sous Linux) ; lecture dans la page, sans coupure (Linux).
 - **Vidéos** : l'actualisation des abonnements n'interrompt plus la vidéo en cours ; ses messages s'affichent de nouveau.
 - **Mes fichiers (`pb://files`, Ctrl+Maj+E)** : un vrai dossier `proappli/monapp`, choisi par l'utilisateur et commun à tous ses profils, pour les livres, liens, projets, images, vidéos, musique et pages web. Ouvrir, ajouter, renommer, déplacer, mettre à la corbeille.
