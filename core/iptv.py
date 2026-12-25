@@ -46,7 +46,7 @@ PACKS = [
         ('ita', 'Italien', 'Italian'), ('heb', 'Hébreu', 'Hebrew'), ('fil', 'Filipino', 'Filipino'))]),
     ('Thèmes', 'Topics', [(c, fr, en, f'{_ORG}categories/{c}.m3u') for c, fr, en in (
         ('news', 'Actualités', 'News'), ('documentary', 'Documentaires', 'Documentaries'),
-        ('kids', 'Jeunesse', 'Kids'), ('sports', 'Sport', 'Sports'))]),
+        ('movies', 'Films', 'Movies'), ('series', 'Séries', 'Series'), ('kids', 'Enfants (kids)', 'Kids'), ('sports', 'Sport', 'Sports'))]),
     ('Monde', 'World', [
         ('free', 'Sélection Free-TV', 'Free-TV selection', 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8'),
         ('all', 'Toutes les chaînes', 'All channels', _ORG + 'index.m3u')]),

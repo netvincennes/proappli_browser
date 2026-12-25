@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 class TvWindow(QWidget):
     def __init__(self, tr, announce):
         super().__init__(None)
-        self.tr2, self.announce, self.failed = tr, announce, None
+        self.tr2, self.announce, self.failed, self.ended = tr, announce, None, None
         self.resize(960, 600)
         self.video = QVideoWidget(self)
         self.video.setMinimumHeight(120)
@@ -41,9 +41,11 @@ class TvWindow(QWidget):
         for key, fn in (('F', self.full), ('F11', self.full), ('M', self.mute), ('Escape', self.escape)):
             QShortcut(QKeySequence(key), self, activated=fn)
 
-    def play(self, name: str, url: str, failed) -> None:
+    def play(self, name: str, url: str, failed, ended=None) -> None:
+        """ended : fichier de l'utilisateur (et non une chaîne en direct), appelé à la fin."""
+        self.failed = self.ended = None         # l'arrêt du précédent ne compte pas comme une fin
         self.player.stop()
-        self.failed = failed
+        self.failed, self.ended = failed, ended
         self.setWindowTitle(name + ' — Private Browser')
         self.info.setText(name + ' : ' + self.tr2('connexion…', 'connecting…'))
         self.name = name
@@ -59,7 +61,11 @@ class TvWindow(QWidget):
         if st in (S.BufferedMedia, S.BufferingMedia) and self.timer.isActive():
             self.timer.stop()
             self.info.setText(self.name)
-            self.announce(self.name + self.tr2(' : en direct', ': live'))
+            self.announce(self.name + ('' if self.ended else self.tr2(' : en direct', ': live')))
+        elif st == S.EndOfMedia and self.ended:
+            self.timer.stop()
+            fn, self.failed, self.ended = self.ended, None, None
+            QTimer.singleShot(0, fn)
         elif st in (S.InvalidMedia, S.EndOfMedia):
             self._fail()
 
@@ -83,7 +89,7 @@ class TvWindow(QWidget):
         self.full() if self.isFullScreen() else self.close()
 
     def closeEvent(self, ev) -> None:
-        self.failed = None
+        self.failed = self.ended = None
         self.timer.stop()
         self.player.stop()
         self.player.setSource(QUrl())

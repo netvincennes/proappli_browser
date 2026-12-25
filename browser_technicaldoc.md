@@ -338,3 +338,16 @@ python3 -m ui_linux.app
 - Discussions : `profiles/default/index/discussions.json`. Celle de « Cette page » n'est pas enregistrée ; rien n'est ajouté depuis un onglet privé.
 - Réponses de quiz : jamais de virgule dans une réponse, car Tabler coupe à chaque virgule.
 - `core/ai_choice.py` : modèles conseillés selon la mémoire, compte OpenRouter. Clé chiffrée par `secret_box` dans `profiles/default/openrouter.json`. `provider.data_collection=deny`, sauf pour les modèles gratuits (avertissement affiché). La recherche par le sens et les pages Livres, Texte et Mes fichiers restent locales.
+
+## Voix de lecture
+
+- `core/speech.py` : Piper 2023.11.14-2 et voix `rhasspy/piper-voices`, sommes SHA-256 vérifiées, dans `<données>/private-browser-piper/`. Les sons écrits avec deux signes sont retirés des fiches `.onnx.json`, sinon ce Piper s'arrête.
+- Sans voix Piper : espeak-ng sous Linux, voix de Windows par `speechSynthesis`.
+- Réglage : `pb://books?voices=1` ; choix par langue dans `prefs.voices` de `library.json`.
+
+## Musique et vidéos de l'utilisateur, tri des téléchargements
+
+- `core/media_server.py` : serveur local (127.0.0.1, port libre, jeton secret, en-tête Host vérifié, `Range`), démarré à la première liste affichée ; il ne sert que les sons et vidéos du dossier `monapp`.
+- `ui_linux/media_ui.py` : `media_section()` (liste et lecteur), `pb://music?p=music/x.mp3`, `pb://videos?mine=1&p=videos/x.mp4`, et `download_folder(nom, privé)` pour le tri. Option `sort` dans `files.json`.
+- GTK : la lecture automatique avec du son demande une `WebsitePolicies(autoplay=ALLOW)`, donnée seulement aux pages internes chargées par `_tv_show`.
+- Qt : un fichier que la page ne sait pas lire (H.264, AAC…) passe par `_ui_media_play` (fenêtre Qt Multimedia, enchaînement compris).

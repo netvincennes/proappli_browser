@@ -49,6 +49,10 @@ def write_json(path: Path, data, mode: int = 0o600) -> None:
     os.replace(tmp, path)
 
 
+def set_option(base_dir, key: str, value) -> None:
+    write_json(_config(base_dir), {**read_config(base_dir), key: value})
+
+
 def default_root(base_dir) -> Path:
     # Profil à part (tests, version portable) : jamais le vrai dossier de l'utilisateur.
     if (os.environ.get('PRIVATE_BROWSER_HOME') or '').strip():
@@ -177,7 +181,7 @@ def setup(base_dir, chosen=None) -> dict:
             pass
     done, skipped = bm.copy_into(bm.load_bookmarks(base_dir), app / 'bookmarks')
     n_books = books.Library(base_dir).copy_into(app / 'books')
-    write_json(_config(base_dir), {'root': str(root.absolute())})
+    write_json(_config(base_dir), {**read_config(base_dir), 'root': str(root.absolute())})
     return {'root': str(root), 'bookmarks': done, 'books': n_books, 'skipped': skipped}
 
 

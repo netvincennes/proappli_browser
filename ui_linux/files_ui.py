@@ -207,6 +207,10 @@ class FilesMixin:
                     raise OSError(tr(f'« {name} » existe déjà.', f'“{name}” already exists.'))
                 new.mkdir()
                 self._files_done(tr(f'Dossier « {name} » créé.', f'Folder “{name}” created.'), f'{rel}/{name}'.strip('/'))
+        elif action == 'sort':
+            on = UF.read_config(self.base_dir).get('sort') is False
+            UF.set_option(self.base_dir, 'sort', on)
+            self._files_done(tr('Téléchargements rangés par type.', 'Downloads sorted by type.') if on else tr('Téléchargements dans leur dossier habituel.', 'Downloads go to their usual folder.'), '')
         elif action == 'add':
             n = 0
             for f in self._ui_pick_files(tr('Ajouter des fichiers', 'Add files')) or []:
@@ -302,6 +306,8 @@ class FilesMixin:
                 self.books_open_file(path)
         elif self.is_quiz(path):
             self.open_url_in_new_tab('pb://quiz?' + urlencode({'p': rel}))
+        elif self.media_page(rel):
+            self.open_url_in_new_tab(self.media_page(rel))
         elif suffix in TEXT_SUFFIXES:
             self.text_open_file(path)
         elif suffix in VIEWABLE:
@@ -551,11 +557,15 @@ class FilesMixin:
         acts = []
         if links:
             acts.append(self._book_btn('uf-openall?p=' + here, tr('Ouvrir tous ces liens', 'Open all these links')))
+        if rel in ('music', 'videos') and rows:
+            acts.append(f"<a class='btn main' href='{'pb://music' if rel == 'music' else 'pb://videos?mine=1'}'>▶ {esc(tr('Écouter', 'Listen') if rel == 'music' else tr('Regarder', 'Watch'))}</a>")
         if rel and rel != 'bookmarks' and parts[0] != 'bookmarks':
             acts.append(self._book_btn('uf-add?p=' + here, tr('Ajouter des fichiers…', 'Add files…')))
         acts.append(self._book_btn('uf-show?p=' + here, tr('Ouvrir le dossier de l’ordinateur', 'Open the folder on this computer')))
         if not rel:
             acts.append(f"<a class='btn' href='{esc_url(self._files_page('bookmarks/' + UF.DAILY))}'>⭐ {esc(tr('Mes liens de tous les jours', 'My everyday links'))}</a>")
+            sort = UF.read_config(self.base_dir).get('sort') is not False
+            acts.append(self._book_btn('uf-sort', tr('Ranger mes téléchargements par type : ', 'Sort my downloads by type: ') + (tr('oui', 'yes') if sort else tr('non', 'no'))))
             acts.append(f"<a class='btn' href='pb://files?place=1'>{esc(tr('Changer d’emplacement', 'Change location'))}</a>")
         forms = ''
         hid = f"<input type='hidden' name='p' value='{esc(rel)}'>"

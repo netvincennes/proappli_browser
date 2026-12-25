@@ -2,13 +2,19 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## À venir (non publié)
+## 0.7.0-beta — 2026-12-25
 
+- Musique (`pb://music`) : « Ma musique » lit les fichiers du dossier `music` (tout lire, au hasard, en boucle, recherche). Vidéos : nouvel onglet « Mes vidéos » pour le dossier `videos`. Un son ou une vidéo ouvert depuis « Mes fichiers » se lance dans ces pages.
+- Téléchargements rangés par type (music, videos, images, documents, books) dans « Mes fichiers ». Programmes, archives, types inconnus et navigation privée : dossier Téléchargements habituel. Réglage dans « Mes fichiers ».
+- La recherche des logos de radios n'interrompt plus l'écoute.
 - Carnet IA dans la barre de gauche (Ctrl+Maj+I), sous Linux et Windows : questions sur la page affichée, un projet ou tous les fichiers. Chaque numéro ouvre le passage exact.
 - Ajouter à un projet la page, la vidéo ou des documents (Word, Excel, PowerPoint, PDF, HTML, EPUB…), convertis en Markdown de ProAppli Office.
 - Texte des vidéos : YouTube par des sites alternatifs d'abord, CrowdBunker, PeerTube et les sites connus de yt-dlp ; Odysee donne seulement le titre et la description.
 - Créer avec l'IA locale : résumé, fiche, questions fréquentes, chronologie, carte des idées, quiz, cartes à retenir, podcast à deux voix.
 - Choisir l'IA : télécharger un modèle local adapté à la mémoire de l'ordinateur, ou utiliser son compte OpenRouter (clé chiffrée, jamais depuis un onglet privé).
+- TV en direct : thèmes Films, Séries et Enfants ; les chaînes qui ne répondent pas sont toujours cachées.
+- Lecture à voix haute : le navigateur installe lui-même Piper et ses voix (Paramètres › Voix de lecture), reconnaît la langue du livre et saute les restes de code, adresses et sommaires mal numérisés.
+- Livres : rayons du Projet Gutenberg (les plus lus, romans, policiers, jeunesse…), recherche dans ce seul catalogue et « Livres suivants ».
 - Quiz au format de Tabler, jouables dans `pb://quiz` et dans le jeu de quiz (« Mon quiz », solo, sans classement).
 
 ## 0.6.0-beta — 2026-12-25

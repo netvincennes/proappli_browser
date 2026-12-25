@@ -27,6 +27,7 @@ from urllib.parse import quote, unquote, urlencode, urlsplit
 from xml.etree import ElementTree as ET
 
 from core import userfiles
+from core.speech import VOICES
 
 UA = 'Mozilla/5.0 PrivateBrowser'
 MAX_BOOK = 80 * 1024 * 1024          # fichier téléchargé ou importé
@@ -604,6 +605,9 @@ class Library:
                              ('colors', ('theme', 'light', 'sepia', 'dark', 'contrast'))):
             if d.get(key) in allowed:
                 self.prefs[key] = d[key]
+        for name in list(d['voices'].values()) if isinstance(d.get('voices'), dict) else [d.get('voice')]:     # une voix par langue
+            if name in VOICES or re.fullmatch(r'[a-z]{2,3}_[A-Z]{2}-[\w-]{1,60}', str(name or '')):
+                self.prefs['voices'] = {**self.prefs.get('voices', {}), name.split('_')[0]: name}
         if isinstance(d.get('auto_epub'), bool):
             self.prefs['auto_epub'] = d['auto_epub']
         if save:
@@ -839,9 +843,21 @@ def _get(url: str, limit: int = 8 * 1024 * 1024, timeout: int = 20) -> bytes:
     return data
 
 
-def search_gutenberg(q: str, lang: str) -> list[dict]:
-    query = (f'l.{lang} ' if lang else '') + q
-    root = _xml(_get('https://www.gutenberg.org/ebooks/search.opds/?' + urlencode({'query': query})))
+# Rayons du Projet Gutenberg : (code, français, anglais, recherche par sujet).
+GUT_TOPICS = (('top', 'Les plus lus', 'Most read', ''), ('novel', 'Romans', 'Novels', 's.fiction'), ('crime', 'Policiers', 'Crime', 's.detective'),
+              ('sf', 'Science-fiction', 'Science fiction', 's.science s.fiction'), ('tales', 'Contes', 'Fairy tales', 's.fairy s.tales'), ('kids', 'Jeunesse', 'Children', 's.juvenile'),
+              ('poetry', 'Poésie', 'Poetry', 's.poetry'), ('drama', 'Théâtre', 'Drama', 's.drama'), ('history', 'Histoire', 'History', 's.history'),
+              ('philo', 'Philosophie', 'Philosophy', 's.philosophy'), ('cook', 'Cuisine', 'Cooking', 's.cooking'))
+
+
+def search_gutenberg(q: str, lang: str, start: int = 1, topic: str = '') -> list[dict]:
+    subject = next((t[3] for t in GUT_TOPICS if t[0] == topic), '')
+    params = {'query': ' '.join(x for x in (f'l.{lang}' if lang else '', subject, q) if x)}
+    if topic:
+        params['sort_order'] = 'downloads'
+    if start > 1:
+        params['start_index'] = start
+    root = _xml(_get('https://www.gutenberg.org/ebooks/search.opds/?' + urlencode(params)))
     out = []
     for e in _find_all(root, 'entry'):
         v = {_local(c): (c.text or '').strip() for c in e}
@@ -850,6 +866,8 @@ def search_gutenberg(q: str, lang: str) -> list[dict]:
             out.append({'ref': 'gutenberg:' + m.group(1), 'title': re.sub(r'\s*\((French|Spanish|German|Italian|Portuguese)\)$', '', v.get('title', '')),
                         'author': v.get('content', ''), 'lang': lang, 'source': 'Projet Gutenberg',
                         'page': f'https://www.gutenberg.org/ebooks/{m.group(1)}', 'get': True})
+    if out and any(x.get('rel') == 'next' for x in _find_all(root, 'link')):
+        out[-1]['more'] = start + 25
     return out
 
 
@@ -973,9 +991,9 @@ CATALOGS = (('Projet Gutenberg', search_gutenberg), ('Wikisource', search_wikiso
 WEB = (('ProAppli Search', search_web),)
 
 
-def search(q: str, lang: str, web: bool = False) -> tuple[list[dict], list[str]]:
+def search(q: str, lang: str, web: bool | str = False, topic: str = '', start: int = 1) -> tuple[list[dict], list[str]]:
     """Résultats, et noms des sources qui n'ont pas répondu."""
-    sources = WEB if web else CATALOGS
+    sources = (('Projet Gutenberg', lambda a, b: search_gutenberg(a, b, start, topic)),) if web == 'gut' else WEB if web else CATALOGS
     results, failed = [], []
     with ThreadPoolExecutor(len(sources)) as pool:
         jobs = [(name, pool.submit(fn, q, lang)) for name, fn in sources]

@@ -150,6 +150,7 @@ from core.avatars import DEFAULT_AVATAR_STYLE, generate_avatar, render_avatar_sv
 from core.privacy import clean_url  # noqa: E402
 from ui_linux.books_ui import BooksMixin  # noqa: E402
 from ui_linux.ask_ui import AskMixin  # noqa: E402
+from ui_linux.media_ui import MEDIA_CSS, MediaMixin  # noqa: E402
 from ui_linux.files_ui import FilesMixin  # noqa: E402
 from ui_linux.tv_ui import HLS_JS, TvMixin  # noqa: E402
 from ui_linux.downloads_ui import DownloadsMixin  # noqa: E402
@@ -726,9 +727,13 @@ class BrowserTab:
             url = req.get_uri() or ""
 
             # Page vidéo ou TV que le navigateur vient de préparer lui-même (load_html avec sa propre adresse).
-            if url in ('pb://tv', 'pb://videos') and getattr(self, '_tv_html', '') == url:
+            if url in ('pb://tv', 'pb://videos', 'pb://music') and getattr(self, '_tv_html', '') == url:
                 self._tv_html = ''
-                return False
+                try:        # sans cela, WebKit ne laisse commencer seules que les vidéos muettes
+                    decision.use_with_policies(WebKit2.WebsitePolicies(autoplay=WebKit2.AutoplayPolicy.ALLOW))
+                    return True
+                except (AttributeError, TypeError):     # WebKit2GTK < 2.30
+                    return False
             # Lecteur PDF (pb-pdf://) : jamais ouvert par un site web.
             if url.startswith("pb-pdf://") and not self.app.pdf_navigation_ok(self, url):
                 decision.ignore()
@@ -856,7 +861,7 @@ class BrowserTab:
         if event == WebKit2.LoadEvent.STARTED:
             self.blocked_requests = 0
             # Pages vidéo du navigateur : la lecture suit un clic, mais commence après la recherche du flux.
-            ours = str(self.uri or '').startswith(('pb://videos', 'pb://tv'))
+            ours = str(self.uri or '').startswith(('pb://videos', 'pb://tv', 'pb://music'))
             webview.get_settings().set_media_playback_requires_user_gesture(not ours)
             try:
                 self.app.set_loading_state(self, True, 0)
@@ -1061,11 +1066,16 @@ class BrowserTab:
             self.app.load_weather_async(self)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
-        if ul == "pb://music":
+        if ul == "pb://music" or ul.startswith("pb://music?"):
+            from urllib.parse import parse_qs, urlsplit
             self._internal_uri = "pb://music"
-            self.webview.load_html(self.app.render_music_page(), None)
+            play = (parse_qs(urlsplit(u).query).get("p") or [""])[0]
+            if play:        # avec sa propre adresse, sinon WebKit refuse de commencer la lecture tout seul
+                self.app._tv_show(self, self.app.render_music_page(play), 'pb://music')
+            else:
+                self.webview.load_html(self.app.render_music_page(), None)
             try:
-                if self.app._radios_need_logos() and not getattr(self.app, '_radio_fetching', False):
+                if not play and self.app._radios_need_logos() and not getattr(self.app, '_radio_fetching', False):
                     GLib.idle_add(self.app._radio_fetch_logos_async)
             except Exception:
                 pass
@@ -1226,12 +1236,15 @@ class BrowserTab:
             q = {}
             try:
                 raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
-                for k in ('q','query','sub_ok','sub_msg','refresh'):
+                for k in ('q','query','sub_ok','sub_msg','refresh','mine','p'):
                     if raw.get(k):
                         q[k] = raw[k][0]
             except Exception:
                 q = {}
-            if q.get('refresh') == 'subs':
+            if q.get('mine'):
+                self._internal_uri = 'pb://videos?mine=1'
+                self.app._tv_show(self, self.app.render_my_videos(lang, q.get('p', '')), 'pb://videos')
+            elif q.get('refresh') == 'subs':
                 self.app._tv_show(self, self.app.render_videos_page(lang=lang, query={k:v for k,v in q.items() if k!='refresh'}, loading_subs=True), 'pb://videos')
                 self.app._videos_refresh_subs_async()
             else:
@@ -1323,7 +1336,7 @@ class BrowserTab:
         real = self.webview.get_uri() or ""
         if real.startswith('pb-pdf://'):
             return self.app.pdf_display_uri(real)
-        if real in ('pb://tv', 'pb://videos') and self._internal_uri.startswith('pb://'):
+        if real in ('pb://tv', 'pb://videos', 'pb://music') and self._internal_uri.startswith('pb://'):
             return self._internal_uri       # pages chargées avec leur propre adresse (vidéo hls.js)
         if real and not real.startswith('about:'):
             self._internal_uri = ""
@@ -1431,7 +1444,7 @@ class AskPanel:
         self.view.grab_focus()
 
 
-class PrivateBrowser(TvMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
+class PrivateBrowser(TvMixin, MediaMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -2664,7 +2677,12 @@ class PrivateBrowser(TvMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, P
                 try:
                     tab = self.current_tab()
                     if tab and getattr(tab, '_internal_uri', '').startswith('pb://music'):
-                        tab.webview.load_html(self.render_music_page(), None)
+                        # Pas de rechargement si l'utilisateur écoute déjà quelque chose ou écrit dans la page.
+                        def fresh(idle, tab=tab):
+                            if idle and getattr(tab, '_internal_uri', '').startswith('pb://music'):
+                                tab.webview.load_html(self.render_music_page(), None)
+                        self._ui_eval(tab, "[].every.call(document.querySelectorAll('audio'),function(a){return a.paused&&!a.currentTime})"
+                                           "&&!/^(INPUT|SELECT)$/.test((document.activeElement||{}).tagName)?'1':''", fresh)
                 except Exception:
                     pass
                 if found == 0:
@@ -2687,6 +2705,9 @@ class PrivateBrowser(TvMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, P
         default_dir = os.path.expanduser('~/Music' if fmt == 'mp3' else '~/Videos')
         if not os.path.isdir(default_dir):
             default_dir = os.path.expanduser('~')
+        mine = self.download_folder('x.' + fmt)
+        if mine.name in ('music', 'videos'):
+            default_dir = str(mine)
         chooser = Gtk.FileChooserDialog(
             title=("Choisir le dossier pour le MP3" if fmt == 'mp3' else "Choisir le dossier pour le MP4"),
             parent=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
@@ -4295,11 +4316,11 @@ class PrivateBrowser(TvMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, P
     def _dl_start_url(self, url: str) -> None:
         self.web_context.download_uri(url)
 
-    def _dl_ask_path(self, name: str):
+    def _dl_ask_path(self, name: str, private: bool = False):
         chooser = Gtk.FileChooserDialog(title="Enregistrer le fichier", parent=self, action=Gtk.FileChooserAction.SAVE)
         chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
         chooser.set_do_overwrite_confirmation(True)
-        chooser.set_current_folder(str(_downloads_dir()))
+        chooser.set_current_folder(str(self.download_folder(name, private)))
         chooser.set_current_name(name)
         r = chooser.run()
         path = chooser.get_filename()
@@ -4327,13 +4348,13 @@ class PrivateBrowser(TvMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, P
                     GLib.idle_add(lambda t=tab: (self.close_tab(t), False)[1])
             name = dlmod.safe_name(suggested)
             if self.downloads_ask():
-                path = self._dl_ask_path(name)
+                path = self._dl_ask_path(name, private)
                 if not path:
                     dl.cancel()
                     return True
                 dl.set_allow_overwrite(True)        # remplacement confirmé dans la fenêtre
             else:
-                path = str(dlmod.unique_path(_downloads_dir(), name))
+                path = str(dlmod.unique_path(self.download_folder(name, private), name))
             state['item'] = self.dl_begin(dl.get_request().get_uri() or '', path, dl.cancel, private=private, total=total())
             dl.set_destination(GLib.filename_to_uri(path, None))
             return True
@@ -4611,6 +4632,7 @@ class PrivateBrowser(TvMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, P
         add_item(m_settings, "Niveau de protection (Standard/Strict/Off)", self._set_protection_level)
         add_item(m_settings, "Thème visuel...", self._choose_theme)
         add_item(m_settings, "Taille du texte, zoom et contraste...", self._readability_dialog)
+        add_item(m_settings, "Voix de lecture (belles voix Piper)...", lambda: self.open_url_in_new_tab('pb://books?voices=1'))
         add_item(m_settings, "Activer/Désactiver l'adblock", self._toggle_adblock)
         add_item(m_settings, "Activer/Désactiver HTTPS-only", self._toggle_https_only)
         add_item(m_settings, "Choisir le moteur de recherche", self._choose_search_engine)
@@ -6117,6 +6139,9 @@ function pbDonateCopy(id){
 </div></body></html>"""
 
     def render_videos_page(self, lang: str = "fr", query=None, loading_subs: bool = False) -> str:
+        own = {k: (v[0] if isinstance(v, list) else v) for k, v in (query or {}).items()}
+        if own.get('mine'):
+            return self.render_my_videos(lang, own.get('p', ''))
         relay, hls_js = '', ''
         if self.TV_IN_PAGE and HLS_JS.is_file():
             relay = f'pb-media://v/?k={self.media_relay().token}&u='
@@ -9968,8 +9993,10 @@ button.game-card{width:170px;padding:0;text-align:left;font:inherit}
 """ + self._local_footer(self._effective_lang()) + """
 </div></body></html>"""
 
-    def render_music_page(self) -> str:
+    def render_music_page(self, play: str = '') -> str:
         lang = self._effective_lang()
+        self._books()
+        mine, mine_js = self.media_section('music', play)
         radios = load_radios(self.base_dir)
         presets = preset_radios()
         path = html.escape(str(radios_path(self.base_dir)))
@@ -10066,12 +10093,13 @@ button.game-card{width:170px;padding:0;text-align:left;font:inherit}
 .music-alt a:hover{text-decoration:underline}
 @media (max-width:700px){.music-alt td:first-child,.music-alt td:last-child{white-space:normal}}
 """
-        return """<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Webradios</title>
-""" + self._page_style(extra_css) + """
+        return """<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Musique</title>
+""" + self._page_style(extra_css + MEDIA_CSS) + """
 </head>
 <body><div class='wrap'>
 """ + self._local_nav(lang, 'music') + """
-<h1>Webradios</h1>
+<h1>Musique</h1>
+""" + mine + """
 <div class='box'>
   <div style='display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap'>
     <h2 style='margin:0'>Mes webradios</h2>
@@ -10142,7 +10170,7 @@ document.addEventListener('play', function(e){
 }, true);
 </script>
 """ + self._local_footer(self._effective_lang()) + """
-</body></html>"""
+<script>""" + "document.addEventListener('click',function(e){var b=e.target.closest('button[data-go]');if(b)location.href=b.dataset.go});" + mine_js + """</script></body></html>"""
 
     def handle_home_action(self, url: str):
         url = pb_strip_action_token(url)
@@ -10162,6 +10190,8 @@ document.addEventListener('play', function(e){
         if self.handle_downloads_action(action, qs):
             return
         if self.handle_tv_action(action, qs):
+            return
+        if self.handle_media_action(action, qs):
             return
         if self.handle_ask_action(action, qs):
             return

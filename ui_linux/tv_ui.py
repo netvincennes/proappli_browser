@@ -71,7 +71,6 @@ var fi=document.getElementById('fi');
 function norm(s){return s.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'')}
 if(fi)fi.addEventListener('input',function(){var q=norm(fi.value.trim()),n=0;document.querySelectorAll('.chan li').forEach(function(e){
  var m=!q||norm(e.textContent).indexOf(q)>=0;e.classList.toggle('miss',!m);n+=m});clearTimeout(fi.t);fi.t=setTimeout(function(){say(n+T.found)},700)});
-var al=document.getElementById('al');if(al)al.addEventListener('change',function(){document.body.classList.toggle('all',al.checked)});
 try{var dn=new Intl.DisplayNames([document.documentElement.lang],{type:'region'}),g=document.getElementById('pays');
  var o=[].slice.call(g.children);o.forEach(function(x){try{x.textContent=x.dataset.f+' '+dn.of(x.value)}catch(e){}});
  o.sort(function(a,b){return a.textContent.slice(a.dataset.f.length).localeCompare(b.textContent.slice(b.dataset.f.length))}).forEach(function(x){g.appendChild(x)});
@@ -99,11 +98,12 @@ class TvMixin:
         return False
 
     @staticmethod
-    def video_tabs(lang: str, tv: bool) -> str:
-        a, b = ('Videos', 'Live TV') if lang == 'en' else ('Vidéos', 'TV en direct')
+    def video_tabs(lang: str, tv) -> str:
+        """tv : True (TV en direct), False (recherche) ou 'mine' (fichiers de l'utilisateur)."""
+        a, b, c = ('Videos', 'Live TV', 'My videos') if lang == 'en' else ('Vidéos', 'TV en direct', 'Mes vidéos')
         now = " aria-current='page'"
         return (f"<nav class='tabs2' aria-label='{a}'><a class='btn v-btn'{'' if tv else now} href='pb://videos'>🎬 {a}</a>"
-                f"<a class='btn v-btn'{now if tv else ''} href='pb://tv'>📺 {b}</a></nav>")
+                f"<a class='btn v-btn'{now if tv is True else ''} href='pb://tv'>📺 {b}</a><a class='btn v-btn'{now if tv == 'mine' else ''} href='pb://videos?mine=1'>📁 {c}</a></nav>")
 
     def tv_load(self, tab, url: str) -> None:
         q = parse_qs(urlsplit(url).query, keep_blank_values=True)
@@ -255,8 +255,7 @@ class TvMixin:
                 f"<form action='pb://tv' method='get' class='box'>{guide if src not in ('favs', 'mine') else ''}<div class='fields'><div><label for='c'>{esc(tr('Pays ou liste', 'Country or list'))}</label>"
                 f"<select id='c' name='c' data-v='{esc(src)}'>{opts}<optgroup id='pays' label='{esc(tr('Pays', 'Countries'))}'>{pays}</optgroup></select></div>"
                 f"<div><label for='when'>{esc(tr('Programme', 'Programme'))}</label><select id='when' name='when'>{when}</select></div><button type='submit'>{esc(tr('Afficher', 'Show'))}</button>"
-                f"<div class='big'><label for='fi'>{esc(tr('Chercher : chaîne, émission, thème', 'Search: channel, show, topic'))}</label><input type='text' id='fi' name='q' maxlength='60' value='{esc(words)}'></div></div>"
-                f"<label><input type='checkbox' id='al'> {esc(tr('Montrer aussi les chaînes qui ne répondent pas', 'Also show channels that do not respond'))}</label></form>")
+                f"<div class='big'><label for='fi'>{esc(tr('Chercher : chaîne, émission, thème', 'Search: channel, show, topic'))}</label><input type='text' id='fi' name='q' maxlength='60' value='{esc(words)}'></div></div></form>")
         if chans is None:
             body = f"<p>{esc(err or tr('Chargement des chaînes…', 'Loading channels…'))}</p>"
             self._files_flash = self._files_flash or err

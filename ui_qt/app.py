@@ -440,6 +440,19 @@ class Host(gtkapp.PrivateBrowser):
 
     TV_IN_PAGE = False
 
+    def _ui_media_play(self, items, start, video) -> bool:
+        """MP3, MP4… : lus par Qt Multimedia, un fichier après l'autre."""
+        self._tv_asked = object()
+        if getattr(self, '_tv_window', None) is None:
+            from ui_qt.tv_window import TvWindow
+            self._tv_window = TvWindow(self._tf, self._announce)
+
+        def go(i, bad=0):
+            if i < len(items) and bad < 4:
+                self._tv_window.play(items[i]['title'], QUrl.fromLocalFile(items[i]['path']).toString(), lambda: go(i + 1, bad + 1), lambda: go(i + 1))
+        go(start)
+        return True
+
     def _ui_tv_play(self, name: str, url: str, failed) -> bool:
         """Qt WebEngine n'a pas le H.264 : la télévision est lue par Qt Multimedia, dans sa fenêtre."""
         import threading
@@ -541,7 +554,7 @@ class Host(gtkapp.PrivateBrowser):
         elif head == 'weather':
             html = self.render_weather_page()
         elif head == 'music':
-            html = self.render_music_page()
+            html = self.render_music_page(query.get('p', [''])[0])
         else:
             table = {
                 'passwords': self.render_passwords_page,
@@ -657,6 +670,10 @@ class Page(QWebEnginePage):
 
     def acceptNavigationRequest(self, url: QUrl, nav_type, is_main_frame: bool) -> bool:
         NT = QWebEnginePage.NavigationType
+        if is_main_frame and not url.toString().startswith(PB_ACTION_PREFIX):       # lecture automatique : musique et vidéos de l'utilisateur seulement
+            from PySide6.QtWebEngineCore import QWebEngineSettings
+            self.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture,
+                                         url.scheme() != 'pb' or url.host() not in ('music', 'videos'))
         if url.scheme() in ('http', 'https') and is_main_frame:
             tab = self.window.tab_for_page(self)
             u = url.toString()
@@ -1268,7 +1285,7 @@ class MainWindow(QMainWindow):
             dl.accept()
             return
         name = dlmod.safe_name(dl.downloadFileName())
-        folder = _downloads_dir()
+        folder = self.host.download_folder(name, private)
         if self.host.downloads_ask():
             path, _ = QFileDialog.getSaveFileName(self, 'Enregistrer le fichier', str(folder / name))
             if not path:

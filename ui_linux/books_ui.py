@@ -18,6 +18,7 @@ from gi.repository import GLib
 from core import books as B
 from core.books import BookError, esc
 from core.config import SEARCH_ENGINES
+from core import speech as SP
 from core.speech import Speaker, available as speech_available
 
 
@@ -150,11 +151,11 @@ function mark(n){var o=art.querySelector('.say');if(o)o.classList.remove('say');
   if(r.top<t+10||r.bottom>innerHeight-20)window.scrollBy(0,r.top-t-40)}}
 function state(v){on=v;btn.classList.toggle('playing',v);var l=v?R.tPause:R.tPlay;btn.title=l;btn.setAttribute('aria-label',l);if(!v){var o=art.querySelector('.say');if(o)o.classList.remove('say')}}
 function next(){if(R.next)location.href=R.next+'&say=1';else{state(false);say(R.tEnd)}}
-function webSay(n){if(!on)return;var e=para(n);if(!e){next();return}mark(n);
- var parts=(e.innerText||'').match(/[^.!?;:]{1,220}[.!?;:]*\\s*/g)||[' '],i=0;
+function webSay(n){if(!on)return;var e=para(n);if(!e){next();return}var x=R.texts.length?R.texts[n]:e.innerText;if(!x){webSay(n+1);return}mark(n);
+ var parts=x.match(/[^.!?;:]{1,220}[.!?;:]*\\s*/g)||[' '],i=0;
  (function go(){if(!on)return;if(i>=parts.length){webSay(n+1);return}
   var u=new SpeechSynthesisUtterance(parts[i++]);u.lang=R.lang;u.rate=R.rate/100;
-  var v=speechSynthesis.getVoices().filter(function(x){return x.lang.slice(0,2)===R.lang.slice(0,2)})[0];if(v)u.voice=v;
+  var v=speechSynthesis.getVoices().filter(function(x){return x.lang.slice(0,2)===R.lang.slice(0,2)}).sort(function(a,b){var g=/natural|neural|online|google/i;return g.test(b.name)-g.test(a.name)})[0];if(v)u.voice=v;
   u.onend=go;u.onerror=function(){if(on){state(false);say(R.tNoVoice)}};window.__u=u;speechSynthesis.speak(u)})()}
 function toggle(){
  if(on){if(engine==='web'){on=false;speechSynthesis.cancel();pos(Math.max(0,cur))}else act(R.pre+'-stop');state(false);return}
@@ -209,15 +210,16 @@ class BooksMixin:
         if not _q(query, 'read'):
             lib.sync()
         q = _q(query, 'q').strip()[:200]
-        if 'q' in query and q:
-            engine = _q(query, 'src', 'free')
+        topic = next((t for t in B.GUT_TOPICS if t[0] == _q(query, 't')), None)
+        if topic or ('q' in query and q):
+            engine = 'gut' if topic else _q(query, 'src', 'free')
             if engine in SEARCH_ENGINES:
                 from urllib.parse import quote
                 tab.load(SEARCH_ENGINES[engine].replace('{query}', quote(q + ' epub', safe='')))
                 return
-            key = self._books_search(q, _q(query, 'l', ''), engine == 'web')
+            key = self._books_search(q, _q(query, 'l', ''), 'gut' if engine == 'gut' else engine == 'web', topic[0] if topic else '', max(1, _int(_q(query, 'n'))))
             query = {'find': [key]}
-        keep = {k: _q(query, k) for k in ('read', 'ch', 'p', 'a', 'all', 'find', 'f') if _q(query, k)}
+        keep = {k: _q(query, k) for k in ('read', 'ch', 'p', 'a', 'all', 'find', 'f', 'voices') if _q(query, k)}
         self.books_quiet(tab)
         tab._internal_uri = 'pb://books' + ('?' + urlencode(keep) if keep else '')
         tab.webview.load_html(self.render_books_page(lang=self._effective_lang() or 'fr', query=query), None)
@@ -257,18 +259,18 @@ class BooksMixin:
         GLib.timeout_add(900, send, 0)        # sans effet si la page l'a déjà reçu (même numéro)
 
     # --- recherche --------------------------------------------------------------------------------
-    def _books_search(self, q: str, lang: str, web: bool) -> str:
+    def _books_search(self, q: str, lang: str, web, topic: str = '', start: int = 1) -> str:
         for k, s in self._book_searches.items():
-            if (s['q'], s['lang'], s['web']) == (q, lang, web) and not s['failed']:
+            if (s['q'], s['lang'], s['web'], s['topic'], s['start']) == (q, lang, web, topic, start) and not s['failed']:
                 return k
         key = secrets.token_hex(6)
         if len(self._book_searches) >= 20:
             self._book_searches.pop(next(iter(self._book_searches)))
-        s = self._book_searches[key] = {'q': q, 'lang': lang, 'web': web, 'results': None, 'failed': [], 'busy': set()}
+        s = self._book_searches[key] = {'q': q, 'lang': lang, 'web': web, 'topic': topic, 'start': start, 'results': None, 'failed': [], 'busy': set()}
 
         def work():
             try:
-                res, failed = B.search(q, lang, web)
+                res, failed = B.search(q, lang, web, topic, start)
             except Exception as e:
                 print('books search failed:', e)
                 res, failed = [], ['?']
@@ -369,8 +371,10 @@ class BooksMixin:
             rows.append(f"<li><h3>{esc(r['title'])}</h3><div class='note'>{esc(sub)}</div>"
                         + (f"<div class='note'>{esc(r['excerpt'])}</div>" if r.get('excerpt') else '')
                         + f"<div class='acts' id='r{i}'>{self._books_result_buttons(key, i, lang)}</div></li>")
+        more = s['results'][-1].get('more') if s['results'] and s['web'] == 'gut' else 0
+        nxt = "<div class='acts'><a class='btn main' href='" + esc('pb://books?' + urlencode({'q': s['q'], 'src': 'gut', 't': s['topic'], 'l': s['lang'], 'n': more})).replace('pb:&#8203;//', 'pb://') + f"'>{esc(tr('Livres suivants', 'More books'))}</a></div>" if more else ''
         return (f"<p>{esc(self._books_count(s, lang))}</p>"
-                + (f"<ul class='books'>{''.join(rows)}</ul>" if rows else
+                + (f"<ul class='books'>{''.join(rows)}</ul>{nxt}" if rows else
                    f"<p>{esc(tr('Essayez avec moins de mots, ou une autre langue.', 'Try fewer words, or another language.'))}</p>"))
 
     def _books_get(self, key: str, i: int) -> None:
@@ -479,7 +483,60 @@ class BooksMixin:
                 lib.save()
             else:
                 it['pos'] = [ch, n]
-        self._books_speak(it['id'], ch, p, lib.open(it).chapter(ch)['paras'], it.get('lang') or self._effective_lang(), moved)
+        self._books_speak(it['id'], ch, p, lib.open(it).chapter(ch)['paras'], self._book_lang(it), moved)
+
+    def _book_lang(self, it: dict) -> str:
+        """Langue du livre ; beaucoup de livres numérisés ne la disent pas : elle est alors reconnue dans le texte."""
+        known = SP._short(it.get('lang') or 'x')
+        if known in SP._WORDS:
+            return known
+        if not it.get('heard'):
+            book = self._books().open(it)
+            text = ' '.join(' '.join(book.chapter(i)['paras']) for i in sorted({min(1, book.count - 1), book.count // 2}))
+            it['heard'] = SP.detect_lang(text, self._effective_lang() or 'fr')
+        return it['heard']
+
+    def _voice_install(self, name: str) -> None:
+        tr, tab = lambda fr, en: _t(self._effective_lang(), fr, en), self.current_tab()  # noqa: E731
+        if name not in SP.VOICES or getattr(self, '_voice_busy', False):
+            return
+        label, size, _sha = SP.VOICES[name]
+        if not self._ui_confirm(tr(f'Installer la voix {label} ?', f'Install the voice {label}?'),
+                                tr(f'{size} Mo à télécharger, et 25 Mo de plus la première fois. La voix parle ensuite sans Internet : vos textes restent sur cet ordinateur.',
+                                   f'{size} MB to download, plus 25 MB the first time. The voice then speaks offline: your texts stay on this computer.')):
+            return
+        self.books_quiet()
+        self._voice_busy, url, last = True, str(getattr(tab, '_internal_uri', '') or ''), [-10]
+
+        def tell(text):
+            def run():
+                self._announce(text)
+                if tab in getattr(self, '_tabs', []) and str(getattr(tab, '_internal_uri', '') or '') == url:
+                    tab.webview.run_javascript('say(' + json.dumps(text) + ')', None, None, None)
+                return False
+            GLib.idle_add(run)
+
+        def progress(pc):
+            if pc >= last[0] + 10 or pc < last[0]:
+                last[0] = pc
+                tell(tr(f'Téléchargement de la voix : {pc} %', f'Downloading the voice: {pc}%'))
+
+        def work():
+            try:
+                SP.install(name, progress)
+                msg = tr(f'Voix {label} installée.', f'Voice {label} installed.')
+                GLib.idle_add(lambda: self._voice_ready(name, tab, url) and False)
+            except Exception as e:
+                print('voice install:', repr(e))
+                msg = tr('La voix n’a pas pu être installée : ', 'The voice could not be installed: ') + (getattr(e, 'strerror', None) or str(e))[:160]
+            self._voice_busy = False
+            tell(msg)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _voice_ready(self, name, tab, url) -> None:
+        self._books().set_prefs({'voice': name})
+        if tab in getattr(self, '_tabs', []) and str(getattr(tab, '_internal_uri', '') or '') == url:
+            tab.load(url)
 
     def _books_speak(self, ident: str, ch: int, p: int, paras, voice: str, moved) -> None:
         """Lit des paragraphes dans l'onglet actuel ; moved(n) à chaque paragraphe, moved(None) à la fin."""
@@ -523,7 +580,8 @@ class BooksMixin:
             return True
         GLib.timeout_add(400, watch)
         self._book_speaker.start(paras, p, voice, self._books().prefs['rate'],
-                                 lambda n: GLib.idle_add(para, n), lambda d: GLib.idle_add(end, d))
+                                 lambda n: GLib.idle_add(para, n), lambda d: GLib.idle_add(end, d),
+                                 self._books().prefs.get('voices', {}).get(SP._short(voice), ''))
 
     # --- actions pb://action/book-* ---------------------------------------------------------------
     def handle_books_action(self, action: str, qs: dict) -> bool:
@@ -575,9 +633,25 @@ class BooksMixin:
         elif action == 'book-stop':
             self.books_quiet()
             lib.save()
+        elif action == 'book-voice':
+            self._voice_install(_q(qs, 'n'))
+        elif action == 'book-voice-use':
+            lib.set_prefs({'voice': _q(qs, 'n')})
+            self._books_reload(tr('Voix choisie.', 'Voice chosen.'))
+        elif action == 'book-voice-try':
+            name = _q(qs, 'n')
+            code = name.split('_')[0]
+            words = {'fr': 'Bonjour ! Voici ma voix. Je peux vous lire un livre, un texte ou une page.', 'en': 'Hello! This is my voice. I can read you a book, a text or a page.',
+                     'es': '¡Hola! Esta es mi voz. Puedo leerle un libro.', 'de': 'Guten Tag! Das ist meine Stimme. Ich kann Ihnen ein Buch vorlesen.',
+                     'it': 'Buongiorno! Questa è la mia voce. Posso leggerle un libro.', 'pt': 'Olá! Esta é a minha voz. Posso ler um livro para você.'}
+            if name in SP.installed(code):
+                self.books_quiet()
+                self._book_speaker.start([words.get(code, words['en'])], 0, code, lib.prefs['rate'], lambda _n: None, lambda _d: None, name)
         elif action == 'book-prefs':
-            lib.set_prefs({k: _q(qs, k) for k in ('size', 'font', 'colors', 'width', 'rate')})
-            if it:
+            lib.set_prefs({k: _q(qs, k) for k in ('size', 'font', 'colors', 'width', 'rate', 'voice')})
+            if not it:
+                self._books_reload(tr('Réglage enregistré.', 'Setting saved.'), 'rate')
+            else:
                 pos = it.get('pos') or [0, 0]
                 self._books_reload(tr('Présentation modifiée.', 'Display updated.'), '',
                                    self._book_link(it, _int(_q(qs, 'ch')), pos[1] if pos[0] == _int(_q(qs, 'ch')) else 0))
@@ -679,15 +753,40 @@ class BooksMixin:
                 return self._render_reader(lang, it, query)
             except (BookError, OSError) as e:
                 self._book_flash = str(e)
-        return self._render_library(lang, query)
+        return self._render_voices(lang) if _q(query, 'voices') else self._render_library(lang, query)
+
+    def _render_voices(self, lang) -> str:
+        """Paramètres › Voix de lecture : une voix par langue, à écouter et à installer."""
+        tr, pr = lambda fr, en: _t(lang, fr, en), self._books().prefs  # noqa: E731
+        ui = lang if lang in SP._WORDS else 'fr'
+        body = [self._local_nav(lang, 'books'), f"<h1>{esc(tr('Voix de lecture', 'Reading voices'))}</h1><p id='status' role='status'></p>",
+                f"<p>{esc(tr('Ces voix lisent les livres, les textes et les podcasts. Elles parlent sur cet ordinateur, sans Internet.', 'These voices read books, texts and podcasts. They speak on this computer, offline.'))}</p>",
+                f"<form action='pb://action/book-prefs' method='get' class='box'><div class='fields'><div><label for='rate'>{esc(tr('Vitesse', 'Speed'))}</label><select id='rate' name='rate'>"
+                + ''.join(f"<option value='{n}'{' selected' if n == pr['rate'] else ''}>{n} %</option>" for n in B.RATES) + f"</select></div><button type='submit'>{esc(tr('Appliquer', 'Apply'))}</button></div></form>"]
+        for code, fr, en in sorted(LANG_CHOICES[:-1], key=lambda c: c[0] != ui):
+            have, more = SP.installed(code) if SP.piper_voice(code) else [], SP.offered(code)
+            now = pr.get('voices', {}).get(code)
+            now = now if now in have else have[0] if have else ''
+            rows = []
+            for n in have:
+                label = SP.VOICES[n][0] if n in SP.VOICES else n
+                rows.append(f"<li><strong>{esc(label)}</strong>{' ✓ ' + esc(tr('choisie', 'chosen')) if n == now else ''}<div class='acts'>{self._book_btn('book-voice-try?n=' + n, tr('Écouter', 'Listen'), label)}"
+                            + ('' if n == now else self._book_btn('book-voice-use?n=' + n, tr('Choisir', 'Choose'), label)) + '</div></li>')
+            for n in more:
+                rows.append(f"<li>{esc(SP.VOICES[n][0])} ({SP.VOICES[n][1]} {tr('Mo', 'MB')})<div class='acts'>{self._book_btn('book-voice?n=' + n, tr('Installer', 'Install'), SP.VOICES[n][0])}</div></li>")
+            if not have:
+                rows.insert(0, f"<li>{esc(tr('Pour le moment : la voix simple de l’ordinateur.', 'For now: the computer’s basic voice.'))}</li>")
+            body.append(f"<section class='box'><h2>{esc(tr(fr, en))}</h2><ul class='books'>{''.join(rows)}</ul></section>")
+        return self._books_html(lang, tr('Voix de lecture', 'Reading voices'), ''.join(body), '')
 
     def _render_library(self, lang, query) -> str:
         tr = lambda fr, en: _t(lang, fr, en)  # noqa: E731
         lib, key = self._books(), _q(query, 'find')
         s = self._book_searches.get(key)
-        src_now = 'web' if s and s['web'] else 'free'
+        src_now = 'gut' if s and s['web'] == 'gut' else 'web' if s and s['web'] else 'free'
         sources = [('free', tr('Livres libres et gratuits (Gutenberg, Wikisource, Internet Archive)',
                                'Free books (Gutenberg, Wikisource, Internet Archive)')),
+                   ('gut', tr('Projet Gutenberg seulement', 'Project Gutenberg only')),
                    ('web', tr('Tous les livres et livres audio, avec ProAppli Search', 'All books and audiobooks, with ProAppli Search'))]
         sources += [(n, n + tr(' (nouvelle page)', ' (new page)')) for n in SEARCH_ENGINES if n != 'ProAppli Search']
         opts = ''.join(f"<option value='{esc(v)}'{' selected' if v == src_now else ''}>{esc(n)}</option>" for v, n in sources)
@@ -701,16 +800,20 @@ class BooksMixin:
                 f"<div class='big'><label for='src'>{esc(tr('Où chercher', 'Where to search'))}</label><select id='src' name='src'>{opts}</select></div>"
                 f"<div><label for='l'>{esc(tr('Langue du livre', 'Book language'))}</label><select id='l' name='l'>{langs}</select></div>"
                 f"<button type='submit'>{esc(tr('Chercher', 'Search'))}</button></div></form></section>"]
+        shelf = ''.join(f"<li><a class='btn' href='pb://books?t={c}&amp;l={esc(now)}'{' aria-current=' + chr(39) + 'true' + chr(39) if s and s['topic'] == c else ''}>{esc(tr(f, e))}</a></li>" for c, f, e, _x in B.GUT_TOPICS)
+        body.append(f"<section class='box' aria-labelledby='h-gut'><h2 id='h-gut'>{esc(tr('Projet Gutenberg : des milliers de livres gratuits', 'Project Gutenberg: thousands of free books'))}</h2>"
+                    f"<ul class='acts' style='list-style:none;padding:0'>{shelf}</ul><p class='note'><a href='https://www.gutenberg.org/'>gutenberg.org</a> : {esc(tr('livres libres de droits aux États-Unis. En France, un livre récent peut encore être protégé.', 'books out of copyright in the USA. Elsewhere, a recent book may still be protected.'))}</p></section>")
         if s:
             def shop_list(title, links):
                 return f"<h3>{esc(title)}</h3><ul class='acts' style='list-style:none;padding:0'>" + ''.join(
                     f"<li><a class='btn' href='{esc(u)}'>{esc(n)}</a></li>" for n, u in links) + '</ul>'
+            what = tr(*next((t[1:3] for t in B.GUT_TOPICS if t[0] == s['topic']), ('', ''))) or s['q']
             buy, other = B.shops(s['q'])
             shops = (f"<section class='box' aria-labelledby='h-buy'><h2 id='h-buy'>{esc(tr('Acheter ou chercher ailleurs', 'Buy or search elsewhere'))}</h2>"
                      f"<p class='note'>{esc(tr('Chaque lien s’ouvre dans un nouvel onglet. Rien n’est envoyé à ces sites avant votre clic. Les livres achetés avec un verrou numérique (DRM) se lisent dans l’application du vendeur.', 'Each link opens in a new tab. Nothing is sent to these sites before you click. Books bought with DRM must be read in the seller’s app.'))}</p>"
                      + shop_list(tr('Librairies', 'Bookshops'), buy) + shop_list(tr('Autres catalogues', 'Other catalogues'), other) + '</section>')
             body.append(f"<section class='box' aria-labelledby='h-res'><h2 id='h-res'>{esc(tr('Résultats pour', 'Results for'))} "
-                        f"« {esc(s['q'])} »</h2><div id='results'>{self._books_results(key, lang)}</div></section>" + shops)
+                        f"« {esc(what)} »</h2><div id='results'>{self._books_results(key, lang)}</div></section>" + (shops if s['q'] else ''))
             if s['results'] is None and not self._book_flash:
                 self._book_flash = tr('Recherche en cours…', 'Searching…')
             self._book_focus = self._book_focus or 'h-res'
@@ -815,7 +918,7 @@ class BooksMixin:
             ('Ctrl+Maj+→', tr('partie suivante', 'next part')), ('Ctrl+Maj+←', tr('partie précédente', 'previous part')),
             ('Ctrl+Maj+M', tr('aller au sommaire', 'go to contents')), ('Ctrl+P', tr('imprimer', 'print'))))
         where = tr('Livre entier', 'Whole book') if whole else tr(f'Partie {ch + 1} sur {book.count}', f'Part {ch + 1} of {book.count}')
-        speech, cfg = ('', {}) if whole else self._reader_speech(lang)
+        speech, cfg = ('', {}) if whole else self._reader_speech(lang, self._book_lang(it), book.chapter(ch)['paras'])
         prints = self._icon_btn('book-print', 'print',
                                 tr('Imprimer', 'Print') if whole or book.count == 1 else tr('Imprimer cette partie', 'Print this part'))
         if not whole and book.count > 1:
@@ -829,17 +932,17 @@ class BooksMixin:
             "<p id='status' role='status' style='margin:4px 0 0'></p></div>"
             "<div class='noprint'>"
             + (f"<details id='toc'><summary>{esc(tr('Sommaire', 'Contents'))}</summary><nav class='toc' aria-label='{esc(tr('Sommaire', 'Contents'))}'><ul style='list-style:none;padding-left:0'>{links or '<li>' + esc(where) + '</li>'}</ul></nav></details>" if not whole else '')
-            + self._reader_prefs(lang, 'book-prefs', {'id': ident, 'ch': ch}) + self._ai_panel(lang) +
+            + self._reader_prefs(lang, 'book-prefs', {'id': ident, 'ch': ch}, self._book_lang(it)) + self._ai_panel(lang) +
             f"<details><summary>{esc(tr('Raccourcis clavier', 'Keyboard shortcuts'))}</summary><ul>{keys}</ul></details>"
               f"<div class='acts'>{prints}</div></div>"
               f"<article id='text' tabindex='-1' class='reader {pr['colors']} {pr['font']} {pr['width']}' style='font-size:{pr['size']}px' "
-              f"lang='{esc(it.get('lang') or lang)}' aria-label='{esc(title)}'>{text}</article><div class='acts noprint'>{moves}</div>")
+              f"lang='{self._book_lang(it)}' aria-label='{esc(title)}'>{text}</article><div class='acts noprint'>{moves}</div>")
         if whole:
             script = "focusOn('book-title');" + ("setTimeout(function(){location.href='pb://action/book-print'},800);" if _q(query, 'print') == '1' else '')
             return self._books_html(lang, title, body, script, READER_CSS)
         a = _q(query, 'a')
         cfg.update({'id': ident, 'ch': ch, 'p': _int(_q(query, 'p')), 'a': a if a.startswith('a-') else '', 'say': _q(query, 'say') == '1',
-                    'prev': prev, 'next': nxt, 'lang': it.get('lang') or lang, **self._ai_cfg('book')})
+                    'prev': prev, 'next': nxt, 'lang': self._book_lang(it), **self._ai_cfg('book')})
         from ui_linux.text_ui import AI_JS, TEXT_CSS
         return self._books_html(lang, title, body, self._reader_js(cfg) + AI_JS, READER_CSS + TEXT_CSS)
 
@@ -852,23 +955,26 @@ class BooksMixin:
     def _reader_js(cfg: dict) -> str:
         return READER_JS.replace('__CFG__', json.dumps(cfg).replace('</', '<\\/'))
 
-    def _reader_speech(self, lang):
+    def _reader_speech(self, lang, spoken, paras):
         """Boutons de lecture vocale et réglages du script."""
         tr = lambda fr, en: _t(lang, fr, en)  # noqa: E731
         play = tr('Lire à voix haute', 'Read aloud')
         pause = tr('Pause', 'Pause')
         restart = tr('Relire depuis le début de la partie', 'Read again from the start of this part')
-        engine = 'web' if sys.platform == 'win32' else 'host' if speech_available() else 'none'
+        fine = bool(SP.piper_voice(spoken))
+        engine = 'host' if fine else 'web' if sys.platform == 'win32' else 'host' if speech_available() else 'none'
+        more = SP.offered(spoken)
+        better = '' if fine or not more else self._book_btn('book-voice?n=' + more[0], tr('Installer une belle voix', 'Install a natural voice'))
         return (f"<button type='button' class='btn main ico-btn' id='b-say' title='{esc(play)}' aria-label='{esc(play)}'>"
                 f"<span class='ic-play'>{btn_icon('play')}</span><span class='ic-pause'>{btn_icon('pause')}</span></button>"
-                f"<button type='button' class='btn ico-btn' id='b-restart' title='{esc(restart)}' aria-label='{esc(restart)}'>{btn_icon('restart')}</button>",
-                {'act': 'pb://action/', 'engine': engine, 'rate': self._books().prefs['rate'], 'all': False,
+                f"<button type='button' class='btn ico-btn' id='b-restart' title='{esc(restart)}' aria-label='{esc(restart)}'>{btn_icon('restart')}</button>{better}",
+                {'act': 'pb://action/', 'engine': engine, 'rate': self._books().prefs['rate'], 'all': False, 'texts': [SP.clean(p) for p in paras] if engine == 'web' else [],
                  'tPlay': play, 'tPause': pause, 'tEnd': tr('Fin du texte.', 'End of the text.'),
                  'tFirst': tr('C’est la première partie.', 'This is the first part.'), 'tLast': tr('C’est la dernière partie.', 'This is the last part.'),
                  'tNoVoice': tr('Aucune voix disponible. Sous Linux, installez espeak-ng. Un lecteur d’écran peut aussi lire cette page.',
                                 'No voice available. On Linux, install espeak-ng. A screen reader can also read this page.')})
 
-    def _reader_prefs(self, lang, action: str, hidden: dict) -> str:
+    def _reader_prefs(self, lang, action: str, hidden: dict, spoken: str = 'fr') -> str:
         tr = lambda fr, en: _t(lang, fr, en)  # noqa: E731
         pr = self._books().prefs
 
@@ -881,6 +987,13 @@ class BooksMixin:
             + select('colors', tr('Couleurs', 'Colours'), [('theme', tr('Comme le navigateur', 'Same as browser')), ('light', tr('Clair', 'Light')), ('sepia', tr('Sépia', 'Sepia')), ('dark', tr('Sombre', 'Dark')), ('contrast', tr('Contraste maximal', 'Maximum contrast'))])
             + select('width', tr('Largeur', 'Width'), [('narrow', tr('Étroite', 'Narrow')), ('normal', tr('Normale', 'Normal')), ('wide', tr('Toute la page', 'Full page'))])
             + select('rate', tr('Vitesse de la voix', 'Voice speed'), [(n, f'{n} %') for n in B.RATES]))
+        name = lambda n: SP.VOICES[n][0] if n in SP.VOICES else n  # noqa: E731
+        have, more = SP.installed(spoken) if SP.piper_voice(spoken) else [], SP.offered(spoken)
+        if have:
+            now = pr.get('voices', {}).get(spoken) or have[0]
+            prefs += (f"<div><label for='pf-voice'>{esc(tr('Voix pour cette langue', 'Voice for this language'))} ({spoken})</label><select id='pf-voice' name='voice'>"
+                      + ''.join(f"<option value='{esc(n)}'{' selected' if n == now else ''}>{esc(name(n))}</option>" for n in have) + '</select></div>')
+        extra = (f"<div class='acts'>" + ''.join(self._book_btn('book-voice?n=' + n, tr('Installer la voix ', 'Install the voice ') + name(n)) for n in more) + '</div>') if more else ''
         fields = ''.join(f"<input type='hidden' name='{k}' value='{esc(v)}'>" for k, v in hidden.items())
         return (f"<details><summary>{esc(tr('Présentation et voix', 'Display and voice'))}</summary><form action='pb://action/{action}' method='get'>{fields}"
-                f"<div class='fields'>{prefs}<button type='submit'>{esc(tr('Appliquer', 'Apply'))}</button></div></form></details>")
+                f"<div class='fields'>{prefs}<button type='submit'>{esc(tr('Appliquer', 'Apply'))}</button></div></form>{extra}</details>")

@@ -321,10 +321,11 @@ POWERSHELL = ('[Console]::InputEncoding=[Text.Encoding]::UTF8;$t=[Console]::In.R
 
 def _say(text: str, voice: str, lang: str, out: str) -> float:
     """Écrit la réplique ; renvoie la vitesse de relecture (une voix plus grave se relit plus lentement)."""
-    model = speech.piper_voice(lang)
+    have = speech.installed(lang)
+    model = speech.piper_voice(lang, have[1] if voice == 'B' and len(have) > 1 else '')
     if model:
-        low = 0.84 if voice == 'B' else 1.0
-        if speech._piper(shutil.which('piper'), model, text, out, 100 / low):       # dite plus vite, relue plus lentement : même durée, voix plus grave
+        low = 0.84 if voice == 'B' and len(have) < 2 else 1.0
+        if speech._piper(speech.engine(), model, text, out, 100 / low):       # dite plus vite, relue plus lentement : même durée, voix plus grave
             return low
     espeak = shutil.which('espeak-ng') or shutil.which('espeak')
     if espeak:

@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from gi.repository import GLib
 
-from core import ai
+from core import ai, speech
 from core import books as B
 from core.books import BookError, esc
 
@@ -371,7 +371,7 @@ class TextViewMixin:
             tab._text_raw = doc.src
             tab.load(doc.src)
         elif action == 'text-prefs':
-            self._books().set_prefs({k: get(k) for k in ('size', 'font', 'colors', 'width', 'rate')})
+            self._books().set_prefs({k: get(k) for k in ('size', 'font', 'colors', 'width', 'rate', 'voice')})
             back(tr('Présentation modifiée.', 'Display updated.'))
         elif action == 'text-say':
             ch = _num(get('ch'))
@@ -382,12 +382,7 @@ class TextViewMixin:
     def _text_lang(self, doc) -> str:
         """Langue du texte, pour la voix : comptage de petits mots courants."""
         if not doc.lang:
-            words = re.findall(r"[^\W\d_]+", doc.text[:40000].casefold())
-            sets = {'fr': 'le la les des et est une dans que pour', 'en': 'the of and to in is that it was for',
-                    'es': 'el los las una que por con para del es', 'de': 'der die das und ist nicht ein zu den mit',
-                    'it': 'il che di una per non con sono della gli', 'pt': 'o os uma que não com para em do da'}
-            best = max(sets, key=lambda k: sum(w in sets[k].split() for w in words))
-            doc.lang = best if words else self._effective_lang()
+            doc.lang = speech.detect_lang(doc.text, self._effective_lang() or 'fr')
         return doc.lang
 
     # --- IA et traduction (textes et livres) --------------------------------------------------------
@@ -500,17 +495,17 @@ class TextViewMixin:
         if doc.count > 1:
             toc = f"<details id='toc'><summary>{esc(tr(f'Partie {ch + 1} sur {doc.count}', f'Part {ch + 1} of {doc.count}'))}</summary><nav class='toc'><ul>" + ''.join(
                 f"<li><a href='{base}{n}'>{esc(tr('Partie', 'Part'))} {n + 1}{esc(' : ' + doc.chapter(n)['paras'][0][:70]) if doc.chapter(n)['paras'] else ''}</a></li>" for n in range(doc.count)) + '</ul></nav></details>'
-        speech, cfg = self._reader_speech(lang)
+        listen, cfg = self._reader_speech(lang, self._text_lang(doc), doc.chapter(ch)['paras'])
         pr = self._books().prefs
         text = doc.chapter(ch)['html'] or f"<p>{esc(tr('Ce fichier est vide.', 'This file is empty.'))}</p>"
         body = (
             f"<a class='skip noprint' href='#text' onclick=\"focusOn('text');return false\">{esc(tr('Aller au texte', 'Skip to text'))}</a>{head}"
-            f"<div class='bar noprint'><div class='acts' style='margin:0'>{speech}{ibtn('edit', 'edit', tr('Modifier', 'Edit'), 'b-edit')}{saves}"
+            f"<div class='bar noprint'><div class='acts' style='margin:0'>{listen}{ibtn('edit', 'edit', tr('Modifier', 'Edit'), 'b-edit')}{saves}"
             f"{ibtn('print', 'print', tr('Imprimer', 'Print'))}{moves}</div>{status}"
             f"<div class='noprint'><div class='acts'>{ibtn('book', 'bookadd', tr('Ajouter à Mes livres', 'Add to My books'))}{ibtn('mark', 'bookmarkadd', tr('Ajouter aux marque-pages', 'Add to bookmarks')) if doc.src else ''}"
             f"{ibtn('exact', 'display' if doc.exact else 'code', tr('Affichage confortable', 'Comfortable layout') if doc.exact else tr('Affichage exact (colonnes, code)', 'Exact layout (columns, code)'))}"
             f"{ibtn('raw', 'file', tr('Voir le fichier d’origine', 'View original file')) if doc.src else ''}</div>"
-            f"{self._ai_panel(lang)}{toc}{self._reader_prefs(lang, 'text-prefs', {'id': doc.id})}</div>"
+            f"{self._ai_panel(lang)}{toc}{self._reader_prefs(lang, 'text-prefs', {'id': doc.id}, self._text_lang(doc))}</div>"
             f"<article id='text' tabindex='-1' class='reader {pr['colors']} {pr['font']} {pr['width']}' style='font-size:{pr['size']}px' "
             f"lang='{self._text_lang(doc)}' aria-label='{esc(doc.name)}'>{text}</article><div class='acts noprint'>{moves}</div>")
         cfg.update({'id': doc.id, 'ch': ch, 'p': _num(q.get('p')), 'a': '', 'say': q.get('say') == '1', 'prev': prev, 'next': nxt,
