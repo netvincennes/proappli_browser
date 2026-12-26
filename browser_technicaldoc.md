@@ -357,4 +357,6 @@ python3 -m ui_linux.app
 - `core/pictures.py` : albums = dossiers de `monapp/images`. Étiquettes et descriptions dans `databases/images.json`, liées à une empreinte du contenu (renommer ou déplacer ne les perd pas).
 - `ui_linux/images_ui.py` : `pb://images?a=album|t=étiquette|q=mots|p=images/x.jpg` et actions `img-*`. Vignettes faites par `_ui_thumb` (GdkPixbuf ou QImageReader), servies par `core/media_server.py` avec `?px=`, gardées dans `profiles/default/thumbs`.
 - `core/webimages.py` : recherche Openverse (20 par page, sans clé), téléchargement en https, type vérifié par le contenu. `pb://images?q=mots&web=1` devient `?web=<clé>` : les mots cherchés restent en mémoire. Action `img-web` ; auteur, licence et page gardés dans `source` (`images.json`).
+- `core/retouch.py` (Pillow) : `pb://images?edit=<id>`, action `img-retouch`. L'aperçu utilise un canvas et les filtres CSS ; `render()` refait les mêmes calculs en pleine taille. Copie en JPEG, ou PNG si transparence, sans données EXIF.
+- `core/favtree.py` : contenu du panneau « Favoris » (Ctrl+B), commun à GTK (`bm_tree`) et Qt (`FavPanel`) : `daily`, projets (`bookmarks/<projet>` et fichiers des dossiers du même nom, 100 au plus), autres dossiers. Ouverture par `fav_open`.
 - La rotation ne change que l'affichage. À venir : description automatique par une IA qui sait voir, version Android.

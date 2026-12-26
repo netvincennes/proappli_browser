@@ -2,10 +2,13 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## À venir (non publié)
+## 0.8.0-beta — 2026-12-26
 
 - Images (`pb://images`) : albums (vrais dossiers), étiquettes, descriptions lues par les lecteurs d'écran, recherche, sélection multiple et visionneuse (zoom, rotation, diaporama, plein écran), sous Linux et Windows. Tout se fait au clavier.
 - Images : « Chercher sur le web » trouve des images libres (Openverse, sans compte) et les enregistre dans un album avec leur auteur et leur licence. Liens vers d'autres moteurs d'images.
+- Images : « Retoucher » (touche E) tourne, inverse, recadre, règle lumière, contraste et couleurs, et ajoute un texte. Une copie est enregistrée, l'original reste intact.
+- Météo : explications, « Rafraîchir » et état du cache en bas de page. Vidéos : abonnements repliés par défaut. Actualités : bloc de recherche replié par défaut.
+- Panneau « Favoris » (Ctrl+B) : favoris quotidiens, puis chaque projet avec ses liens et ses fichiers, puis les autres favoris. Le panneau existe maintenant aussi sous Windows.
 
 ## 0.7.1-beta — 2026-12-25
 

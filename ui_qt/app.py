@@ -29,7 +29,7 @@ gi_stub.install()
 
 from PySide6.QtCore import QBuffer, QByteArray, QEvent, QFile, QIODevice, QLockFile, QMarginsF, QObject, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
-from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPageLayout, QPageSize  # noqa: E402
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPageLayout, QPageSize, QShortcut  # noqa: E402
 from PySide6.QtWebEngineCore import (  # noqa: E402
     QWebEngineDownloadRequest,
     QWebEnginePage,
@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QDialog,
     QRadioButton,
     QFileDialog,
+    QVBoxLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -530,7 +531,9 @@ class Host(gtkapp.PrivateBrowser):
             pass
 
     def _refresh_bookmarks_sidebar(self, *a, **k):
-        return None
+        fav = getattr(self, '_fav_view', None)
+        if fav is not None and fav.visible():
+            fav.refresh()
 
     # --- lisibilité : zoom et taille minimale (logique commune dans ui_linux.app) ---
     def _announce(self, text: str):
@@ -945,6 +948,129 @@ class AskPanel:
         self.view.setFocus(Qt.FocusReason.ShortcutFocusReason)
 
 
+class FavPanel:
+    """Volet gauche des favoris : quotidiens, projets (liens et fichiers), autres favoris."""
+
+    def __init__(self, window: 'MainWindow'):
+        from PySide6.QtWidgets import QTreeWidget
+        self.window, self.host = window, window.host
+        tr = self.host._tf
+        self.dock = QDockWidget(tr('Favoris', 'Favourites'), window)
+        self.dock.setObjectName('favoris')
+        self.dock.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea)
+        box = QWidget()
+        col = QVBoxLayout(box)
+        col.setContentsMargins(4, 4, 4, 4)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.setAccessibleName(tr('Favoris', 'Favourites'))
+        self.tree.setExpandsOnDoubleClick(False)
+        self.tree.itemClicked.connect(lambda it, _c: self._open(it))
+        for k in (Qt.Key.Key_Return, Qt.Key.Key_Enter):         # pas itemActivated : selon le système, il double le clic
+            QShortcut(QKeySequence(k), self.tree, lambda: self.tree.currentItem() and self._open(self.tree.currentItem()), context=Qt.ShortcutContext.WidgetShortcut)
+        col.addWidget(self.tree)
+        row = QHBoxLayout()
+        for text, name, fn in (('＋', tr('Ajouter la page actuelle (dans le dossier ou le projet choisi)', 'Add current page (to the selected folder or project)'), self._add),
+                               ('📁', tr('Classer le favori dans un dossier ou un projet', 'Move the favourite to a folder or project'), self._move),
+                               ('🗑', tr('Supprimer le favori', 'Delete the favourite'), self._delete)):
+            b = QPushButton(text)
+            b.setToolTip(name)
+            b.setAccessibleName(name)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        col.addLayout(row)
+        self.dock.setWidget(box)
+        window.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.dock)
+        window.resizeDocks([self.dock], [280], Qt.Orientation.Horizontal)
+        self.dock.hide()
+
+    def visible(self) -> bool:
+        return self.dock.isVisible()
+
+    def focus(self) -> None:
+        self.tree.setFocus(Qt.FocusReason.ShortcutFocusReason)
+
+    def toggle(self) -> None:
+        if self.visible():
+            self.dock.hide()
+            self.window.focus_page()
+            return
+        self.refresh()
+        self.dock.show()
+        if self.tree.currentItem() is None and self.tree.topLevelItemCount():
+            self.tree.setCurrentItem(self.tree.topLevelItem(0))
+        self.focus()
+
+    @staticmethod
+    def _data(it) -> dict:
+        return (it.data(0, Qt.ItemDataRole.UserRole) or {}) if it is not None else {}
+
+    def _all(self):
+        from PySide6.QtWidgets import QTreeWidgetItemIterator
+        walk = QTreeWidgetItemIterator(self.tree)
+        while walk.value():
+            yield walk.value()
+            walk += 1
+
+    def refresh(self) -> None:
+        from PySide6.QtWidgets import QTreeWidgetItem
+        from core import favtree
+        key = lambda d: (d.get('kind'), d.get('folder'), d.get('url'), d.get('label'))  # noqa: E731
+        state = {key(self._data(it)): it.isExpanded() for it in self._all()}
+        chosen = key(self._data(self.tree.currentItem()))
+        self.tree.clear()
+
+        def add(parent, rows):
+            for n in rows:
+                it = QTreeWidgetItem(parent, [n['label']])
+                d = {k: n[k] for k in ('kind', 'label', 'url', 'folder')}
+                it.setData(0, Qt.ItemDataRole.UserRole, d)
+                it.setToolTip(0, n['url'] or n['label'])
+                add(it, n['children'])
+                if n['children']:
+                    it.setExpanded(state.get(key(d), n['kind'] != 'project'))
+                if key(d) == chosen:
+                    self.tree.setCurrentItem(it)
+        add(self.tree, favtree.build(self.host.base_dir, self.host._tf))
+
+    def _open(self, it) -> None:
+        """Un clic ou Entrée : ouvre la ligne, ou déplie le groupe."""
+        d = self._data(it)
+        if it.childCount():
+            it.setExpanded(not it.isExpanded())
+        else:
+            self.host.fav_open(d.get('kind', ''), d.get('url', ''))
+
+    def _add(self) -> None:
+        tab = self.host.current_tab()
+        if not tab or not tab.uri or self.host.private_refused():
+            return
+        gtkapp.add_bookmark(self.host.base_dir, tab.title, tab.uri, self._data(self.tree.currentItem()).get('folder', ''))
+        self.refresh()
+
+    def _move(self) -> None:
+        from PySide6.QtWidgets import QInputDialog
+        from core import favtree
+        tr, d = self.host._tf, self._data(self.tree.currentItem())
+        if d.get('kind') != 'bookmark':
+            self.host._message(tr('Favoris', 'Favourites'), tr('Choisissez d’abord un favori.', 'Select a favourite first.'))
+            return
+        names = favtree.folders(self.host.base_dir)
+        name, ok = QInputDialog.getItem(self.window, tr('Classer', 'Move'), tr('Dossier ou projet (daily = quotidiens) :', 'Folder or project (daily = every day):'),
+                                        names, names.index(d['folder']) if d['folder'] in names else 0, True)
+        if ok and name.strip():
+            gtkapp.update_bookmark(self.host.base_dir, d['url'], d['label'], d['url'], name.strip())
+            self.refresh()
+
+    def _delete(self) -> None:
+        tr, d = self.host._tf, self._data(self.tree.currentItem())
+        if d.get('kind') != 'bookmark':
+            self.host._message(tr('Favoris', 'Favourites'), tr('Les projets et leurs fichiers se suppriment dans « Mes fichiers ».', 'Projects and their files are deleted in “My files”.'))
+        elif self.host._ui_confirm(tr('Supprimer ce favori ?', 'Delete this favourite?'), d['label']):
+            gtkapp.remove_bookmark(self.host.base_dir, d['url'])
+            self.refresh()
+
+
 class MainWindow(QMainWindow):
     def __init__(self, start_urls: list[str] | None = None):
         super().__init__()
@@ -1020,6 +1146,7 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.profile_btn)
         self.host._refresh_profile_button()
         act('🎮', 'Jeux', lambda: self.new_tab('pb://play'))
+        act('★', 'Favoris et projets (Ctrl+B)', self.toggle_favorites)
         act('📁', 'Mes fichiers', lambda: self.new_tab('pb://files'), ['Ctrl+Shift+E'])
         act('🧠', 'Carnet IA : questions, résumés, quiz', lambda: self.host.toggle_ask(), ['Ctrl+Shift+I'])
         act('📖', 'Livres', lambda: self.new_tab('pb://books'), ['Ctrl+Shift+B'])
@@ -1066,7 +1193,7 @@ class MainWindow(QMainWindow):
                          (['Shift+F6'], lambda: self.cycle_focus(-1)),
                          (['F10'], self.show_main_menu),
                          (['F1'], lambda: self.host._show_shortcuts()),
-                         (['Ctrl+B'], lambda: self.load_in_current('pb://home')),
+                         (['Ctrl+B'], self.toggle_favorites),
                          (['F11'], lambda: self.set_fullscreen(not self.isFullScreen())),
                          (['Ctrl+Shift+P', 'Ctrl+Shift+N'], lambda: self.new_tab(self.host.settings.home_url or 'pb://home', private=True)),
                          (['Ctrl+Tab'], self.host._next_tab),
@@ -1171,6 +1298,11 @@ class MainWindow(QMainWindow):
         btn = self.toolbar.widgetForAction(self.menu_action)
         self.host._show_menu(gtk_qt.Widget(btn) if btn is not None else None)
 
+    def toggle_favorites(self) -> None:
+        if getattr(self.host, '_fav_view', None) is None:
+            self.host._fav_view = FavPanel(self)
+        self.host._fav_view.toggle()
+
     def focus_page(self) -> None:
         if self.view() is not None:
             self.view().setFocus(Qt.FocusReason.OtherFocusReason)
@@ -1185,8 +1317,8 @@ class MainWindow(QMainWindow):
             zone = 1
         else:
             zone = 2
-        ask = getattr(self.host, '_ask_view', None)
-        if ask is not None and ask.visible():           # carnet IA ouvert : entre les onglets et la page
+        ask = next((p for p in (getattr(self.host, '_fav_view', None), getattr(self.host, '_ask_view', None)) if p is not None and p.visible()), None)
+        if ask is not None:                             # favoris ou carnet IA ouverts : entre les onglets et la page
             here = fw is not None and ask.dock.isAncestorOf(fw)
             if (zone == 1 and direction > 0) or (zone == 2 and direction < 0 and not here):
                 ask.focus()

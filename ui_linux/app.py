@@ -3799,7 +3799,7 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, AskMixin, FilesMixin, Boo
         bm_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         bm_box.pack_start(bm_btns, False, False, 0)
         for label, tip, cb in [
-            ("＋", "Ajouter la page actuelle aux favoris", self._add_bookmark_current),
+            ("＋", "Ajouter la page actuelle (dans le dossier ou le projet choisi)", self._add_bookmark_here),
             ("✎", "Modifier le favori (F2)", self._edit_selected_bookmark),
             ("🗑", "Supprimer le favori (Suppr)", self._delete_selected_bookmark),
             ("↑", "Monter le favori", lambda *_: self._move_selected_bookmark(-1)),
@@ -4109,7 +4109,7 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, AskMixin, FilesMixin, Boo
         if path is None:
             return False
         it = self.bm_store.get_iter(path)
-        is_folder = self.bm_store[it][2] == 'folder'
+        is_folder = self.bm_store.iter_has_child(it)
         if key == Gdk.KEY_Right and is_folder:
             if not tree.row_expanded(path):
                 tree.expand_row(path, False)
@@ -6359,6 +6359,7 @@ function pbDonateCopy(id){
 .v-notice.ok{{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}}
 .v-notice.err{{background:#fef2f2;border-color:#fecaca;color:#991b1b}}
 .v-debug summary{{cursor:pointer;font-weight:700}}
+.v-fold summary{{cursor:pointer}}.v-fold summary h2{{display:inline}}
 pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--surface2);border:1px solid var(--border);padding:10px;border-radius:10px;max-height:220px;overflow:auto}}
 @media (max-width:700px){{.v-results{{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}}}}
 </style></head><body><div class='wrap'>
@@ -6368,11 +6369,8 @@ pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:
 <p class='v-muted' style='margin-top:-4px'>{html.escape(intro)}</p>
 {sub_notice}
 
-<div class='v-box'>
-  <div class='v-row' style='justify-content:space-between'>
-    <h2>{html.escape(subs_title)}</h2>
-    <a class='v-btn small' href='pb://action/videos-refresh-subs'>↻ {html.escape(refresh_lbl)}</a>
-  </div>
+<details class='v-box v-fold' id='subs-fold'>
+  <summary><h2>{html.escape(subs_title)} ({len(subs)})</h2></summary>
   <p class='v-muted' style='margin:8px 0 0 0'>{html.escape(subs_help)}</p>
   <div class='sub-pills'>{subs_list_html}</div>
   <form method='GET' action='pb://action/videos-subscribe' class='sub-form'>
@@ -6386,12 +6384,12 @@ pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:
     </select>
     <button class='v-btn primary' type='submit'>{html.escape(add_btn)}</button>
   </form>
-</div>
+</details>
 
 <div class='v-box'>
   <div class='v-row' style='justify-content:space-between'>
     <h2>{html.escape(latest_title)}</h2>
-    <span class='v-muted'>{fetched_at}</span>
+    <span class='v-row'><span class='v-muted'>{fetched_at}</span><a class='v-btn small' href='pb://action/videos-refresh-subs'>↻ {html.escape(refresh_lbl)}</a></span>
   </div>
   <div class='v-results' style='margin-top:12px'>{latest_html}</div>
 </div>
@@ -8849,8 +8847,8 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <h1 style='display:flex;align-items:center;gap:10px;margin-bottom:10px'>""" + html.escape(title) + """ <a href='pb://news?refresh=1' title='""" + refresh_label + """' aria-label='""" + refresh_label + """' style='display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid var(--border);border-radius:10px;background:var(--surface2);color:var(--accent);text-decoration:none;font-size:18px;line-height:1'>&#8635;</a></h1>
 <p class='note' style='margin:-4px 0 12px 0'>""" + html.escape(_last_refresh_txt) + """</p>
 
-<div class='box'>
-  <h2>""" + html.escape('Rechercher dans l’actualité' if lang != 'en' else 'Search the news') + """</h2>
+<details class='box' id='news-search'>
+  <summary style='cursor:pointer'><h2 style='display:inline'>""" + html.escape('Rechercher dans l’actualité' if lang != 'en' else 'Search the news') + """</h2></summary>
   <form method='GET' action='pb://action/news-search' style='display:flex;gap:8px;flex-wrap:wrap;align-items:end'>
     <div style='flex:1;min-width:220px'>
       <label>""" + html.escape('Mots-clés' if lang != 'en' else 'Keywords') + """</label>
@@ -8871,7 +8869,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
       'Les résultats s’ouvrent dans un nouvel onglet. Mastodon fonctionne par hashtag sans compte ; WordPress.com cherche des articles de blogs. Les liens « Flux RSS » peuvent être ajoutés comme source ci-dessous.' if lang != 'en' else
       'Results open in a new tab. Mastodon works by hashtag without an account; WordPress.com searches blog articles. “RSS feed” links can be added as sources below.'
   ) + """</p>
-</div>
+</details>
 
 """ + body + """
 
@@ -9323,10 +9321,8 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <body><div class='wrap'>
 """ + self._local_nav(lang, 'weather') + """
 <div class='wx-section-title' style='margin-top:6px'>
-  <div><h1 style='margin:0'>Météo</h1><p class='note' style='margin:6px 0 0'>Prévisions claires, sans compte ni clé API. Données Open-Meteo, cache local 15 minutes.</p></div>
-  <div><a href='pb://weather?refresh=1'><button>Rafraîchir</button></a></div>
+  <h1 style='margin:0'>Météo</h1>
 </div>
-<p class='note'>""" + html.escape(age_txt) + """ <span style='opacity:.7'>·</span> Fichier : """ + path + """</p>
 
 """ + "\n".join(parts) + """
 
@@ -9350,6 +9346,12 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <div class='box'>
   <h2>Confidentialité</h2>
   <p class='note'>La requête météo contacte Open-Meteo (IP visible par ce service, comme tout site web). Pas de compte, pas de clé API, pas de géolocalisation automatique, pas de traqueur ajouté par le navigateur. La ville choisie et le cache restent dans votre profil local.</p>
+</div>
+
+<div class='box' id='wx-data'>
+  <p class='note' style='margin-top:0'>Prévisions claires, sans compte ni clé API. Données Open-Meteo, cache local 15 minutes.</p>
+  <p><a href='pb://weather?refresh=1'><button>Rafraîchir</button></a></p>
+  <p class='note' style='margin-bottom:0'>""" + html.escape(age_txt) + """ <span style='opacity:.7'>·</span> Fichier : """ + path + """</p>
 </div>
 
 """ + self._local_footer(self._effective_lang()) + """
@@ -11873,6 +11875,15 @@ document.addEventListener('play', function(e){
         self._refresh_bookmarks_sidebar()
         self.update_status()
 
+    def _add_bookmark_here(self, *_args):
+        """Bouton du panneau : range la page dans le dossier ou le projet de la ligne choisie."""
+        tab, sel = self.current_tab(), self._selected_bookmark()
+        if not tab or not tab.uri or self.private_refused():
+            return
+        add_bookmark(self.base_dir, tab.title, tab.uri, sel['folder'] if sel else '')
+        self._refresh_bookmarks_sidebar()
+        self.update_status()
+
     def _manage_bookmarks(self):
         dialog = Gtk.Dialog(title="Bookmarks", transient_for=self, flags=0)
         dialog.add_button("Close", Gtk.ResponseType.CLOSE)
@@ -12728,41 +12739,37 @@ document.addEventListener('play', function(e){
         return True
 
     def _refresh_bookmarks_sidebar(self):
+        """Favoris quotidiens, projets (liens et fichiers), puis autres favoris."""
         if not hasattr(self, 'bm_store'):
             return
-        # Preserve expanded folders.
-        expanded = set()
-        try:
-            def walk(model, path, it):
-                if self.bm_tree.row_expanded(path):
-                    expanded.add(model[it][3] or model[it][0])
-            self.bm_store.foreach(walk)
-        except Exception:
-            pass
+        from core import favtree
+        # Au départ les projets sont fermés ; ensuite, ce que l'utilisateur a ouvert ou fermé est gardé.
+        state = {}
+        self.bm_store.foreach(lambda model, path, it: state.update(
+            {(model[it][2], model[it][3], model[it][0]): self.bm_tree.row_expanded(path)}) if model[it][2] in favtree.GROUPS else None)
+        sel = self._selected_bookmark()
+        chosen = sel and (sel['kind'], sel['folder'], sel['url'], sel['display'])
         self.bm_store.clear()
-        bookmarks = load_bookmarks(self.base_dir)
-        folders = []
-        for bm in bookmarks:
-            f = (bm.folder or '').strip()
-            if f and f not in folders:
-                folders.append(f)
-        folder_iters = {}
-        for f in folders:
-            folder_iters[f] = self.bm_store.append(None, [f"📁 {f}", "", "folder", f, None])
-        for bm in bookmarks:
-            label = (bm.title or bm.url).strip() or bm.url
-            parent = folder_iters.get((bm.folder or '').strip())
-            self.bm_store.append(parent, [label, bm.url, "bookmark", (bm.folder or '').strip(),
-                                          self._site_icon(bm.url, label)])
-        # Expand folders (default expanded on first load).
-        if not expanded:
-            self.bm_tree.expand_all()
-        else:
-            def walk2(model, path, it):
-                key = model[it][3] or model[it][0].replace('📁 ', '', 1)
-                if model[it][2] == 'folder' and key in expanded:
+
+        def add(parent, rows):
+            for n in rows:
+                it = self.bm_store.append(parent, [n['label'], n['url'], n['kind'], n['folder'],
+                                                   self._site_icon(n['url'], n['label']) if n['kind'] == 'bookmark' else None])
+                add(it, n['children'])
+                path = self.bm_store.get_path(it)
+                if n['kind'] in favtree.GROUPS and state.get((n['kind'], n['folder'], n['label']), n['kind'] != 'project'):
+                    self.bm_tree.expand_to_path(path)
                     self.bm_tree.expand_row(path, False)
-            self.bm_store.foreach(walk2)
+        add(None, favtree.build(self.base_dir, self._tf))
+        if chosen:
+            def again(model, path, it):
+                if (model[it][2], model[it][3], model[it][1], model[it][0]) == chosen:
+                    up = path.copy()
+                    if not up.up() or up.get_depth() == 0 or self.bm_tree.row_expanded(up):
+                        self.bm_tree.get_selection().select_path(path)
+                    return True
+                return False
+            self.bm_store.foreach(again)
 
     def _selected_bookmark(self):
         if not hasattr(self, 'bm_tree'):
@@ -12783,15 +12790,13 @@ document.addEventListener('play', function(e){
         model = self.bm_store
         it = model.get_iter(path)
         kind = model[it][2]
-        if kind == 'folder':
+        if self.bm_store.iter_has_child(it):
             if self.bm_tree.row_expanded(path):
                 self.bm_tree.collapse_row(path)
             else:
                 self.bm_tree.expand_row(path, False)
             return
-        url = (model[it][1] or '').strip()
-        if url:
-            self.open_url(url)
+        self.fav_open(kind, model[it][1] or '')
 
     def _edit_selected_bookmark(self, *_args):
         sel = self._selected_bookmark()
@@ -12833,6 +12838,9 @@ document.addEventListener('play', function(e){
                 self._refresh_bookmarks_sidebar()
             dialog.destroy()
             return
+        if sel['kind'] != 'bookmark':
+            self._message("Favoris", "Les projets et leurs fichiers se suppriment dans « Mes fichiers ».")
+            return
         remove_bookmark(self.base_dir, sel['url'])
         self._refresh_bookmarks_sidebar()
 
@@ -12850,12 +12858,17 @@ document.addEventListener('play', function(e){
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
-        folder_e = Gtk.Entry(); folder_e.set_placeholder_text("Nom du dossier")
+        from core import favtree
+        combo = Gtk.ComboBoxText.new_with_entry()      # quotidiens, projets et dossiers existants, ou un nouveau nom
+        for name in favtree.folders(self.base_dir):
+            combo.append_text(name)
+        folder_e = combo.get_child(); folder_e.set_placeholder_text("Choisir ou écrire un nom")
+        self._a11y_name(folder_e, "Dossier ou projet")
         sel = self._selected_bookmark()
         if sel and sel.get('folder'):
             folder_e.set_text(sel['folder'])
-        box.pack_start(Gtk.Label(label="Nom du dossier"), False, False, 0)
-        box.pack_start(folder_e, False, False, 0)
+        box.pack_start(Gtk.Label(label="Dossier ou projet (daily = quotidiens)"), False, False, 0)
+        box.pack_start(combo, False, False, 0)
         box.pack_start(Gtk.Label(label="Astuce : sélectionnez un favori puis OK pour le classer dans ce dossier."), False, False, 0)
         dialog.show_all()
         resp = dialog.run()

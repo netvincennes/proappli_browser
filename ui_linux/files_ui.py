@@ -284,6 +284,16 @@ class FilesMixin:
             msg += tr(f' {r["skipped"]} lien(s) dangereux laissé(s) de côté.', f' {r["skipped"]} unsafe link(s) left out.')
         self._files_go(msg, 'h-list', 'pb://files')
 
+    def fav_open(self, kind: str, url: str) -> None:
+        """Ouvre une ligne du panneau « Favoris » (voir core.favtree)."""
+        try:
+            if kind == 'file':
+                self._files_open(UF.resolve(self.base_dir, url), url)
+            elif kind in ('bookmark', 'page') and url:
+                self.open_url(url)
+        except OSError as e:
+            self._message(self._tf('Favoris', 'Favourites'), e.strerror or str(e))
+
     def _files_open(self, path: Path, rel: str) -> None:
         tr, suffix = self._tf, path.suffix.lower()
         if path.is_dir():

@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from gi.repository import GLib
 
-from core import media_server as MS, pictures as PI, userfiles as UF, webimages as WI
+from core import media_server as MS, pictures as PI, retouch as RT, userfiles as UF, webimages as WI
 from core.books import esc
 
 CSP = "default-src 'none'; img-src data: http://127.0.0.1:*; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
@@ -64,9 +64,10 @@ if(vw){var im=document.getElementById('vw-i'),st=vw.querySelector('.st'),cur=-1,
  var play=function(){if(show){stop();say2(P.stopped);return}show=setInterval(function(){open(cur+1)},4000);document.getElementById('vw-p').setAttribute('aria-pressed','true');say2(P.playing)};
  var full=function(){if(document.fullscreenElement||document.webkitFullscreenElement)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else (vw.requestFullscreen||vw.webkitRequestFullscreen).call(vw)};
  var info=function(){stop();f.hidden=!f.hidden;document.getElementById('vw-e').setAttribute('aria-expanded',String(!f.hidden));if(!f.hidden)f.elements.tags.focus()};
+ var edit=function(){location.href='pb:'+'//images?edit='+P.items[cur].i};
  var turn=function(){rot=(rot+90)%360;draw()};
  var on=function(id,fn){document.getElementById(id).addEventListener('click',fn)};
- on('vw-b',function(){stop();open(cur-1)});on('vw-n',function(){stop();open(cur+1)});on('vw-m',function(){zoom(1/1.25)});on('vw-z',function(){zoom(1.25)});on('vw-r',turn);on('vw-p',play);on('vw-u',full);on('vw-e',info);on('vw-c',close);
+ on('vw-b',function(){stop();open(cur-1)});on('vw-n',function(){stop();open(cur+1)});on('vw-m',function(){zoom(1/1.25)});on('vw-z',function(){zoom(1.25)});on('vw-r',turn);on('vw-p',play);on('vw-u',full);on('vw-e',info);on('vw-x',edit);on('vw-c',close);
  [].forEach.call(document.querySelectorAll('.pics button.ph'),function(b,i){b.addEventListener('click',function(){open(i)})});
  im.addEventListener('error',function(){if(im.getAttribute('src'))say2(P.bad)});im.addEventListener('dblclick',function(){z>1?fit():zoom(2)});
  st.addEventListener('wheel',function(e){e.preventDefault();zoom(e.deltaY<0?1.15:1/1.15)},{passive:false});
@@ -79,7 +80,7 @@ if(vw){var im=document.getElementById('vw-i'),st=vw.querySelector('.st'),cur=-1,
   if(k==='Escape'){e.preventDefault();if(!f.hidden){info();document.getElementById('vw-e').focus()}else close();return}
   if(e.ctrlKey||e.altKey||e.metaKey||/^(input|textarea|select)$/i.test(e.target.tagName))return;
   if(k==='ArrowRight'||k==='PageDown'){stop();open(cur+1)}else if(k==='ArrowLeft'||k==='PageUp'){stop();open(cur-1)}else if(k==='Home'){stop();open(0)}else if(k==='End'){stop();open(P.items.length-1)}
-  else if(k==='+'||k==='=')zoom(1.25);else if(k==='-')zoom(1/1.25);else if(k==='0')fit();else if(k==='r'||k==='R')turn();else if(k==='d'||k==='D')play();else if(k==='f'||k==='F'||k==='F11')full();else if(k==='i'||k==='I')info();else return;e.preventDefault()});
+  else if(k==='+'||k==='=')zoom(1.25);else if(k==='-')zoom(1/1.25);else if(k==='0')fit();else if(k==='r'||k==='R')turn();else if(k==='d'||k==='D')play();else if(k==='f'||k==='F'||k==='F11')full();else if(k==='i'||k==='I')info();else if(k==='e'||k==='E')edit();else return;e.preventDefault()});
  if(P.start>=0)open(P.start)}
 """
 
@@ -87,6 +88,45 @@ if(vw){var im=document.getElementById('vw-i'),st=vw.querySelector('.st'),cur=-1,
 def href(url: str) -> str:
     """Adresse interne écrite par nous (paramètres encodés). esc() seul neutralise « pb:// » et casse le lien."""
     return 'pb://' + esc(url.removeprefix('pb://'))
+
+
+EDIT_CSS = """
+#ed{position:relative;overflow:hidden;background:#222;border-radius:12px;display:flex;justify-content:center;touch-action:none;cursor:crosshair}
+#ed .fr{position:relative;line-height:0;overflow:hidden}#ed canvas{display:block;max-width:100%}
+#cut{position:absolute;box-shadow:0 0 0 4000px #000a;outline:2px dashed #fff;pointer-events:none;overflow:hidden}
+#txt{position:absolute;left:0;right:0;text-align:center;white-space:pre;line-height:1.2;font-family:'DejaVu Sans',Arial,sans-serif;font-weight:700}
+.ctl{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin-top:14px}.ctl fieldset{border:1px solid var(--border);border-radius:12px;padding:10px 14px;min-width:0}
+.ctl legend{font-weight:700;padding:0 6px}.ctl label{display:block;margin-top:8px;font-size:14px}.ctl input[type=range]{width:100%}
+"""
+EDIT_JS = """
+var E=__CFG__,f=document.getElementById('edf'),c=document.getElementById('edc'),cut=document.getElementById('cut'),txt=document.getElementById('txt'),im=new Image();
+function v(n){return +f.elements[n].value||0}
+function set(n,x){f.elements[n].value=Math.round(x)}
+function draw(){if(!im.naturalWidth)return;var w=im.naturalWidth,h=im.naturalHeight,r=v('rot'),q=r%2,cw=q?h:w,ch=q?w:h,k=Math.min(1,document.getElementById('ed').clientWidth/cw,innerHeight*.6/ch);
+ c.width=Math.round(cw*k);c.height=Math.round(ch*k);var g=c.getContext('2d');g.translate(c.width/2,c.height/2);if(v('flip'))g.scale(-1,1);g.rotate(r*Math.PI/2);g.drawImage(im,-w*k/2,-h*k/2,w*k,h*k);
+ c.style.filter='brightness('+v('br')/100+') contrast('+v('co')/100+') saturate('+v('sa')/100+')';
+ ['l','t','r','b'].forEach(function(n){var o={l:'r',r:'l',t:'b',b:'t'}[n];if(v(n)+v(o)>95)set(n,95-v(o))});
+ var W=c.width*(100-v('l')-v('r'))/100,H=c.height*(100-v('t')-v('b'))/100;cut.style.left=c.width*v('l')/100+'px';cut.style.top=c.height*v('t')/100+'px';cut.style.width=W+'px';cut.style.height=H+'px';
+ var s=f.elements.text.value.replace(/\\s+/g,' ').trim(),px=Math.min(W,H)*v('size')/100,o=f.elements.color.value;txt.textContent=s;
+ if(s){g.setTransform(1,0,0,1,0,0);g.font='700 '+px+'px "DejaVu Sans",Arial,sans-serif';var m=g.measureText(s).width;if(m>W*.94)px*=W*.94/m;
+  var e=Math.max(.6,px/18),k2=o==='black'?'#fff':'#000';txt.style.fontSize=px+'px';txt.style.color=E.colors[o];txt.style.textShadow=[[-e,-e],[e,-e],[-e,e],[e,e],[0,e],[0,-e],[e,0],[-e,0]].map(function(a){return a[0]+'px '+a[1]+'px 0 '+k2}).join(',');
+  var p=f.elements.pos.value;txt.style.top=p==='top'?H*.04+'px':p==='middle'?(H-px*1.2)/2+'px':'auto';txt.style.bottom=p==='bottom'?H*.04+'px':'auto'}
+ [].forEach.call(f.querySelectorAll('output'),function(x){x.textContent=v(x.dataset.n)+' %'})}
+im.onload=draw;im.onerror=function(){say(E.bad)};im.src=E.src;addEventListener('resize',draw);f.addEventListener('input',draw);f.addEventListener('change',draw);
+function on(id,fn){document.getElementById(id).addEventListener('click',function(){fn();draw()})}
+function swap(a){var o={};['l','t','r','b'].forEach(function(n){o[n]=v(n)});for(var n in a)set(n,o[a[n]])}
+on('e-l',function(){set('rot',(v('rot')+(v('flip')?1:3))%4);swap({l:'t',b:'l',r:'b',t:'r'});say(E.left)});
+on('e-r',function(){set('rot',(v('rot')+(v('flip')?3:1))%4);swap({t:'l',r:'t',b:'r',l:'b'});say(E.right)});
+on('e-m',function(){set('flip',1-v('flip'));swap({l:'r',r:'l'});say(E.mirror)});
+on('e-0',function(){f.reset();['rot','flip'].forEach(function(n){set(n,0)});say(E.reset)});
+f.elements.shape.addEventListener('change',function(){var s=this.value.split(':');if(s.length<2){['l','t','r','b'].forEach(function(n){set(n,0)});draw();return}
+ var r=s[0]/s[1],w=c.width,h=c.height,x=0,y=0;if(w/h>r)x=(1-h*r/w)*50;else y=(1-w/r/h)*50;set('l',x);set('r',x);set('t',y);set('b',y);draw();say(E.cut)});
+var st=null,box=document.getElementById('ed');function at(e){var b=c.getBoundingClientRect();return[Math.max(0,Math.min(100,(e.clientX-b.left)/b.width*100)),Math.max(0,Math.min(100,(e.clientY-b.top)/b.height*100))]}
+box.addEventListener('pointerdown',function(e){st=at(e);box.setPointerCapture(e.pointerId);e.preventDefault()});
+box.addEventListener('pointermove',function(e){if(!st)return;var p=at(e),x=Math.min(p[0],st[0]),X=Math.max(p[0],st[0]),y=Math.min(p[1],st[1]),Y=Math.max(p[1],st[1]);if(X-x<5||Y-y<5)return;set('l',x);set('r',100-X);set('t',y);set('b',100-Y);draw()});
+box.addEventListener('pointerup',function(){st=null});
+f.addEventListener('submit',function(){say(E.saving)});
+"""
 
 
 class ImagesMixin:
@@ -152,7 +192,7 @@ class ImagesMixin:
             tab._internal_uri = WEB_PAGE + key
             tab.webview.load_html(self._render_web(self._effective_lang() or 'fr', key), None)
             return
-        tab._internal_uri = self._images_url(**{k: q[k][0][:1000] for k in ('a', 't', 'q') if q.get(k)})
+        tab._internal_uri = self._images_url(**{k: q[k][0][:1000] for k in ('a', 't', 'q', 'edit') if q.get(k)})
         tab.webview.load_html(self.render_images_page(self._effective_lang() or 'fr', q), None)
 
     def handle_images_action(self, action: str, qs: dict) -> bool:
@@ -167,6 +207,9 @@ class ImagesMixin:
             ids = set((get('ids') or get('i')).split(',')) - {''}
             chosen = [x for x in pics.all() if x['id'] in ids] if ids else []
             msg = ''
+            if action == 'img-retouch':
+                self._retouch_save(pics, get('i'), RT.clean(get))
+                return True
             if action == 'img-web':
                 i = get('i')
                 self._web_save(get('k'), int(i) if i.isascii() and i.isdigit() else -1, get('album'))
@@ -325,6 +368,79 @@ class ImagesMixin:
         self._book_flash, self._book_focus = '', 'h-web'
         return self._books_html(lang, title, body, '', IMAGES_CSS, WEB_CSP)
 
+    # --- retouches --------------------------------------------------------------------------------------
+    def _retouch_save(self, pics, ident: str, p: dict) -> None:
+        tr = self._tf
+        x = next((x for x in pics.all() if x['id'] == ident), None)
+        if x is None:
+            raise OSError(tr('Image introuvable.', 'Image not found.'))
+        if not RT.changed(p):
+            raise OSError(tr('Aucune retouche à enregistrer.', 'Nothing to save.'))
+        if getattr(self, '_retouching', False):
+            return
+        self._retouching, tab = True, self.current_tab()
+        path = UF.resolve(self.base_dir, x['rel'])
+
+        def work():
+            data, err = None, ''
+            try:
+                try:
+                    data = RT.render(path, p)
+                except ImportError:
+                    raise
+                except Exception:               # HEIC, AVIF, SVG… : lus par l'interface
+                    data = RT.render(self._ui_thumb(str(path), 8000), p)
+            except ImportError:
+                err = tr('Il manque le programme Pillow. Sous Linux, installez le paquet python3-pil.', 'Pillow is missing. On Linux, install the python3-pil package.')
+            except Exception as e:
+                print('retouch failed:', type(e).__name__)
+                err = tr('Cette image ne peut pas être retouchée.', 'This image cannot be edited.')
+            GLib.idle_add(done, data, err)
+
+        def done(data, err):
+            self._retouching = False
+            if data:
+                try:
+                    rel = pics.add_data(data[0], x['title'] + tr(' (retouchée)', ' (edited)') + data[1], x['album'], x['text'], x['source'])
+                    new = next((y for y in pics.all() if y['rel'] == rel), None)
+                    if new and x['tags']:
+                        pics.edit([new], add=x['tags'])
+                    self._img_flash = tr('Copie retouchée enregistrée. L’original est intact.', 'Edited copy saved. The original is untouched.')
+                    if tab in getattr(self, '_tabs', []) and str(getattr(tab, '_internal_uri', '') or '') == self._images_url(edit=ident):
+                        tab.load(self._images_url(p=rel))
+                    return False
+                except OSError as e:
+                    err = e.strerror or str(e)
+            self._message(tr('Images', 'Images'), err)
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    def _render_retouch(self, lang: str, x: dict) -> str:
+        tr = self._tf
+        title = tr('Retoucher : ', 'Edit: ') + x['title']
+        bar = lambda n, text: f"<label>{esc(text)} <output data-n='{n}'></output><input type='range' name='{n}' min='0' max='200' step='5' value='100'></label>"  # noqa: E731
+        num = lambda n, text: f"<label>{esc(text)} <input type='number' name='{n}' min='0' max='95' value='0'></label>"  # noqa: E731
+        opt = lambda rows: ''.join(f"<option value='{k}'{' selected' if on else ''}>{esc(t)}</option>" for k, t, on in rows)  # noqa: E731
+        btn = lambda i, t: f"<button type='button' class='btn' id='{i}'>{esc(t)}</button>"  # noqa: E731
+        body = (self._local_nav(lang, 'images') + f"<h1 id='h-ed'>{esc(title)}</h1><p id='status' role='status'></p><p><a class='btn' href='{href(self._images_url(p=x['rel']))}'>← {esc(tr('Retour à l’image', 'Back to the image'))}</a></p>"
+                f"<section class='box'><div id='ed'><div class='fr'><canvas id='edc' role='img' aria-label='{esc(tr('Aperçu de ', 'Preview of ') + (x['text'] or x['title']))}'></canvas><div id='cut'><div id='txt' aria-hidden='true'></div></div></div></div>"
+                f"<p class='note'>{esc(tr('Pour recadrer, tracez un rectangle sur l’image, ou utilisez les réglages ci-dessous.', 'To crop, draw a rectangle on the image, or use the settings below.'))}</p>"
+                f"<form id='edf' action='pb://action/img-retouch' method='get' autocomplete='off'><input type='hidden' name='i' value='{x['id']}'><input type='hidden' name='rot' value='0'><input type='hidden' name='flip' value='0'>"
+                f"<div class='acts'>{btn('e-l', tr('↺ Tourner à gauche', '↺ Rotate left'))}{btn('e-r', tr('↻ Tourner à droite', '↻ Rotate right'))}{btn('e-m', tr('⇋ Miroir', '⇋ Mirror'))}{btn('e-0', tr('Tout annuler', 'Reset all'))}"
+                f"<button type='submit' class='btn main'>{esc(tr('Enregistrer une copie', 'Save a copy'))}</button></div><div class='ctl'>"
+                f"<fieldset><legend>{esc(tr('Lumière et couleurs', 'Light and colours'))}</legend>{bar('br', tr('Lumière', 'Brightness'))}{bar('co', tr('Contraste', 'Contrast'))}{bar('sa', tr('Couleurs (0 = noir et blanc)', 'Colours (0 = black and white)'))}</fieldset>"
+                f"<fieldset><legend>{esc(tr('Recadrer', 'Crop'))}</legend><label>{esc(tr('Forme', 'Shape'))} <select name='shape'>{opt([('', tr('Image entière', 'Whole image'), 1), ('1:1', tr('Carré', 'Square'), 0), ('4:3', '4:3', 0), ('3:4', '3:4', 0), ('16:9', '16:9', 0), ('9:16', '9:16', 0)])}</select></label>"
+                f"{num('l', tr('Retirer à gauche (%)', 'Remove left (%)'))}{num('r', tr('Retirer à droite (%)', 'Remove right (%)'))}{num('t', tr('Retirer en haut (%)', 'Remove top (%)'))}{num('b', tr('Retirer en bas (%)', 'Remove bottom (%)'))}</fieldset>"
+                f"<fieldset><legend>{esc(tr('Texte', 'Text'))}</legend><label>{esc(tr('Texte sur l’image', 'Text on the image'))} <input type='text' name='text' maxlength='120'></label>"
+                f"<label>{esc(tr('Place', 'Position'))} <select name='pos'>{opt([('top', tr('En haut', 'Top'), 0), ('middle', tr('Au milieu', 'Middle'), 0), ('bottom', tr('En bas', 'Bottom'), 1)])}</select></label>"
+                f"<label>{esc(tr('Taille', 'Size'))} <select name='size'>{opt([(6, tr('Petite', 'Small'), 0), (10, tr('Moyenne', 'Medium'), 1), (16, tr('Grande', 'Large'), 0), (24, tr('Très grande', 'Very large'), 0)])}</select></label>"
+                f"<label>{esc(tr('Couleur', 'Colour'))} <select name='color'>{opt([('white', tr('Blanc', 'White'), 1), ('black', tr('Noir', 'Black'), 0), ('yellow', tr('Jaune', 'Yellow'), 0), ('red', tr('Rouge', 'Red'), 0), ('blue', tr('Bleu', 'Blue'), 0)])}</select></label></fieldset></div></form></section>")
+        cfg = {'src': f"{self._media().url(x['rel'])}?px=1600", 'colors': {k: 'rgb(%d,%d,%d)' % c for k, c in RT.COLORS.items()}, 'left': tr('Tournée à gauche', 'Rotated left'), 'right': tr('Tournée à droite', 'Rotated right'),
+               'mirror': tr('Miroir appliqué', 'Mirrored'), 'reset': tr('Retouches annulées', 'Edits reset'), 'cut': tr('Recadrage appliqué', 'Crop applied'), 'saving': tr('Enregistrement…', 'Saving…'),
+               'bad': tr('Cette image ne peut pas être affichée.', 'This image cannot be displayed.')}
+        self._book_flash, self._book_focus = '', 'h-ed'
+        return self._books_html(lang, title, body, EDIT_JS.replace('__CFG__', json.dumps(cfg).replace('<', '\\u003c')), IMAGES_CSS + EDIT_CSS, CSP)
+
     # --- affichage --------------------------------------------------------------------------------------
     def _image_src(self, rel: str, thumb: bool) -> str:
         url, suffix = self._media().url(rel), Path(rel).suffix.lower()
@@ -348,6 +464,9 @@ class ImagesMixin:
         except OSError as e:
             body.append(f"<section class='box'><p>{esc(str(e))}</p></section>")
             return self._books_html(lang, title, ''.join(body), '', IMAGES_CSS, CSP)
+        edit = next((x for x in every if x['id'] == get('edit')), None) if get('edit') else None
+        if edit:
+            return self._render_retouch(lang, edit)
         album, tag, words, play = get('a').strip('/'), get('t'), get('q').strip()[:200], get('p')
         album = album if album in albums else ''
         if play and not any((album, tag, words)):
@@ -417,7 +536,7 @@ class ImagesMixin:
                       f"<div><label for='va'>{esc(tr('Album', 'Album'))}</label><select id='va' name='album'>{opts}</select></div><button type='submit' class='btn main'>{esc(tr('Enregistrer', 'Save'))}</button></form><div class='tb'>"
                       + btn('b', '◀', tr('Précédente', 'Previous'), '←') + btn('n', '▶', tr('Suivante', 'Next'), '→') + btn('m', '−', tr('Réduire', 'Zoom out'), '-') + btn('z', '+', tr('Agrandir', 'Zoom in'), '+')
                       + btn('r', '↻', tr('Tourner', 'Rotate'), 'R') + btn('p', '⏵', tr('Diaporama', 'Slideshow'), 'D', " aria-pressed='false'") + btn('u', '⛶', tr('Plein écran', 'Full screen'), 'F')
-                      + btn('e', '🏷', tr('Étiquettes et description', 'Tags and description'), 'I', " aria-expanded='false' aria-controls='vw-f'") + btn('c', '✕', tr('Fermer', 'Close'), 'Échap') + '</div></div>')
+                      + btn('e', '🏷', tr('Étiquettes et description', 'Tags and description'), 'I', " aria-expanded='false' aria-controls='vw-f'") + btn('x', '✎', tr('Retoucher', 'Edit'), 'E') + btn('c', '✕', tr('Fermer', 'Close'), 'Échap') + '</div></div>')
             cfg = {'items': [{'i': x['id'], 't': x['title'], 'a': x['text'], 's': x['source'], 'g': x['tags'], 'b': x['album'], 'u': self._image_src(x['rel'], False)} for x in shown],
                    'start': next((i for i, x in enumerate(shown) if x['rel'] == play), -1)}
         else:
