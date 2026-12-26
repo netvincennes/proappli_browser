@@ -339,6 +339,17 @@ python3 -m ui_linux.app
 - Réponses de quiz : jamais de virgule dans une réponse, car Tabler coupe à chaque virgule.
 - `core/ai_choice.py` : modèles conseillés selon la mémoire, compte OpenRouter. Clé chiffrée par `secret_box` dans `profiles/default/openrouter.json`. `provider.data_collection=deny`, sauf pour les modèles gratuits (avertissement affiché). La recherche par le sens et les pages Livres, Texte et Mes fichiers restent locales.
 
+- `core/ai_server.py` : serveur de l'utilisateur. API native d'Ollama (elle seule règle `num_ctx`), sinon `/v1`. http accepté seulement vers une adresse locale ou privée ; aucune redirection suivie. Réglages : `profiles/default/serveur-ia.json`.
+
+## Atelier (`pb://studio`)
+
+- `core/studio.py` : réglages, consignes à l'IA, assemblage. L'IA rend du JSON ; la mise en forme (diapositives, mermaid, quiz) est écrite par ce module.
+- Résultat : `documents/<projet>/ia/<titre>.doc.md`, et chaque quiz en `.table.md` à côté, appelé par `![[…]]`. Les répliques `**Nom :** …` qui suivent un bloc `slide` vont avec cette diapositive.
+- « Critiquer » (`core/critique.py`) : la liste `SIGNS` contient les procédés à repérer. Une phrase citée par l'IA mais absente du texte est écartée (`is_quoted`). L'IA ne sort du texte que pour l'autre point de vue et le débat.
+- « Produire » : plan, questions et objections seulement ; l'IA n'écrit pas le texte.
+- `ui_linux/studio_ui.py` : formulaire, commun à GTK et Qt. Réglages gardés dans `profiles/default/atelier.json`.
+- `tools/check_compat.py` : lancé par `build_release.py`, refuse les f-strings réservées à Python 3.12.
+
 ## Voix de lecture
 
 - `core/speech.py` : Piper 2023.11.14-2 et voix `rhasspy/piper-voices`, sommes SHA-256 vérifiées, dans `<données>/private-browser-piper/`. Les sons écrits avec deux signes sont retirés des fiches `.onnx.json`, sinon ce Piper s'arrête.

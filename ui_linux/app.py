@@ -150,6 +150,7 @@ from core.avatars import DEFAULT_AVATAR_STYLE, generate_avatar, render_avatar_sv
 from core.privacy import clean_url  # noqa: E402
 from ui_linux.books_ui import BooksMixin  # noqa: E402
 from ui_linux.ask_ui import AskMixin  # noqa: E402
+from ui_linux.studio_ui import StudioMixin  # noqa: E402
 from ui_linux.media_ui import MEDIA_CSS, MediaMixin  # noqa: E402
 from ui_linux.images_ui import ImagesMixin  # noqa: E402
 from ui_linux.files_ui import FilesMixin  # noqa: E402
@@ -173,7 +174,6 @@ from core.i18n import t as i18n_t, normalize_lang, detect_lang, SUPPORTED_LANGS,
 from core.radios import radios_path, load_radios, preset_radios, add_radio, remove_radio, fetch_radio_logo, set_radio_logo, set_radio_logo_checked  # noqa: E402
 from core.nav_icons import nav_icon  # noqa: E402
 from core.weather import (  # noqa: E402
-    PRESET_CITIES,
     age_minutes,
     aqi_label,
     build_snapshot,
@@ -1085,7 +1085,7 @@ class BrowserTab:
         if ul.startswith("pb://about"):
             lang = "en" if "lang=en" in ul else "fr"
             self._internal_uri = f"pb://about?lang={lang}"
-            self.webview.load_html(self.app.render_about_page(lang=lang), None)
+            self.webview.load_html(self.app.render_about_page(lang=lang, credits="credits=1" in ul), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul == "pb://backup" or ul.startswith("pb://backup?"):
@@ -1127,6 +1127,10 @@ class BrowserTab:
             return
         if ul == "pb://tv" or ul.startswith("pb://tv?"):
             self.app.tv_load(self, u)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://studio" or ul.startswith("pb://studio?"):
+            self.app.studio_load(self, u)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul.startswith("pb://quiz?"):
@@ -1454,7 +1458,7 @@ class AskPanel:
         self.view.grab_focus()
 
 
-class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
+class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -4580,6 +4584,7 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, AskMixin, FilesMixin, Boo
         add_item(m_view, "Page météo", lambda: self.open_url('pb://weather'))
         add_item(m_view, "Mes fichiers : liens, projets, recherche (Ctrl+Maj+E)", lambda: self.open_url('pb://files'))
         add_item(m_view, "Carnet IA : questions, résumés, quiz, podcast (Ctrl+Maj+I)", lambda: self.toggle_ask(True))
+        add_item(m_view, "Atelier : créer un cours, un podcast ou un plan avec l’IA", lambda: self.open_url('pb://studio'))
         add_item(m_view, "Livres : chercher, lire, écouter (Ctrl+Maj+B)", lambda: self.open_url('pb://books'))
         add_item(m_view, "Images : albums, étiquettes, diaporama", lambda: self.open_url('pb://images'))
         add_item(m_view, "Page musique (radios)", lambda: self.open_url('pb://music'))
@@ -5838,6 +5843,7 @@ function pbDonateCopy(id){
                 badge = f"<span class='badge {'ok' if has_lud16 else 'warn'}'>{html.escape(tr('Adresse Lightning prête', 'Lightning address ready') if has_lud16 else tr('Pas encore d’adresse Lightning', 'No Lightning address yet'))}</span>"
                 active_badge = f"<span class='badge active'>{html.escape(tr('Profil actif', 'Active profile'))}</span>" if is_active else ""
                 switch_btn = "" if is_active else f"<a class='btn smallbtn' href='pb://action/zaps-switch-identity?id={html.escape(_u.quote(it.id, safe=''), quote=True)}'>{html.escape(tr('Activer ce profil', 'Activate this profile'))}</a>"
+                qr_btn = f"""<a class='btn smallbtn' href='pb://backup/qr?id={html.escape(_u.quote(it.id, safe=''), quote=True)}' aria-label="{html.escape(tr('Copier sur mon téléphone : ', 'Copy to my phone: ') + (getattr(it, 'name', '') or ''), quote=True)}">📱 {html.escape(tr('Copier sur mon téléphone', 'Copy to my phone'))}</a>""" if (getattr(it, 'nsec', '') or '').strip() else ''
                 ident_cards.append(f"""
                 <div class='idcard {'is-active' if is_active else ''}'>
                   {avatar_html}
@@ -5851,7 +5857,7 @@ function pbDonateCopy(id){
                     <div class='small' id='pub-{html.escape(it.id, quote=True)}' role='status' aria-live='polite'>{self._zaps_pub_html(it, lang)}</div>
                     <div class='row' style='margin-top:6px'>
                       <a class='btn smallbtn' href='pb://action/zaps-check?id={html.escape(_u.quote(it.id, safe=''), quote=True)}' aria-label="{html.escape(tr('Vérifier la publication de ', 'Check publication of ') + (getattr(it, 'name', '') or ''), quote=True)}">🔎 {html.escape(tr('Vérifier la publication', 'Check publication'))}</a>
-                      {f"""<a class='btn smallbtn' href='pb://backup/qr?id={html.escape(_u.quote(it.id, safe=''), quote=True)}' aria-label="{html.escape(tr('Copier sur mon téléphone : ', 'Copy to my phone: ') + (getattr(it, 'name', '') or ''), quote=True)}">📱 {html.escape(tr('Copier sur mon téléphone', 'Copy to my phone'))}</a>""" if (getattr(it, 'nsec', '') or '').strip() else ''}
+                      {qr_btn}
                     </div>
                   </div>
                 </div>""")
@@ -8567,9 +8573,12 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 {self._local_footer(lang)}
 </div></body></html>"""
 
-    def render_about_page(self, lang: str = "fr") -> str:
+    def render_about_page(self, lang: str = "fr", credits: bool = False) -> str:
         lang = "en" if lang == "en" else "fr"
         common_style = self._page_style()
+        from core.credits import html_box
+        credits_box = html_box(lang)
+        go = "<script>document.getElementById('credits').scrollIntoView();</script>" if credits else ""
         if lang == "en":
             body = f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>About Private Browser</title>{common_style}</head><body><div class='wrap'>
@@ -8659,8 +8668,8 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <p class='note'>Page updated in December 2026. The project favors local control, open formats, and features a solo developer can maintain safely.</p>
 </div>
 
-""" + self._local_footer(lang) + """
-</div></body></html>"""
+""" + credits_box + self._local_footer(lang) + """
+</div>""" + go + """</body></html>"""
         else:
             body = f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>À propos de Private Browser</title>{common_style}</head><body><div class='wrap'>
@@ -8750,8 +8759,8 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <p class='note'>Page mise à jour en décembre 2026. Le projet privilégie le contrôle local, les formats ouverts, et des fonctions qu’un développeur solo peut maintenir de façon sûre.</p>
 </div>
 
-""" + self._local_footer(lang) + """
-</div></body></html>"""
+""" + credits_box + self._local_footer(lang) + """
+</div>""" + go + """</body></html>"""
         return body
 
     def _news_feed_id(self, url: str) -> str:
@@ -9353,7 +9362,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
         elif loading and has_city:
             parts.append(
                 "<div class='wx-hero'><div class='wx-empty'><div class='big'>🌤️</div><h2>Récupération des prévisions…</h2>"
-                "<p class='wx-note'>Connexion à Open-Meteo pour <strong>" + html.escape(place or query) + "</strong>.</p></div></div>"
+                "<p class='wx-note'>Chargement de la météo pour <strong>" + html.escape(place or query) + "</strong>.</p></div></div>"
             )
         elif not has_city:
             parts.append(
@@ -9365,12 +9374,6 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
                 "<div class='wx-hero'><div class='wx-empty'><div class='big'>🌍</div><h2>Prêt à afficher la météo</h2>"
                 "<p class='wx-note'>Ville sélectionnée : <strong>" + html.escape(place or query) + "</strong>. Cliquez sur Rafraîchir.</p></div></div>"
             )
-
-        preset_links = []
-        for c in PRESET_CITIES:
-            p_url = ("pb://action/weather-set-place?name=" + quote(str(c["name"]), safe="")
-                     + "&lat=" + str(c["latitude"]) + "&lon=" + str(c["longitude"]))
-            preset_links.append("<a class='wx-chip' href='" + html.escape(p_url) + "'>" + html.escape(str(c["name"])) + "</a>")
 
         from core import weather as _wx
         saved = list(prefs.get("saved") or [])
@@ -9428,8 +9431,6 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
       <div><button type='submit'>Afficher la météo</button></div>
     </div>
   </form>
-  <label style='margin-top:14px'>Villes rapides</label>
-  <div class='wx-chips'>""" + "".join(preset_links) + """</div>
 </div>
 
 <div class='box'>
@@ -9438,9 +9439,8 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 </div>
 
 <div class='box' id='wx-data'>
-  <p class='note' style='margin-top:0'>Prévisions claires, sans compte ni clé API. Données Open-Meteo, cache local 15 minutes.</p>
-  <p><a href='pb://weather?refresh=1'><button>Rafraîchir</button></a></p>
-  <p class='note' style='margin-bottom:0'>""" + html.escape(age_txt) + """ <span style='opacity:.7'>·</span> Fichier : """ + path + """</p>
+  <p style='margin-top:0'><a href='pb://weather?refresh=1'><button>Rafraîchir</button></a></p>
+  <p class='note' style='margin-bottom:0'>""" + html.escape(age_txt) + """ <span style='opacity:.7'>·</span> Fichier : """ + path + """ <span style='opacity:.7'>·</span> <a href='pb://about?credits=1'>Sources et crédits</a></p>
 </div>
 
 """ + self._local_footer(self._effective_lang()) + """
@@ -10291,7 +10291,7 @@ document.addEventListener('play', function(e){
             return
         if self.handle_media_action(action, qs) or self.handle_images_action(action, qs):
             return
-        if self.handle_ask_action(action, qs):
+        if self.handle_studio_action(action, qs) or self.handle_ask_action(action, qs):
             return
         if self.handle_files_action(action, qs):
             return

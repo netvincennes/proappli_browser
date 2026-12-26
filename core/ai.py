@@ -1,4 +1,4 @@
-"""IA locale (Ollama, adresse 127.0.0.1 seulement). Seul remote_chat() sort de l'ordinateur, si l'utilisateur a choisi OpenRouter."""
+"""IA locale (Ollama, adresse 127.0.0.1). Rien ne sort de l'ordinateur, sauf si l'utilisateur a choisi OpenRouter (remote_chat) ou son serveur (core.ai_server)."""
 from __future__ import annotations
 
 import json
@@ -12,6 +12,7 @@ from array import array
 
 BASE = 'http://127.0.0.1:11434'
 REMOTE = 'openrouter:'  # début du nom d'un modèle distant
+SERVER = 'serveur:'     # l'IA choisie est celle du serveur de l'utilisateur
 PASSAGE = 3500          # caractères donnés à l'IA : au-delà, un PC sans carte graphique met des minutes
 EMBED_MODEL, EMBED_SIZE = 'embeddinggemma', '622 Mo'      # petit, plus de 100 langues
 _cache = (0.0, [])
@@ -190,6 +191,9 @@ def remote_chat(account: dict, messages: list[dict], schema: dict | None = None,
 def chat(model: str | dict, messages: list[dict], schema: dict | None = None, stop: threading.Event | None = None, on_text=None,
          predict: int = 900, ctx: int = 4096) -> str:
     """Réponse complète. model : nom local, ou compte OpenRouter (dict). schema : l'IA répond en JSON de cette forme. stop : fermer la connexion arrête le calcul."""
+    if isinstance(model, dict) and model.get('server'):
+        from core import ai_server
+        return ai_server.chat(model, messages, schema, stop, on_text, predict)
     if isinstance(model, dict):
         return remote_chat(model, messages, schema, stop, on_text, predict)
     d = {'model': model, 'stream': True, 'messages': messages, 'keep_alive': '10m',

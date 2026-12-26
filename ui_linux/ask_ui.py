@@ -13,7 +13,7 @@ from urllib.parse import urlencode, urlsplit
 
 from gi.repository import GLib
 
-from core import ai, ai_choice as AC, notebook as NB, tomd, userfiles as UF, videotext as VT
+from core import ai, ai_choice as AC, ai_server as SV, notebook as NB, tomd, userfiles as UF, videotext as VT
 from core.memory import chunks
 from ui_linux.books_ui import esc
 
@@ -170,10 +170,25 @@ class AskMixin:
         """L'IA choisie est-elle sur Internet ?"""
         return self._nb()['model'] == ai.REMOTE and bool(self._nb_account().get('model'))
 
+    def _nb_server(self) -> dict:
+        """Serveur d'IA de l'utilisateur, lu une fois ; {} s'il n'y en a pas."""
+        st = self._nb()
+        if 'server' not in st:
+            st['server'] = SV.load(self.base_dir)
+        return st['server']
+
+    def _nb_far(self) -> str:
+        """Où travaille l'IA choisie : 'openrouter', 'serveur', ou '' (cet ordinateur)."""
+        if self._nb_remote():
+            return 'openrouter'
+        return 'serveur' if self._nb()['model'] == ai.SERVER and self._nb_server().get('model') else ''
+
     def _nb_model(self):
-        """Nom du modèle local, ou compte OpenRouter si l'utilisateur l'a choisi."""
+        """Nom du modèle local, ou réglages du serveur ou du compte OpenRouter si l'utilisateur l'a choisi."""
         if self._nb_remote():
             return self._nb_account()
+        if self._nb_far():
+            return self._nb_server()
         known, st = ai.models(), self._nb()
         if not known:
             raise OSError(self._tf('Aucune IA locale trouvée. Installez Ollama (ollama.com) et un modèle, puis réessayez.',
@@ -228,6 +243,15 @@ class AskMixin:
                 st['model'], st['view'] = get('n'), ''
                 self._nb_store()
                 self._nb_say(tr(f'IA choisie : {get("n")}.', f'AI chosen: {get("n")}.'), 'nq')
+        elif action == 'server':
+            self._ask_server(get('a').strip(), get('k').strip())
+        elif action == 'server-use':
+            self._ask_server_use(get('n'))
+        elif action == 'server-forget':
+            SV.forget(self.base_dir)
+            st.update(server={}, models=[], model='' if st['model'] == ai.SERVER else st['model'])
+            self._nb_store()
+            self._nb_say(tr('Serveur retiré.', 'Server removed.'), 'h-ai')
         elif action == 'key':
             self._ask_key(get('key').strip())
         elif action == 'remote':
@@ -285,6 +309,53 @@ class AskMixin:
     def _ask_list(self, _stop):
         self._nb()['list'] = AC.remote_models()
         return '', 'h-ai'
+
+    def _ask_server(self, text: str, key: str) -> None:
+        """Cherche le serveur et ses modèles. Sans adresse : relit la liste du serveur déjà connu."""
+        tr, st, old = self._tf, self._nb(), self._nb_server()
+
+        def job(_stop):
+            server = SV.address(text) if text else old.get('server') or SV.address('')
+            secret = key if text else old.get('key') or ''
+            kind, names = SV.look(server, secret)
+            if not names:
+                raise OSError(tr('Ce serveur répond, mais il n’a aucun modèle de discussion.', 'This server answers, but it has no chat model.'))
+            same = server == old.get('server') and old.get('model') in names
+            st['models'] = names
+            st['server'] = {**(old if same else {'model': ''}), 'server': server, 'kind': kind, 'key': secret}
+            SV.save(self.base_dir, st['server'])
+            return tr('Serveur trouvé. Choisissez maintenant un modèle.', 'Server found. Now choose a model.'), 'sv-id'
+        self._nb_run(tr('Recherche du serveur…', 'Looking for the server…'), job)
+
+    def _ask_server_use(self, name: str) -> None:
+        tr, st = self._tf, self._nb()
+        if name not in (st.get('models') or []) or not self._nb_server():
+            raise OSError(tr('Choisissez un modèle dans la liste.', 'Choose a model from the list.'))
+
+        def job(_stop):
+            acc = self._nb_server()
+            st['server'] = {**acc, 'model': name, **SV.details(acc['server'], acc['kind'], name, acc.get('key') or '')}
+            SV.save(self.base_dir, st['server'])
+            st['model'], st['view'] = ai.SERVER, ''
+            self._nb_store()
+            return tr(f'IA choisie : {name}, sur votre serveur.', f'AI chosen: {name}, on your server.'), 'nq'
+        self._nb_run(tr('Préparation du modèle…', 'Preparing the model…'), job)
+
+    def _ask_server_html(self) -> str:
+        tr, acc, names = self._tf, self._nb_server(), self._nb().get('models') or []
+        out = [f"<h2>{esc(tr('Sur votre serveur', 'On your server'))}</h2><p class='note'>{esc(tr('Un autre ordinateur, plus puissant, avec Ollama, LM Studio ou llama-server. Vos textes ne vont que sur ce serveur.', 'Another, more powerful computer running Ollama, LM Studio or llama-server. Your texts only go to that server.'))}</p>"]
+        if acc:
+            now = self._nb_far() == 'serveur'
+            out.append(f"<p>{'✓ ' if now else ''}{esc(acc['server'])}{esc(' : ' + acc['model']) if acc.get('model') else ''}</p>")
+            if names:
+                opts = ''.join(f"<option{' selected' if n == acc.get('model') else ''}>{esc(n)}</option>" for n in names)
+                out.append(f"<form action='pb://action/nb-server-use' method='get'><label for='sv-id'>{esc(tr('Modèle du serveur', 'Server model'))}</label><div class='row'><select id='sv-id' name='n'>{opts}</select><button type='submit' class='btn main'>{esc(tr('Utiliser', 'Use'))}</button></div></form>")
+            else:
+                out.append(f"<div class='row'>{self._book_btn('nb-server', tr('Voir ses modèles', 'Show its models'))}</div>")
+            return ''.join(out) + f"<div class='row'>{self._book_btn('nb-server-forget', tr('Retirer ce serveur', 'Remove this server'))}</div>"
+        out.append(f"<form action='pb://action/nb-server' method='get' autocomplete='off'><label for='sv-a'>{esc(tr('Adresse du serveur', 'Server address'))}</label><input id='sv-a' name='a' type='text' required maxlength='200' placeholder='192.168.1.20:11434' spellcheck='false'>"
+                   f"<label for='sv-k'>{esc(tr('Clé d’accès, s’il en demande une', 'Access key, if it asks for one'))}</label><div class='row'><input id='sv-k' name='k' type='password' maxlength='300' autocomplete='off'><button type='submit' class='btn'>{esc(tr('Connecter', 'Connect'))}</button></div></form>")
+        return ''.join(out)
 
     def _ask_key(self, key: str) -> None:
         tr, st = self._tf, self._nb()
@@ -347,7 +418,7 @@ class AskMixin:
         words = {'ok': tr('va bien sur cet ordinateur', 'runs well on this computer'), 'lent': tr('plus fort, mais lent ici', 'stronger, but slow here'), 'non': tr('trop lourd pour cet ordinateur', 'too heavy for this computer')}
         out.append("<ul class='made'>")
         for m in known:
-            now = m == st['model'] or (not self._nb_remote() and st['model'] not in known and m == known[0])
+            now = m == st['model'] or (not self._nb_far() and st['model'] not in known and m == known[0])
             out.append(f"<li>{'✓ <strong>' + esc(m) + '</strong> : ' + esc(tr('choisi', 'chosen')) if now else self._book_btn('nb-use?' + urlencode({'n': m}), tr('Utiliser ', 'Use ') + m)}</li>")
         if ai.running():
             for n, size in AC.CATALOG:
@@ -357,6 +428,7 @@ class AskMixin:
         out.append('</ul>')
         if ai.running():
             out.append(f"<form action='pb://action/nb-pull' method='get'><label for='pn'>{esc(tr('Autre modèle d’Ollama', 'Another Ollama model'))}</label><div class='row'><input id='pn' name='n' type='text' required maxlength='120' placeholder='gemma3:4b' spellcheck='false'><button type='submit' class='btn'>{esc(tr('Télécharger', 'Download'))}</button></div></form>")
+        out.append(self._ask_server_html())
         out.append(f"<h2>{esc(tr('Par Internet, avec votre compte OpenRouter', 'Over the Internet, with your OpenRouter account'))}</h2><p class='note'>{esc(tr('Plus fort et rapide, souvent payant. Vos questions et les passages utiles de vos documents sont envoyés à OpenRouter et au service choisi.', 'Stronger and faster, often paid. Your questions and the useful passages of your documents are sent to OpenRouter and the chosen service.'))}</p>")
         if acc:
             if st.get('account'):
@@ -567,12 +639,12 @@ class AskMixin:
         if UF.app_dir(self.base_dir) is not None:
             opts.append(('tout', tr('Tous mes fichiers', 'All my files')))
         sel = ''.join(f"<option value='{esc(v)}'{' selected' if v == st['scope'] else ''}>{esc(n)}</option>" for v, n in opts)
-        far = self._nb_remote()
-        cur = self._nb_account()['model'] if far else st['model'] if st['model'] in known else (known[0] if known else '')
+        far = self._nb_far()
+        cur = self._nb_model()['model'] if far else st['model'] if st['model'] in known else (known[0] if known else '')
         known = known or ([cur] if far else [])
         body = [f"<h1>{esc(tr('Carnet IA', 'AI notebook'))}</h1><form action='pb://action/nb-scope' method='get'><div class='row'>"
                 f"<select name='s' aria-label='{esc(tr('Parler de', 'Talk about'))}'>{sel}</select>"
-                + f"<button type='submit' class='btn'>{esc(tr('Choisir', 'Choose'))}</button></div></form><div class='row'>{self._book_btn('nb-setup', ('🌐 ' if far else '💻 ') + (cur or tr('Aucune IA', 'No AI')) + tr(' : changer', ': change'))}</div><p id='status' role='status'>{esc(busy)}</p>"]
+                + f"<button type='submit' class='btn'>{esc(tr('Choisir', 'Choose'))}</button></div></form><div class='row'>{self._book_btn('nb-setup', ({'openrouter': '🌐 ', 'serveur': '🖥 '}.get(far, '💻 ')) + (cur or tr('Aucune IA', 'No AI')) + tr(' : changer', ': change'))}</div><p id='status' role='status'>{esc(busy)}</p>"]
         if not known:
             body.append(f"<p>{esc(tr('Aucune IA trouvée sur cet ordinateur. Installez Ollama (ollama.com), puis un modèle de discussion. Vous pouvez déjà préparer un projet.', 'No AI found on this computer. Install Ollama (ollama.com), then a chat model. You can already prepare a project.'))}</p>")
         body.append("<div role='log' aria-live='off'>")
@@ -582,6 +654,8 @@ class AskMixin:
         if busy:
             body.append(f"<div class='row'>{self._book_btn('nb-stop', tr('Arrêter', 'Stop'), ident='b-stop')}</div>")
         elif known:
+            if st['scope'] != 'tout':
+                body.append(f"<div class='row'>{self._book_btn('studio-open?' + urlencode({'s': st['scope']}), tr('🎙 Créer un cours, un podcast, un plan…', '🎙 Create a lesson, a podcast, an outline…'))}</div>")
             hint = tr('Votre question sur ce projet', 'Your question about this project') if project else tr('Votre question', 'Your question')
             body.append(f"<form action='pb://action/nb-ask' method='get'><label for='nq' class='vh'>{esc(hint)}</label><textarea id='nq' name='q' rows='2' maxlength='1000' required placeholder='{esc(hint)}'></textarea>"
                         f"<div class='row'><button type='submit' class='btn main'>{esc(tr('Demander', 'Ask'))}</button>"
@@ -607,7 +681,7 @@ class AskMixin:
             else:
                 body.append(f"<h2>{esc(tr('Nouveau projet', 'New project'))}</h2><form action='pb://action/nb-project' method='get'><div class='row'><input type='text' name='name' required maxlength='80' aria-label='{esc(tr('Nom du projet', 'Project name'))}'>"
                             f"<button type='submit' class='btn'>{esc(tr('Créer', 'Create'))}</button></div></form>")
-        note = tr('🌐 Vos questions et les passages utiles sont envoyés à OpenRouter. L’IA peut se tromper : touchez les numéros pour voir le passage exact.', '🌐 Your questions and the useful passages are sent to OpenRouter. The AI can be wrong: press the numbers to see the exact passage.') if far else tr('L’IA travaille sur cet ordinateur : rien n’est envoyé sur Internet. Elle peut se tromper : touchez les numéros pour voir le passage exact.', 'The AI works on this computer: nothing is sent to the Internet. It can be wrong: press the numbers to see the exact passage.')
+        note = tr('🌐 Vos questions et les passages utiles sont envoyés à OpenRouter. L’IA peut se tromper : touchez les numéros pour voir le passage exact.', '🌐 Your questions and the useful passages are sent to OpenRouter. The AI can be wrong: press the numbers to see the exact passage.') if far == 'openrouter' else tr('🖥 Vos questions et les passages utiles ne vont que sur votre serveur. L’IA peut se tromper : touchez les numéros pour voir le passage exact.', '🖥 Your questions and the useful passages only go to your server. The AI can be wrong: press the numbers to see the exact passage.') if far else tr('L’IA travaille sur cet ordinateur : rien n’est envoyé sur Internet. Elle peut se tromper : touchez les numéros pour voir le passage exact.', 'The AI works on this computer: nothing is sent to the Internet. It can be wrong: press the numbers to see the exact passage.')
         body.append(f"<p class='note'>{esc(note)}</p>")
         self._books()
         self._book_flash, self._book_focus = st['flash'], st['focus']

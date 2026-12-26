@@ -2,6 +2,15 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.8.2-beta — 2026-12-26
+
+- **Correction importante :** la 0.8.1 ne démarrait pas avec Python 3.11 ou plus ancien (Debian 12, Ubuntu 22.04). Un contrôle empêche maintenant de publier cette erreur.
+- **Votre serveur d'IA :** le Carnet IA et l'Atelier peuvent utiliser un autre ordinateur (Ollama, LM Studio, llama-server). Sur Internet, l'adresse doit être en https ; la clé est gardée chiffrée.
+- **Mode « Critiquer » de l'Atelier :** 24 procédés de manipulation à repérer, chacun appuyé par une phrase exacte du texte ; opinions séparées des faits ; l'autre point de vue, les intérêts, un débat, et la synthèse laissée au lecteur.
+- **Atelier (`pb://studio`) :** un texte, une page web ou un projet devient un document ProAppli Writer (`.doc.md`) avec dialogues, diapositives, schémas mermaid et quiz. Formulaire : comprendre ou produire, format, public, ton, durée, techniques pour mieux retenir, esprit critique ; réglages à garder.
+- Météo : les villes prédéfinies sont retirées, le bas de la page est simplifié.
+- À propos : liste des sources et logiciels utilisés (« Crédits »), en fin de page.
+
 ## 0.8.1-beta — 2026-12-26
 
 - **Contacts :** la fiche de l'auteur (npub, e-mail, téléphone, adresse) est ajoutée une seule fois dans chaque profil ; elle peut être supprimée ou modifiée.

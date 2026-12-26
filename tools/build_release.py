@@ -160,6 +160,8 @@ def main() -> int:
     ap.add_argument('--version', default='0.1.4')
     args = ap.parse_args()
     v = args.version
+    if subprocess.run([sys.executable, str(ROOT / 'tools/check_compat.py')]).returncode:
+        return 1
     secrets = profile_secrets()
     DIST.mkdir(exist_ok=True)
     bump_version(v)

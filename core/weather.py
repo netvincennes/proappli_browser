@@ -35,20 +35,6 @@ DEFAULT_PREFS: Dict[str, object] = {
 }
 MAX_SAVED = 30
 
-# Quelques villes prêtes à cliquer (aucune géolocalisation IP, aucun GPS).
-PRESET_CITIES: List[Dict[str, object]] = [
-    {"name": "Paris", "latitude": 48.8534, "longitude": 2.3488},
-    {"name": "Lyon", "latitude": 45.7640, "longitude": 4.8357},
-    {"name": "Marseille", "latitude": 43.2965, "longitude": 5.3698},
-    {"name": "Bordeaux", "latitude": 44.8378, "longitude": -0.5792},
-    {"name": "Lille", "latitude": 50.6292, "longitude": 3.0573},
-    {"name": "Bruxelles", "latitude": 50.8503, "longitude": 4.3517},
-    {"name": "Genève", "latitude": 46.2044, "longitude": 6.1432},
-    {"name": "Montréal", "latitude": 45.5019, "longitude": -73.5674},
-    {"name": "Casablanca", "latitude": 33.5731, "longitude": -7.5898},
-    {"name": "Tunis", "latitude": 36.8065, "longitude": 10.1815},
-]
-
 # Codes WMO (weather_code) -> (libellé FR, pictogramme)
 WMO_CODES: Dict[int, Tuple[str, str]] = {
     0: ("Dégagé", "☀️"),

@@ -567,7 +567,7 @@ class Host(gtkapp.PrivateBrowser):
             if html is None:
                 html = self.render_play_page()
         elif head == 'about':
-            html = self.render_about_page(lang='en' if query.get('lang', [''])[0] == 'en' else 'fr')
+            html = self.render_about_page(lang='en' if query.get('lang', [''])[0] == 'en' else 'fr', credits='credits' in query)
         elif head == 'news':
             html = self.render_news_page()
         elif head == 'weather':
