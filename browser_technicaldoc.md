@@ -356,4 +356,5 @@ python3 -m ui_linux.app
 
 - `core/pictures.py` : albums = dossiers de `monapp/images`. Étiquettes et descriptions dans `databases/images.json`, liées à une empreinte du contenu (renommer ou déplacer ne les perd pas).
 - `ui_linux/images_ui.py` : `pb://images?a=album|t=étiquette|q=mots|p=images/x.jpg` et actions `img-*`. Vignettes faites par `_ui_thumb` (GdkPixbuf ou QImageReader), servies par `core/media_server.py` avec `?px=`, gardées dans `profiles/default/thumbs`.
+- `core/webimages.py` : recherche Openverse (20 par page, sans clé), téléchargement en https, type vérifié par le contenu. `pb://images?q=mots&web=1` devient `?web=<clé>` : les mots cherchés restent en mémoire. Action `img-web` ; auteur, licence et page gardés dans `source` (`images.json`).
 - La rotation ne change que l'affichage. À venir : description automatique par une IA qui sait voir, version Android.

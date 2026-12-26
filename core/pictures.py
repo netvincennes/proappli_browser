@@ -85,7 +85,7 @@ class Pictures:
                 it = d['items'].get(key) or {}
                 album = p.parent.relative_to(root).as_posix()
                 out.append({'rel': rel, 'id': short(rel), 'key': key, 'title': p.stem, 'album': '' if album == '.' else album,
-                            'tags': list(it.get('tags') or []), 'text': str(it.get('text') or ''), 'time': st.st_mtime})
+                            'tags': list(it.get('tags') or []), 'text': str(it.get('text') or ''), 'source': str(it.get('source') or ''), 'time': st.st_mtime})
         if files != old:
             d['files'] = files
             UF.write_json(self._path, d)
@@ -99,8 +99,8 @@ class Pictures:
             out += [Path(here, x).relative_to(root).as_posix() for x in dirs]
         return sorted(out, key=plain)
 
-    def edit(self, pics: list[dict], tags=None, text=None, add=()) -> None:
-        """tags, text : remplacent ; add : étiquettes ajoutées."""
+    def edit(self, pics: list[dict], tags=None, text=None, add=(), source=None) -> None:
+        """tags, text, source : remplacent ; add : étiquettes ajoutées."""
         d = self._read()
         for x in pics:
             it = d['items'].setdefault(x['key'], {})
@@ -110,9 +110,30 @@ class Pictures:
                 it['tags'] = split_tags(','.join([*(it.get('tags') or []), *add]))
             if text is not None:
                 it['text'] = str(text).strip()[:2000]
-            if not it.get('tags') and not it.get('text'):
+            if source is not None:
+                it['source'] = str(source).strip()[:600]
+            if not any(it.get(k) for k in ('tags', 'text', 'source')):
                 del d['items'][x['key']]
         UF.write_json(self._path, d)
+
+    def add_data(self, data: bytes, name: str, album: str = '', text: str = '', source: str = '') -> str:
+        """Enregistre une image reçue du web ; une image déjà présente n'est pas copiée deux fois."""
+        folder = UF.resolve(self.base_dir, f'{ROOT}/{album}'.rstrip('/'))
+        folder.mkdir(parents=True, exist_ok=True)
+        p = UF.free_path(folder, UF.clean_name(Path(name).stem, 'image') + Path(name).suffix)
+        tmp = p.with_name('.' + p.name + '.part')
+        try:
+            tmp.write_bytes(data)
+            key = self._key(tmp, tmp.stat())
+            same = next((x for x in self.all() if x['key'] == key), None)
+            if same:
+                return same['rel']
+            os.replace(tmp, p)
+        finally:
+            tmp.unlink(missing_ok=True)
+        rel = p.relative_to(UF.need(self.base_dir).resolve()).as_posix()
+        self.edit([{'key': key}], text=text, source=source)
+        return rel
 
     def move(self, pics: list[dict], album: str) -> list[str]:
         root = UF.need(self.base_dir)

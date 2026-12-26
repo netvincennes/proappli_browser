@@ -21,7 +21,7 @@ a = Analysis(
         (str(ROOT / 'README.md'), '.'),
         (str(ROOT / 'THIRD_PARTY_LICENSES.md'), '.'),
     ] + EXTRA,
-    hiddenimports=['ui_linux.app', 'ui_linux.passwords_ui', 'ui_linux.books_ui', 'ui_linux.files_ui', 'ui_linux.ask_ui', 'ui_linux.media_ui', 'ui_linux.images_ui', 'core.pictures', 'core.media_server', 'PySide6.QtPdf', 'ui_linux.tv_ui', 'core.iptv', 'ui_qt.tv_window', 'PySide6.QtMultimedia', 'PySide6.QtMultimediaWidgets', 'core.userfiles', 'core.memory', 'core.bookmarks', 'sqlite3', 'core.books', 'core.speech', 'ui_linux.text_ui', 'core.ai', 'core.ai_choice', 'core.notebook', 'core.tomd', 'core.videotext', 'core.launch', 'PySide6.QtNetwork', 'PySide6.QtPositioning', 'PySide6.QtPrintSupport', 'core', 'qrcode', 'PIL.Image', 'websockets', 'cryptography'],
+    hiddenimports=['ui_linux.app', 'ui_linux.passwords_ui', 'ui_linux.books_ui', 'ui_linux.files_ui', 'ui_linux.ask_ui', 'ui_linux.media_ui', 'ui_linux.images_ui', 'core.pictures', 'core.webimages', 'core.media_server', 'PySide6.QtPdf', 'ui_linux.tv_ui', 'core.iptv', 'ui_qt.tv_window', 'PySide6.QtMultimedia', 'PySide6.QtMultimediaWidgets', 'core.userfiles', 'core.memory', 'core.bookmarks', 'sqlite3', 'core.books', 'core.speech', 'ui_linux.text_ui', 'core.ai', 'core.ai_choice', 'core.notebook', 'core.tomd', 'core.videotext', 'core.launch', 'PySide6.QtNetwork', 'PySide6.QtPositioning', 'PySide6.QtPrintSupport', 'core', 'qrcode', 'PIL.Image', 'websockets', 'cryptography'],
     excludes=['gi', 'cairo', 'tkinter', 'pyzbar'],
 )
 pyz = PYZ(a.pure)

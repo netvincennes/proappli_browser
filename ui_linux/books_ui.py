@@ -232,7 +232,7 @@ class BooksMixin:
         cur = str(getattr(tab, '_internal_uri', '') or '')
         tab.load(url or (cur if cur.startswith('pb://books') else 'pb://books'))
 
-    def _books_push(self, key: str, data: dict) -> None:
+    def _books_push(self, key: str, data: dict, page: str = 'pb://books?find=') -> None:
         """Met à jour la page de résultats sans la recharger (le lecteur d'écran garde sa place)."""
         self._book_seq = data['n'] = getattr(self, '_book_seq', 0) + 1
         for k in ('html', 'rowHtml'):
@@ -243,7 +243,7 @@ class BooksMixin:
         def send(left):
             wait = False
             for t in list(getattr(self, '_tabs', [])):
-                if str(getattr(t, '_internal_uri', '') or '') == 'pb://books?find=' + key:
+                if str(getattr(t, '_internal_uri', '') or '') == page + key:
                     loading = getattr(t.webview, 'is_loading', None)
                     if loading and loading():     # du JavaScript lancé maintenant annulerait le chargement
                         wait = True

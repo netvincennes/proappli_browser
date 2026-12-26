@@ -5,6 +5,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## À venir (non publié)
 
 - Images (`pb://images`) : albums (vrais dossiers), étiquettes, descriptions lues par les lecteurs d'écran, recherche, sélection multiple et visionneuse (zoom, rotation, diaporama, plein écran), sous Linux et Windows. Tout se fait au clavier.
+- Images : « Chercher sur le web » trouve des images libres (Openverse, sans compte) et les enregistre dans un album avec leur auteur et leur licence. Liens vers d'autres moteurs d'images.
 
 ## 0.7.1-beta — 2026-12-25
 
