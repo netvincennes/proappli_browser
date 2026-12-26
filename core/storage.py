@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -91,6 +92,57 @@ def init_db(base_dir: Path) -> None:
         if "is_contact" not in cols:
             conn.execute("ALTER TABLE _contacts ADD COLUMN is_contact INTEGER NOT NULL DEFAULT 0")
             conn.execute("UPDATE _contacts SET is_contact=1 WHERE TRIM(nickname) <> '' OR TRIM(email) <> ''")
+        _seed_author_contact(conn)
+
+
+# Fiche de contact fournie avec le navigateur (coordonnées publiques, voulues par leur auteur).
+AUTHOR_CONTACT = {
+    "name": "David CHEMLA (Espace Informatique de Vincennes)",
+    "email": "info@netvincennes.fr",
+    "npub": "npub1jj9cn042kzz3gczm4k6j9awzl448xzprj6jnmyq9wawxzuyqz5rsh4rp34",
+    "pubkey": "948b89beaab08514605badb522f5c2fd6a73082396a53d9005775c6170801507",
+    "notes": (
+        "ProAppli / Private Browser\n"
+        "Espace Informatique de Vincennes\n"
+        "26 rue de l'Église, 94300 Vincennes\n"
+        "Tél. : 01 43 28 67 78\n"
+        "E-mail : info@netvincennes.fr"
+    ),
+}
+
+
+def _seed_author_contact(conn) -> None:
+    """Ajoute la fiche une seule fois par profil : supprimée par l'utilisateur, elle ne revient pas.
+
+    Un surnom ou une note déjà écrits par l'utilisateur ne sont jamais remplacés.
+    """
+    conn.execute("CREATE TABLE IF NOT EXISTS _seeds (name TEXT PRIMARY KEY, done_at TEXT NOT NULL DEFAULT '')")
+    if conn.execute("SELECT 1 FROM _seeds WHERE name='author_contact'").fetchone():
+        return
+    c, now = AUTHOR_CONTACT, _now()
+    by_key = conn.execute("SELECT id FROM _contacts WHERE nostr_pubkey=?", (c["pubkey"],)).fetchone()
+    by_mail = conn.execute("SELECT id, nostr_pubkey FROM _contacts WHERE email=?", (c["email"],)).fetchone()
+    # L'e-mail est unique dans la table : on complète la ligne existante au lieu d'en créer une autre.
+    row_id = by_key[0] if by_key else (by_mail[0] if by_mail and not by_mail[1] else None)
+    email = "" if by_mail and by_mail[0] != row_id else c["email"]
+    if row_id is None:
+        conn.execute(
+            """INSERT INTO _contacts(display_name,nickname,email,emails_json,nostr_pubkey,nostr_npub,notes,source,is_contact,created_at,updated_at,last_seen_at)
+               VALUES(?,?,?,?,?,?,?,?,1,?,?,?)""",
+            (c["name"], c["name"], email, json.dumps([c["email"]]), c["pubkey"], c["npub"], c["notes"], "proappli", now, now, now),
+        )
+    else:
+        # Les notes d'un profil seulement aperçu sur Nostr (is_contact=0) ne viennent pas de l'utilisateur.
+        conn.execute(
+            """UPDATE _contacts SET
+                 nickname=CASE WHEN TRIM(nickname)='' THEN ? ELSE nickname END,
+                 notes=CASE WHEN TRIM(notes)='' OR is_contact=0 THEN ? ELSE notes END,
+                 email=CASE WHEN TRIM(email)='' THEN ? ELSE email END,
+                 nostr_pubkey=?, nostr_npub=?, is_contact=1, updated_at=?
+               WHERE id=?""",
+            (c["name"], c["notes"], email, c["pubkey"], c["npub"], now, row_id),
+        )
+    conn.execute("INSERT INTO _seeds(name, done_at) VALUES('author_contact', ?)", (now,))
 
 
 def _now() -> str:

@@ -1097,7 +1097,9 @@ class BrowserTab:
         if ul == "pb://backup/qr" or ul.startswith("pb://backup/qr?"):
             lang = "en" if "lang=en" in ul else (self.app._effective_lang() or "fr")
             self._internal_uri = "pb://backup/qr"
-            self.webview.load_html(self.app.render_backup_qr_page(lang=lang), None)
+            from urllib.parse import urlsplit, parse_qs
+            iid = (parse_qs(urlsplit(u).query).get('id') or [''])[0]
+            self.webview.load_html(self.app.render_backup_qr_page(lang=lang, ident_id=iid), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul == "pb://backup/print" or ul.startswith("pb://backup/print?"):
@@ -1278,6 +1280,9 @@ class BrowserTab:
             except Exception:
                 q = {}
             self.webview.load_html(self.app.render_zaps_page(lang=lang, query=q), None)
+            act = self.app._active_identity()      # le profil actif seulement ; les autres, sur demande
+            if act is not None and act.id not in (getattr(self.app, '_zap_pub', None) or {}):
+                self.app._zaps_check_published(act.id, lang)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul == "pb://welcome" or ul.startswith("pb://welcome?"):
@@ -2579,6 +2584,8 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, AskMixin, FilesMixin, Boo
                 try:
                     if tab and getattr(tab, '_internal_uri','').startswith('pb://zaps'):
                         tab.webview.load_html(self.render_zaps_page(query={'ok':'1' if ok else '0','msg':msg}), None)
+                        if ok:
+                            self._zaps_check_published(ident.id, self._effective_lang() or 'fr')
                 except Exception:
                     pass
                 return False
@@ -5432,9 +5439,9 @@ code{{font-family:monospace;font-size:14px;word-break:break-all}}
 <div class="noprint"><button onclick="window.print()" style="padding:12px 18px;font-size:16px">{html.escape(tr('Imprimer', 'Print'))}</button></div>
 </body></html>"""
 
-    def render_backup_qr_page(self, lang: str = "fr") -> str:
+    def render_backup_qr_page(self, lang: str = "fr", ident_id: str = "") -> str:
         lang = "en" if (lang or self._effective_lang()) == "en" else "fr"
-        ident = self._active_identity()
+        ident = next((x for x in self.identity_store.identities if x.id == ident_id), None) if ident_id else self._active_identity()
 
         def tr(fr, en):
             return fr if lang != "en" else en
@@ -5459,10 +5466,16 @@ code{{background:var(--surface2);padding:8px 10px;border-radius:8px;word-break:b
 </style></head><body><div class="wrap">
 {self._local_nav(lang)}
 <div class="card">
-  <h1>{html.escape(tr('QR de récupération', 'Recovery QR'))}</h1>
+  <h1>{html.escape(tr('QR de récupération', 'Recovery QR'))} : {html.escape(getattr(ident, 'name', '') or tr('Sans nom', 'Unnamed'))}</h1>
   <div class="warn">{html.escape(tr('Ce QR contient votre clé de secours. Ne le montrez à personne et ne prenez pas de capture d’écran.', 'This QR contains your recovery key. Do not show it to anyone and do not take a screenshot.'))}</div>
   <div class="qr"><img src="{qr}" alt="QR" style="width:320px;height:320px"></div>
-  <p class="small" style="margin-top:14px">{html.escape(tr('1. Scannez ce QR avec l’appareil photo du téléphone.', '1. Scan this QR with the phone camera.'))}<br>
+  <p class="small" style="margin-top:14px"><strong>{html.escape(tr('Pour utiliser ce compte dans Private Browser sur votre téléphone :', 'To use this account in Private Browser on your phone:'))}</strong><br>
+  {html.escape(tr('1. Ouvrez Private Browser sur le téléphone, puis le menu et « Identité Nostr ».', '1. Open Private Browser on the phone, then the menu and “Identité Nostr”.'))}<br>
+  {html.escape(tr('2. Descendez à « Importer une clé » et touchez « Scanner un QR code ».', '2. Scroll to “Importer une clé” and tap “Scanner un QR code”.'))}<br>
+  {html.escape(tr('3. Visez ce QR, donnez un nom au compte, puis validez l’import.', '3. Point at this QR, name the account, then confirm the import.'))}<br>
+  {html.escape(tr('4. Fermez cette page.', '4. Close this page.'))}</p>
+  <p class="small"><strong>{html.escape(tr('Pour garder une copie dans KeePass :', 'To keep a copy in KeePass:'))}</strong><br>
+  {html.escape(tr('1. Scannez ce QR avec l’appareil photo du téléphone.', '1. Scan this QR with the phone camera.'))}<br>
   {html.escape(tr('2. Copiez le texte obtenu.', '2. Copy the resulting text.'))}<br>
   {html.escape(tr('3. Ouvrez KeePass sur le téléphone, créez une entrée « Private Browser », collez la clé dans le mot de passe.', '3. Open KeePass on the phone, create a “Private Browser” entry, paste the key into the password field.'))}<br>
   {html.escape(tr('4. Supprimez le texte du presse-papiers et ne gardez pas de photo du QR.', '4. Clear the clipboard and do not keep a photo of the QR.'))}</p>
@@ -5690,6 +5703,73 @@ function pbDonateCopy(id){
 </body>
 </html>"""
 
+    # --- le profil est-il publié sur Nostr ? ------------------------------------------------------
+    def _zaps_pub_html(self, ident, lang: str = "fr") -> str:
+        def tr(fr, en):
+            return fr if lang != "en" else en
+        st = (getattr(self, '_zap_pub', None) or {}).get(ident.id)
+        e = html.escape
+        if not st:
+            return e(tr("Publication : pas encore vérifiée.", "Publication: not checked yet."))
+        if st.get('wait'):
+            return e(tr("Vérification en cours…", "Checking…"))
+        if not st.get('answered'):
+            return "⚠️ " + e(tr("Vérification impossible : aucun serveur Nostr n’a répondu. Réessayez plus tard.",
+                               "Could not check: no Nostr server answered. Try again later."))
+        if not st.get('found'):
+            return "<strong>❌ " + e(tr("Pas publié", "Not published")) + "</strong> : " + e(tr(
+                "les autres ne voient ni votre pseudo ni votre adresse Lightning.",
+                "others see neither your nickname nor your Lightning address."))
+        when = time.strftime('%d/%m/%Y' if lang != 'en' else '%Y-%m-%d', time.localtime(st['created_at']))
+        out = ("<strong>✅ " + e(tr("Publié", "Published")) + "</strong> " + e(tr(f"le {when}", f"on {when}"))
+               + " · " + e(tr("pseudo", "nickname")) + " <strong>" + e(st.get('name') or '—') + "</strong> · Lightning <code>"
+               + e(st.get('lud16') or '—') + "</code> · "
+               + e(tr(f"trouvé sur {st['having']} serveur(s) sur {st['answered']}",
+                      f"found on {st['having']} of {st['answered']} server(s)")))
+        local = ((getattr(ident, 'name', '') or '').strip(), (getattr(ident, 'lud16', '') or '').strip())
+        if (local[0] and local[0] != st.get('name')) or (local[1] and local[1] != st.get('lud16')):
+            out += "<br>⚠️ " + e(tr(
+                "C’est différent de ce qui est enregistré ici. Pour le mettre à jour : activez ce profil, puis « Publier le profil sur Nostr ».",
+                "This differs from what is saved here. To update it: activate this profile, then “Publish profile on Nostr”."))
+        return out
+
+    def _zaps_check_published(self, ident_id: str, lang: str = "fr") -> None:
+        """Vérifie un seul compte (jamais plusieurs dans la même demande) et met la page à jour sans la recharger."""
+        ident = next((x for x in self.identity_store.identities if x.id == ident_id), None)
+        if ident is None:
+            return
+        states = self._zap_pub = getattr(self, '_zap_pub', None) or {}
+        if (states.get(ident_id) or {}).get('wait'):
+            return
+        states[ident_id] = {'wait': True}
+
+        def show():
+            js = ("(function(){var e=document.getElementById(" + json.dumps('pub-' + ident_id) + ");if(e)e.innerHTML="
+                  + json.dumps(self._zaps_pub_html(ident, lang)).replace('</', '<\\/') + ";})();")
+            for t in list(getattr(self, '_tabs', [])):
+                if str(getattr(t, '_internal_uri', '') or '').startswith('pb://zaps'):
+                    try:
+                        t.webview.run_javascript(js, None, None, None)
+                    except Exception:
+                        pass
+            return False
+
+        def work():
+            try:
+                from core import nostr_client as nc
+                st = nc.check_published(self.base_dir, ident.npub)
+            except Exception:
+                st = {'answered': 0}
+
+            def done():
+                states[ident_id] = st
+                show()
+                GLib.timeout_add(1500, show)      # si la page finissait encore de se charger
+                return False
+            GLib.idle_add(done)
+        show()
+        threading.Thread(target=work, daemon=True).start()
+
     def render_zaps_page(self, lang: str = "fr", query=None) -> str:
         from core.avatars import render_avatar_svg, DEFAULT_AVATAR_STYLE
         import urllib.parse as _u
@@ -5767,6 +5847,13 @@ function pbDonateCopy(id){
                     <div class='small muted'>Lightning : <code>{html.escape(lud16v or '—')}</code></div>
                   </div>
                   <div class='idactions'>{switch_btn}</div>
+                  <div class='idpub'>
+                    <div class='small' id='pub-{html.escape(it.id, quote=True)}' role='status' aria-live='polite'>{self._zaps_pub_html(it, lang)}</div>
+                    <div class='row' style='margin-top:6px'>
+                      <a class='btn smallbtn' href='pb://action/zaps-check?id={html.escape(_u.quote(it.id, safe=''), quote=True)}' aria-label="{html.escape(tr('Vérifier la publication de ', 'Check publication of ') + (getattr(it, 'name', '') or ''), quote=True)}">🔎 {html.escape(tr('Vérifier la publication', 'Check publication'))}</a>
+                      {f"""<a class='btn smallbtn' href='pb://backup/qr?id={html.escape(_u.quote(it.id, safe=''), quote=True)}' aria-label="{html.escape(tr('Copier sur mon téléphone : ', 'Copy to my phone: ') + (getattr(it, 'name', '') or ''), quote=True)}">📱 {html.escape(tr('Copier sur mon téléphone', 'Copy to my phone'))}</a>""" if (getattr(it, 'nsec', '') or '').strip() else ''}
+                    </div>
+                  </div>
                 </div>""")
             ident_cards.append(f"""
               <div class='row' style='margin-top:10px'>
@@ -5906,7 +5993,9 @@ function pbDonateCopy(id){
     .btn.smallbtn{{padding:6px 10px;font-size:13px}}
     .small{{font-size:13px;color:var(--muted)}}
     ul.links{{margin:8px 0 0 20px;padding:0}}
-    .idcard{{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid var(--border);border-radius:12px;margin:10px 0;background:var(--surface)}}
+    .idcard{{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:12px;border:1px solid var(--border);border-radius:12px;margin:10px 0;background:var(--surface)}}
+    .idcard .idmeta{{flex:1 1 260px}}
+    .idpub{{flex:1 0 100%;border-top:1px solid var(--border);padding-top:8px;overflow-wrap:anywhere}}
     .idcard.is-active{{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 10%, var(--surface))}}
     .avatar{{width:56px;height:56px;border-radius:14px;border:1px solid var(--border);background:var(--surface);flex:0 0 auto}}
     .avatar.ph{{background:var(--surface2)}}
@@ -10491,6 +10580,9 @@ document.addEventListener('play', function(e){
                     _zback(True, msg)
             except Exception as e:
                 _zback(False, str(e))
+            return
+        if action == 'zaps-check':
+            self._zaps_check_published((qs.get('id', [''])[0] or '').strip(), self._effective_lang() or 'fr')
             return
         if action == 'zaps-publish-profile':
             self._nostr_publish_profile_async()

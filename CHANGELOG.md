@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.8.1-beta — 2026-12-26
+
+- **Contacts :** la fiche de l'auteur (npub, e-mail, téléphone, adresse) est ajoutée une seule fois dans chaque profil ; elle peut être supprimée ou modifiée.
+- **Zaps :** chaque compte indique s'il est publié sur Nostr, avec le pseudo et l'adresse Lightning visibles par les autres. Seul le compte actif est vérifié automatiquement ; les autres le sont un par un, sur demande.
+- **Zaps :** bouton « Copier sur mon téléphone » sur chaque compte (QR de la clé), avec les étapes pour Private Browser Android.
+
 ## 0.8.0-beta — 2026-12-26
 
 - Images (`pb://images`) : albums (vrais dossiers), étiquettes, descriptions lues par les lecteurs d'écran, recherche, sélection multiple et visionneuse (zoom, rotation, diaporama, plein écran), sous Linux et Windows. Tout se fait au clavier.

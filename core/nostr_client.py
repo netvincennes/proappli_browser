@@ -797,6 +797,37 @@ def get_my_profile(base_dir: Path, pubhex: str) -> Dict[str, Any]:
     return prof
 
 
+def check_published(base_dir: Path, pubhex: str, timeout: float = 8.0) -> Dict[str, Any]:
+    """Demande aux relais si le profil public (kind 0) d'UN compte y est.
+
+    Un seul compte par appel, exprès : demander plusieurs comptes ensemble apprendrait aux relais
+    qu'ils appartiennent à la même personne.
+    """
+    pk = normalize_pubkey(pubhex)
+    filters = [{"kinds": [0], "authors": [pk], "limit": 1}]
+
+    async def run():
+        return await asyncio.gather(*[_query_one(u, filters, timeout=timeout) for u in PROFILE_RELAYS])
+    results = list(asyncio.run(run()))
+    answered = [r for r in results if r.get("ok")]
+    best: Dict[str, Any] = {}
+    having = 0
+    for r in answered:
+        evs = [e for e in r.get("events") or [] if e.get("kind") == 0 and str(e.get("pubkey") or "").lower() == pk]
+        having += bool(evs)
+        for e in evs:
+            if int(e.get("created_at") or 0) > int(best.get("created_at") or 0):
+                best = e
+    meta = _safe_profile_json(str(best.get("content") or "")) if best else {}
+    if best:
+        upsert_profile(base_dir, best)
+    return {
+        "found": bool(best), "having": having, "answered": len(answered), "asked": len(results),
+        "name": str(meta.get("display_name") or meta.get("name") or "").strip(),
+        "lud16": str(meta.get("lud16") or "").strip(), "created_at": int(best.get("created_at") or 0),
+    }
+
+
 def publish_profile_metadata(base_dir: Path, privhex: str, pubhex: str, metadata: Dict[str, Any], relays: Optional[List[str]] = None) -> Dict[str, Any]:
     """Publish Nostr kind 0 profile metadata (NIP-01). metadata is merged into existing profile."""
     existing = get_my_profile(base_dir, pubhex)
