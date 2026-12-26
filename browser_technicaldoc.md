@@ -351,3 +351,9 @@ python3 -m ui_linux.app
 - `ui_linux/media_ui.py` : `media_section()` (liste et lecteur), `pb://music?p=music/x.mp3`, `pb://videos?mine=1&p=videos/x.mp4`, et `download_folder(nom, privé)` pour le tri. Option `sort` dans `files.json`.
 - GTK : la lecture automatique avec du son demande une `WebsitePolicies(autoplay=ALLOW)`, donnée seulement aux pages internes chargées par `_tv_show`.
 - Qt : un fichier que la page ne sait pas lire (H.264, AAC…) passe par `_ui_media_play` (fenêtre Qt Multimedia, enchaînement compris).
+
+## Images
+
+- `core/pictures.py` : albums = dossiers de `monapp/images`. Étiquettes et descriptions dans `databases/images.json`, liées à une empreinte du contenu (renommer ou déplacer ne les perd pas).
+- `ui_linux/images_ui.py` : `pb://images?a=album|t=étiquette|q=mots|p=images/x.jpg` et actions `img-*`. Vignettes faites par `_ui_thumb` (GdkPixbuf ou QImageReader), servies par `core/media_server.py` avec `?px=`, gardées dans `profiles/default/thumbs`.
+- La rotation ne change que l'affichage. À venir : description automatique par une IA qui sait voir, version Android.

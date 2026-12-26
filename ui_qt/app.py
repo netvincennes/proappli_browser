@@ -440,6 +440,22 @@ class Host(gtkapp.PrivateBrowser):
 
     TV_IN_PAGE = False
 
+    def _ui_thumb(self, path: str, px: int) -> bytes:
+        from PySide6.QtCore import QSize
+        from PySide6.QtGui import QImageReader
+        r = QImageReader(path)
+        r.setAutoTransform(True)
+        size = r.size()
+        if size.isValid() and max(size.width(), size.height()) > px:
+            r.setScaledSize(size.scaled(QSize(px, px), Qt.AspectRatioMode.KeepAspectRatio))
+        im = r.read()
+        if im.isNull():
+            raise OSError(r.errorString())
+        out = QBuffer()
+        out.open(QIODevice.OpenModeFlag.WriteOnly)
+        im.save(out, *(('PNG',) if im.hasAlphaChannel() else ('JPEG', 84)))
+        return bytes(out.data())
+
     def _ui_media_play(self, items, start, video) -> bool:
         """MP3, MP4… : lus par Qt Multimedia, un fichier après l'autre."""
         self._tv_asked = object()
@@ -561,6 +577,7 @@ class Host(gtkapp.PrivateBrowser):
                 'downloads': self.render_downloads_page,
                 'books': self.render_books_page,
                 'files': self.render_files_page,
+                'images': self.render_images_page,
                 'tv': self.render_tv_page,
                 'text': self.render_text_page,
                 'update': self.render_update_page,

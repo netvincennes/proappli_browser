@@ -151,6 +151,7 @@ from core.privacy import clean_url  # noqa: E402
 from ui_linux.books_ui import BooksMixin  # noqa: E402
 from ui_linux.ask_ui import AskMixin  # noqa: E402
 from ui_linux.media_ui import MEDIA_CSS, MediaMixin  # noqa: E402
+from ui_linux.images_ui import ImagesMixin  # noqa: E402
 from ui_linux.files_ui import FilesMixin  # noqa: E402
 from ui_linux.tv_ui import HLS_JS, TvMixin  # noqa: E402
 from ui_linux.downloads_ui import DownloadsMixin  # noqa: E402
@@ -1136,6 +1137,10 @@ class BrowserTab:
             self.app.files_load(self, u)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul == "pb://images" or ul.startswith("pb://images?"):
+            self.app.images_load(self, u)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
         if ul == "pb://books" or ul.startswith("pb://books?"):
             self.app.books_load(self, u)
             GLib.idle_add(self.app.sync_url_entry, self)
@@ -1444,7 +1449,7 @@ class AskPanel:
         self.view.grab_focus()
 
 
-class PrivateBrowser(TvMixin, MediaMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
+class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -2962,6 +2967,7 @@ class PrivateBrowser(TvMixin, MediaMixin, AskMixin, FilesMixin, BooksMixin, Text
                 + link('weather', 'pb://weather')
                 + link('files', 'pb://files')
                 + link('books', 'pb://books')
+                + link('images', 'pb://images')
                 + link('music', 'pb://music')
                 + link('play', 'pb://play')
                 + link('mail', 'pb://mail')
@@ -4568,6 +4574,7 @@ class PrivateBrowser(TvMixin, MediaMixin, AskMixin, FilesMixin, BooksMixin, Text
         add_item(m_view, "Mes fichiers : liens, projets, recherche (Ctrl+Maj+E)", lambda: self.open_url('pb://files'))
         add_item(m_view, "Carnet IA : questions, résumés, quiz, podcast (Ctrl+Maj+I)", lambda: self.toggle_ask(True))
         add_item(m_view, "Livres : chercher, lire, écouter (Ctrl+Maj+B)", lambda: self.open_url('pb://books'))
+        add_item(m_view, "Images : albums, étiquettes, diaporama", lambda: self.open_url('pb://images'))
         add_item(m_view, "Page musique (radios)", lambda: self.open_url('pb://music'))
         add_item(m_view, "Page jeux (Play)", lambda: self.open_url('pb://play'))
         add_item(m_view, "Page messagerie (Mail)", lambda: self.open_url('pb://mail'))
@@ -10191,7 +10198,7 @@ document.addEventListener('play', function(e){
             return
         if self.handle_tv_action(action, qs):
             return
-        if self.handle_media_action(action, qs):
+        if self.handle_media_action(action, qs) or self.handle_images_action(action, qs):
             return
         if self.handle_ask_action(action, qs):
             return

@@ -11,7 +11,6 @@ from core import media_server as MS, userfiles as UF
 from core.books import esc
 from core.downloads import RISKY_SUFFIXES
 
-IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.tif', '.tiff', '.avif', '.heic'}
 DOCUMENTS = {'.pdf', '.doc', '.docx', '.odt', '.rtf', '.xls', '.xlsx', '.ods', '.csv', '.ppt', '.pptx', '.odp', '.md', '.txt'}
 CSP = "default-src 'none'; img-src data:; media-src http://127.0.0.1:*; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
 MEDIA_CSS = """
@@ -72,7 +71,7 @@ class MediaMixin:
         """Dossier d'un téléchargement selon son type ; « Téléchargements » pour le reste et pour la navigation privée."""
         from ui_linux.updates_ui import _downloads_dir
         suffix = Path(name).suffix.lower()
-        kind = ('music' if suffix in MS.AUDIO else 'videos' if suffix in MS.VIDEO else 'images' if suffix in IMAGES else 'books' if suffix == '.epub' else 'documents' if suffix in DOCUMENTS else '')
+        kind = ('music' if suffix in MS.AUDIO else 'videos' if suffix in MS.VIDEO else 'images' if suffix in MS.IMAGE else 'books' if suffix == '.epub' else 'documents' if suffix in DOCUMENTS else '')
         if private or not kind or suffix in RISKY_SUFFIXES or UF.read_config(self.base_dir).get('sort') is False or not UF.available(self.base_dir):
             return _downloads_dir()
         folder = UF.app_dir(self.base_dir) / kind

@@ -2,6 +2,10 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## À venir (non publié)
+
+- Images (`pb://images`) : albums (vrais dossiers), étiquettes, descriptions lues par les lecteurs d'écran, recherche, sélection multiple et visionneuse (zoom, rotation, diaporama, plein écran), sous Linux et Windows. Tout se fait au clavier.
+
 ## 0.7.1-beta — 2026-12-25
 
 - TV en direct : les langues, les thèmes et les listes « Monde » ne montrent plus que les chaînes des pays proposés. Ces listes gardent les langues principales : français, anglais, allemand, espagnol, italien, portugais, néerlandais, russe, hébreu et langues des Philippines. La page d'un pays montre toutes les langues d'Europe.

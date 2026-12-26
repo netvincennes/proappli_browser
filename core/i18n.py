@@ -37,6 +37,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
     "nav.weather": {"fr": "Météo", "en": "Weather"},
     "nav.files": {"fr": "Mes fichiers", "en": "My files"},
     "nav.books": {"fr": "Livres", "en": "Books"},
+    "nav.images": {"fr": "Images", "en": "Images"},
     "nav.music": {"fr": "Musique", "en": "Music"},
     "nav.play": {"fr": "Jeux", "en": "Games"},
     "nav.mail": {"fr": "Mail", "en": "Mail"},

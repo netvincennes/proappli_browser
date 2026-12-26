@@ -1,6 +1,6 @@
-"""Musique et vidéos du dossier de l'utilisateur, servies au lecteur du navigateur seulement.
+"""Musique, vidéos et images du dossier de l'utilisateur, servies au lecteur du navigateur seulement.
 
-Écoute sur 127.0.0.1, adresse avec un jeton secret, et uniquement les sons et vidéos du dossier proappli."""
+Écoute sur 127.0.0.1, adresse avec un jeton secret, et uniquement les sons, vidéos et images du dossier proappli."""
 from __future__ import annotations
 
 import os
@@ -15,7 +15,10 @@ from core import userfiles as UF
 
 AUDIO = {'.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.wav': 'audio/wav', '.flac': 'audio/flac'}
 VIDEO = {'.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.ogv': 'video/ogg', '.mkv': 'video/x-matroska', '.mov': 'video/quicktime', '.avi': 'video/x-msvideo'}
-TYPES = {**AUDIO, **VIDEO}
+IMAGE = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.bmp': 'image/bmp',
+         '.avif': 'image/avif', '.tif': 'image/tiff', '.tiff': 'image/tiff', '.heic': 'image/heic'}
+CONVERT = {'.tif', '.tiff', '.heic'}         # formats que les navigateurs n'affichent pas
+TYPES = {**AUDIO, **VIDEO, **IMAGE}
 KINDS = {'music': AUDIO, 'videos': VIDEO}
 MAX = 1000
 
@@ -42,6 +45,7 @@ def library(base_dir, kind: str, also: str = '') -> list[dict]:
 class MediaServer:
     def __init__(self, base_dir):
         self.base_dir, self.token, self._srv = base_dir, secrets.token_urlsafe(24), None
+        self.convert = None             # convert(chemin, côté maximal) -> image réduite en PNG ou JPEG
 
     def url(self, rel: str) -> str:
         if self._srv is None:
@@ -71,6 +75,22 @@ class MediaServer:
             def do_GET(self):
                 self._serve(True)
 
+            def _small(self, path, px, body):
+                try:
+                    data = outer.convert(path, px)
+                except Exception:               # image abîmée ou format inconnu
+                    return self._none(415)
+                self.send_response(200)
+                self.send_header('Content-Type', 'image/png' if data[:4] == b'\x89PNG' else 'image/jpeg')
+                self.send_header('Content-Length', str(len(data)))
+                self.send_header('Cache-Control', 'private, max-age=3600')
+                self.end_headers()
+                if body:
+                    try:
+                        self.wfile.write(data)
+                    except OSError:
+                        self.close_connection = True
+
             def _serve(self, body):
                 token, _, rel = urlsplit(self.path).path.lstrip('/').partition('/')
                 host = f'127.0.0.1:{self.server.server_port}'
@@ -79,6 +99,9 @@ class MediaServer:
                 try:
                     path = UF.resolve(outer.base_dir, unquote(rel))
                     kind = TYPES[path.suffix.lower()]
+                    px = re.fullmatch(r'px=(\d{2,4})', urlsplit(self.path).query)
+                    if px and kind.startswith('image/') and outer.convert:
+                        return self._small(path, int(px[1]), body)
                     f = open(path, 'rb')
                 except (OSError, KeyError):
                     return self._none(404)
@@ -100,6 +123,7 @@ class MediaServer:
                     self.send_header('Content-Length', str(last - first + 1))
                     self.send_header('X-Content-Type-Options', 'nosniff')
                     self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Content-Security-Policy', 'sandbox')          # un SVG ne lance aucun programme
                     if code == 206:
                         self.send_header('Content-Range', f'bytes {first}-{last}/{size}')
                     self.end_headers()

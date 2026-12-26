@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from gi.repository import GLib
 
 from core import ai, bookmarks as BM, userfiles as UF
+from core.media_server import IMAGE
 from core.books import BOOK_SUFFIXES, esc
 from core.downloads import RISKY_SUFFIXES
 from core.memory import HTML_SUFFIXES, TEXT_SUFFIXES, Memory, snippet
@@ -306,6 +307,8 @@ class FilesMixin:
                 self.books_open_file(path)
         elif self.is_quiz(path):
             self.open_url_in_new_tab('pb://quiz?' + urlencode({'p': rel}))
+        elif rel.startswith('images/') and suffix in IMAGE:
+            self.open_url_in_new_tab('pb://images?' + urlencode({'p': rel}))
         elif self.media_page(rel):
             self.open_url_in_new_tab(self.media_page(rel))
         elif suffix in TEXT_SUFFIXES:
@@ -557,6 +560,8 @@ class FilesMixin:
         acts = []
         if links:
             acts.append(self._book_btn('uf-openall?p=' + here, tr('Ouvrir tous ces liens', 'Open all these links')))
+        if parts and parts[0] == 'images':
+            acts.append(f"<a class='btn main' href='{esc_url('pb://images' + ('?' + urlencode({'a': rel[7:]}) if rel[7:] else ''))}'>🖼 {esc(tr('Voir les images', 'View images'))}</a>")
         if rel in ('music', 'videos') and rows:
             acts.append(f"<a class='btn main' href='{'pb://music' if rel == 'music' else 'pb://videos?mine=1'}'>▶ {esc(tr('Écouter', 'Listen') if rel == 'music' else tr('Regarder', 'Watch'))}</a>")
         if rel and rel != 'bookmarks' and parts[0] != 'bookmarks':
