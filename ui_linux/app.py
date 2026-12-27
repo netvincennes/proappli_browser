@@ -127,6 +127,7 @@ NIP07_SHARED_HOSTS = {'proappli.com', 'www.proappli.com'}
 # profil, contacts, suppression, liste de relais, messages privés.
 NIP07_ALWAYS_CONFIRM_KINDS = {0, 3, 4, 5, 14, 1059, 10002, 13194}
 
+from core import linktext  # noqa: E402
 from core.adblock import rules_json  # noqa: E402
 from core.blocker import Blocker, domain_from_url, load_list_file, save_list_file  # noqa: E402
 from core.bookmarks import add_bookmark, as_dicts, bookmarks_path, dissolve_folder, load_bookmarks, move_bookmark, remove_bookmark, update_bookmark  # noqa: E402
@@ -428,6 +429,8 @@ class BrowserTab:
         self.webview.connect("decide-policy", self._on_decide_policy)
         self.webview.connect("create", self._on_create)
         self.webview.connect("context-menu", self._on_context_menu)
+        self.webview.connect("mouse-target-changed", lambda _v, hit, _m: self.app.show_link(hit.get_link_uri() if hit.context_is_link() else ''))
+        self.webview.connect("leave-notify-event", lambda *_a: self.app.show_link('') or False)
         self.webview.connect("resource-load-started", self._on_resource_load_started)
         try:
             self.webview.connect("run-file-chooser", self._on_run_file_chooser)
@@ -1427,6 +1430,8 @@ class AskPanel:
         app._apply_text_settings(s)
         self.view.connect('decide-policy', self._policy)
         self.view.connect('context-menu', lambda *_a: False)
+        self.view.connect('mouse-target-changed', lambda _v, hit, _m: app.show_link(hit.get_link_uri() if hit.context_is_link() else ''))
+        self.view.connect('leave-notify-event', lambda *_a: app.show_link('') or False)
         self.box = Gtk.ScrolledWindow()
         self.box.add(self.view)
         self.box.show_all()
@@ -3887,6 +3892,18 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
             self.content_overlay.set_overlay_pass_through(self.fs_exit_revealer, True)
         except Exception:
             pass
+        # Adresse du lien survolé, en bas de la page : on voit où il mène avant de cliquer.
+        self.link_label = Gtk.Label()
+        self.link_label.set_name('pb-link')
+        self.link_label.set_ellipsize(3)            # Pango.EllipsizeMode.END : fenêtre très étroite
+        self.link_label.set_valign(Gtk.Align.END)
+        self.link_label.set_halign(Gtk.Align.START)
+        self.link_label.set_no_show_all(True)
+        css = Gtk.CssProvider()
+        css.load_from_data(b"#pb-link{background:#1b2a4a;color:#fff;padding:4px 10px;font-size:13px}")
+        self.link_label.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.content_overlay.add_overlay(self.link_label)
+        self.content_overlay.set_overlay_pass_through(self.link_label, True)
         main_h.pack_start(self.content_overlay, True, True, 0)
         self._refresh_sidebar()
 
@@ -12530,6 +12547,22 @@ document.addEventListener('play', function(e){
                 tab.webview.set_zoom_level(z)
         except Exception:
             pass
+
+    def show_link(self, url: str) -> None:
+        """Montre l'adresse du lien survolé ; '' la cache. La bulle s'écarte si la souris est à sa place."""
+        label = getattr(self, 'link_label', None)
+        if label is None:
+            return
+        before, site, after = linktext.shown(url, self._effective_lang() or 'fr')
+        if not before:
+            label.hide()
+            return
+        mark = GLib.markup_escape_text
+        label.set_markup(f'<span foreground="#ffffff">{mark(before)}<b>{mark(site)}</b>{mark(after)}</span>')     # le thème impose sa couleur aux textes
+        x, y = self.content_overlay.get_pointer()
+        near = y > self.content_overlay.get_allocated_height() - 60 and x < self.content_overlay.get_allocated_width() / 2
+        label.set_halign(Gtk.Align.END if near else Gtk.Align.START)
+        label.show()
 
     def _announce(self, text: str):
         """Message court dans la barre d'état (zoom, etc.)."""

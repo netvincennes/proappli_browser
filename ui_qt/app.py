@@ -13,6 +13,7 @@ téléchargements, réglages graphiques, envoi vers un écran.
 """
 from __future__ import annotations
 
+import html
 import json
 import os
 import sys
@@ -29,7 +30,7 @@ gi_stub.install()
 
 from PySide6.QtCore import QBuffer, QByteArray, QEvent, QFile, QIODevice, QLockFile, QMarginsF, QObject, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
-from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPageLayout, QPageSize, QShortcut  # noqa: E402
+from PySide6.QtGui import QAction, QCursor, QDesktopServices, QIcon, QKeySequence, QPageLayout, QPageSize, QShortcut  # noqa: E402
 from PySide6.QtWebEngineCore import (  # noqa: E402
     QWebEngineDownloadRequest,
     QWebEnginePage,
@@ -72,7 +73,7 @@ geo_qt.install()   # position : service du système (Windows) au lieu de GeoClue
 from ui_linux.passwords_ui import PASSWORDS_JS  # noqa: E402
 from ui_linux.updates_ui import _downloads_dir  # noqa: E402
 from core import downloads as dlmod  # noqa: E402
-from core import __version__  # noqa: E402
+from core import __version__, linktext  # noqa: E402
 from core import launch, tomd  # noqa: E402
 
 
@@ -699,6 +700,7 @@ class Page(QWebEnginePage):
     def __init__(self, profile, window: 'MainWindow', parent=None):
         super().__init__(profile, parent)
         self.window = window
+        self.linkHovered.connect(window.show_link)
 
     def acceptNavigationRequest(self, url: QUrl, nav_type, is_main_frame: bool) -> bool:
         NT = QWebEnginePage.NavigationType
@@ -919,6 +921,7 @@ class AskPage(QWebEnginePage):
     def __init__(self, window: 'MainWindow', parent=None):
         super().__init__(window.profile, parent)
         self.window = window
+        self.linkHovered.connect(window.show_link)
 
     def acceptNavigationRequest(self, url: QUrl, nav_type, is_main_frame: bool) -> bool:
         u = url.toString()
@@ -1114,6 +1117,13 @@ class MainWindow(QMainWindow):
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.currentChanged.connect(lambda _i: self._sync_address())
         self.setCentralWidget(self.tabs)
+        # Adresse du lien survolé, en bas de la page : on voit où il mène avant de cliquer.
+        self.link_label = QLabel(self.tabs)
+        self.link_label.setTextFormat(Qt.TextFormat.RichText)
+        self.link_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.link_label.setStyleSheet('background:#1b2a4a;color:#fff;padding:4px 10px;font-size:13px')
+        self.link_label.hide()
+        self.tabs.currentChanged.connect(lambda _i: self.show_link(''))
 
         bar = QToolBar('Navigation')
         bar.setMovable(False)
@@ -1523,6 +1533,22 @@ class MainWindow(QMainWindow):
         return False
 
     # --- plein écran, impression, état ---
+    def show_link(self, url: str) -> None:
+        """Montre l'adresse du lien survolé ; '' la cache. La bulle s'écarte si la souris est à sa place."""
+        before, site, after = linktext.shown(url, self.host._effective_lang() or 'fr')
+        label = self.link_label
+        if not before:
+            label.hide()
+            return
+        label.setText(f'{html.escape(before)}<b>{html.escape(site)}</b>{html.escape(after)}')
+        label.adjustSize()
+        label.resize(min(label.width(), self.tabs.width()), label.height())
+        spot, top = self.tabs.mapFromGlobal(QCursor.pos()), self.tabs.height() - label.height()
+        near = spot.y() > top - 30 and spot.x() < self.tabs.width() / 2
+        label.move(self.tabs.width() - label.width() if near else 0, top)
+        label.show()
+        label.raise_()
+
     def set_fullscreen(self, on: bool) -> None:
         self.host._fs_mode = on
         for w in self.findChildren(QToolBar):

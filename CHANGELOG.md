@@ -2,11 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## À venir (non publié)
+## 0.9.0-beta — 2026-12-28
 - **IA intégrée :** un bouton « Installer l'IA » suffit, il n'y a plus besoin d'installer Ollama. Elle fonctionne ensuite sans Internet.
 - **La même IA pour Private Browser et Proappli Office :** téléchargée une seule fois, chargée une seule fois en mémoire.
 - La recherche par le sens s'installe aussi sans Ollama ; rien n'est à recalculer.
 - Ollama, votre serveur et OpenRouter restent possibles.
+- **Sécurité :** l'adresse d'un lien survolé s'affiche en bas de la page, avec le vrai nom du site en gras, avant de cliquer.
 
 ## 0.8.5-beta — 2026-12-27
 
