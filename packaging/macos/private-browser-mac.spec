@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(SPECPATH).resolve().parents[1]
 ARCH = platform.machine()                                  # arm64 ou x86_64
-MIN_MACOS = os.environ.get('PB_MIN_MACOS') or ('14.0' if ARCH == 'arm64' else '12.0')
+MIN_MACOS = os.environ.get('PB_MIN_MACOS') or ('15.0' if ARCH == 'arm64' else '12.0')
 VERSION = re.search(r'__version__ = "(.+)"', (ROOT / 'core/__init__.py').read_text(encoding='utf-8')).group(1)
 SHORT = re.match(r'[\d.]+', VERSION).group(0)              # Apple n'accepte que des chiffres : 0.8.4-beta -> 0.8.4
 
