@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.8.4-beta — 2026-12-27
+
+- Accueil : demande de soutien discrète, avec don par carte (Stripe), soutien mensuel ou bitcoin. Elle n'apparaît qu'après 3 jours ; « Plus tard » la cache 30 jours, « J'ai déjà donné » un an. Jamais en navigation privée.
+- « À propos » et « Soutenir » présentent les services de l'Espace Informatique de Vincennes, qui crée le navigateur (texte local, sans suivi).
+
 ## 0.8.3-beta — 2026-12-27
 
 - Carnet IA : « Créer un cours, un podcast, un plan… » ouvre toujours l'Atelier, même sans page web affichée, et revient à son onglet s'il est déjà ouvert.

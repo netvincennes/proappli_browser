@@ -1085,7 +1085,7 @@ class BrowserTab:
         if ul.startswith("pb://about"):
             lang = "en" if "lang=en" in ul else "fr"
             self._internal_uri = f"pb://about?lang={lang}"
-            self.webview.load_html(self.app.render_about_page(lang=lang, credits="credits=1" in ul), None)
+            self.webview.load_html(self.app.render_about_page(lang=lang, credits="credits=1" in ul, company="entreprise=1" in ul), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul == "pb://backup" or ul.startswith("pb://backup?"):
@@ -2939,13 +2939,13 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
 
     def _local_footer(self, lang=None) -> str:
         lang = normalize_lang(lang or getattr(self.settings, 'language', None) or 'fr')
-        text = "Merci à l'Espace Informatique de Vincennes pour ce projet open source."
+        text = "Créé par l'Espace Informatique de Vincennes : dépannage, formation, sites web"
         if lang == "en":
-            text = "Thanks to Espace Informatique de Vincennes for this open-source project."
+            text = "Made by Espace Informatique de Vincennes: IT support, training, websites"
         donate = "Soutenir le projet" if lang != "en" else "Support the project"
         return (f"<footer class='pb-footer' style='margin-top:24px;padding-top:10px;border-top:1px solid var(--border);font-size:11px;color:var(--muted);text-align:center'>"
                 f"<a href='pb://donate' style='color:var(--accent);text-decoration:none'>{html.escape(donate)}</a>"
-                f" · {html.escape(text)}</footer>")
+                f" · <a href='pb://about?lang={lang}&amp;entreprise=1' style='color:inherit'>{html.escape(text)}</a></footer>")
 
     # Pour les modules partagés : « from ui_linux.app import … » chargerait une deuxième copie du programme
     # (lancé par python -m, il s'appelle __main__), avec un autre jeton : toutes les actions seraient refusées.
@@ -4862,6 +4862,49 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
         self._save_settings_quiet()
         self._message("Home page set", f"Home page is now:\n{self.settings.home_url}")
 
+    SUPPORT_FIRST, SUPPORT_LATER, SUPPORT_DONE = 3 * 86400, 30 * 86400, 365 * 86400
+
+    def support_banner_html(self, lang: str) -> str:
+        """Demande de soutien sur l'accueil : jamais les 3 premiers jours, ni en navigation privée."""
+        s = self.settings
+        if getattr(s, 'private_mode', False):
+            return ''
+        now = int(time.time())
+        due = int(getattr(s, 'support_next', 0) or 0)
+        if not due:
+            s.support_next = now + self.SUPPORT_FIRST
+            self._save_settings_quiet()
+            return ''
+        if now < due:
+            return ''
+
+        def tr(fr, en):
+            return html.escape(en if lang == 'en' else fr)
+
+        import re as _re
+        card = (getattr(s, 'donation_card_url', '') or '').strip()
+        give = ''
+        if _re.match(r"^https://[^\s'\"<>]+$", card):
+            give = (f"<a class='sup-btn main' href='{html.escape(card, quote=True)}' rel='noopener'>"
+                    + tr('Faire un don par carte', 'Donate by card') + "</a>")
+        return ("<section class='support' aria-label='" + tr('Soutenir le projet', 'Support the project') + "'><p><strong>"
+                + tr('Private Browser est gratuit et sans publicité.', 'Private Browser is free and has no ads.') + "</strong> "
+                + tr('S’il vous est utile, un petit don nous aide à continuer.', 'If you find it useful, a small donation helps us keep going.')
+                + "</p><div class='sup-row'>" + give
+                + "<a class='sup-btn' href='pb://donate'>" + tr('Chaque mois ou en bitcoin', 'Monthly or in bitcoin') + "</a>"
+                + "<a class='sup-btn quiet' href='pb://action/support-later'>" + tr('Plus tard', 'Later') + "</a>"
+                + "<a class='sup-btn quiet' href='pb://action/support-done'>" + tr('J’ai déjà donné', 'I already donated') + "</a>"
+                + "</div></section>")
+
+    def handle_support_action(self, action: str) -> bool:
+        if action not in ('support-later', 'support-done'):
+            return False
+        self.settings.support_next = int(time.time()) + (self.SUPPORT_DONE if action == 'support-done' else self.SUPPORT_LATER)
+        if not getattr(self.settings, 'private_mode', False):
+            self._save_settings_quiet()
+        self.open_url('pb://home')
+        return True
+
     def render_home_page(self) -> str:
         lang = self._effective_lang()
         bookmarks = load_bookmarks(self.base_dir)
@@ -4911,6 +4954,12 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
 .add-fav input{margin:0}
 .add-fav label{font-size:12px;color:var(--muted);display:block;margin:0 0 4px}
 .add-fav button{margin:0;padding:10px 14px}
+.support{background:var(--surface);border:1px solid var(--accent);border-radius:12px;padding:12px 14px;margin:0 0 16px}
+.support p{margin:0 0 10px;line-height:1.45}
+.sup-row{display:flex;gap:8px;flex-wrap:wrap}
+.sup-btn{padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);text-decoration:none;font-weight:600;font-size:14px}
+.sup-btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+.sup-btn.quiet{background:transparent;border-color:transparent;font-weight:400;text-decoration:underline}
 .home-note{margin-top:18px;color:var(--muted);font-size:13px}
 """
 
@@ -4932,6 +4981,7 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
       <select name='engine' aria-label='""" + html.escape(i18n_t(lang,'home.engine_label'), quote=True) + """' title='""" + html.escape(i18n_t(lang,'home.engine_label'), quote=True) + """' onchange='this.form.submit()'>""" + engine_opts_html + """</select>
       <button type='submit'>""" + html.escape(i18n_t(lang,'home.search_button')) + """</button>
     </form>
+    """ + self.support_banner_html(lang) + """
 
     <div class='box'>
       <h2 style='margin-bottom:6px'>""" + html.escape(i18n_t(lang,'home.bookmarks')) + """</h2>
@@ -5504,6 +5554,7 @@ code{{background:var(--surface2);padding:8px 10px;border-radius:8px;word-break:b
         lud16 = (getattr(self.settings, "donation_lud16", "") or "").strip()
         npub = (getattr(self.settings, "donation_npub", "") or "").strip()
         import re as _re
+        from core import company
 
         def _https(v):
             v = (v or "").strip()
@@ -5710,6 +5761,7 @@ function pbDonateCopy(id){
     </ul>
     <p class="note" style="margin-top:10px">{html.escape(tr('Merci ! Chaque petit don aide concrètement le projet.', 'Thank you! Every small donation concretely helps the project.'))}</p>
   </div>
+  {company.html_box(lang, 'card')}
   {self._local_footer(lang)}
 </div>
 {copy_js}
@@ -8581,12 +8633,15 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 {self._local_footer(lang)}
 </div></body></html>"""
 
-    def render_about_page(self, lang: str = "fr", credits: bool = False) -> str:
+    def render_about_page(self, lang: str = "fr", credits: bool = False, company: bool = False) -> str:
         lang = "en" if lang == "en" else "fr"
         common_style = self._page_style()
         from core.credits import html_box
-        credits_box = html_box(lang)
+        from core import company as firm
+        credits_box = firm.html_box(lang) + html_box(lang)
         go = "<script>document.getElementById('credits').scrollIntoView();</script>" if credits else ""
+        if company:
+            go = "<script>document.getElementById('entreprise').scrollIntoView();</script>"
         if lang == "en":
             body = f"""<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>About Private Browser</title>{common_style}</head><body><div class='wrap'>
@@ -10289,7 +10344,7 @@ document.addEventListener('play', function(e){
             return
         action = (parsed.path or '').lstrip('/')
         qs = parse_qs(parsed.query or '')
-        if self.handle_update_action(action, qs):
+        if self.handle_update_action(action, qs) or self.handle_support_action(action):
             return
         if self.handle_passwords_action(action, qs):
             return

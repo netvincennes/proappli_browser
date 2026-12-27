@@ -71,6 +71,7 @@ class Settings:
         ["5", "https://buy.stripe.com/9B68wPbGn09mfMKgvD9sk06"],
         ["10", "https://buy.stripe.com/5kQbJ1cKr5tGfMKgvD9sk07"],
     ])
+    support_next: int = 0  # date (secondes) à partir de laquelle l'accueil propose de soutenir le projet ; 0 = pas encore fixée
     donation_portal_url: str = "https://billing.stripe.com/p/login/cNi6oHbGn9JW7ge93b9sk00"  # gérer / arrêter
     language: str = "auto"  # auto|fr|en (extensible)
     onboarding_done: bool = False  # assistant de démarrage affiché ?
