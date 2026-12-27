@@ -18,6 +18,7 @@ Private Browser est distribué sous **GPL-3.0-or-later**. Il utilise ou distribu
 | FFmpeg (build LGPL de BtbN) | LGPL-3.0-or-later | installeur Windows (`bin/ffmpeg.exe`) et `bin/ffmpeg` facultatif sous Linux | https://ffmpeg.org/download.html · https://github.com/BtbN/FFmpeg-Builds |
 | FFmpeg 8.1.4 (sans composant GPL) et LAME 3.100 | LGPL-2.1-or-later ; LGPL-2.0-or-later (LAME) | application Mac (`bin/ffmpeg`, `bin/ffprobe`), fabriqués par `packaging/macos/build_tools.sh` | https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz · https://lame.sourceforge.io |
 | yt-dlp et yt-dlp-ejs | Unlicense (yt-dlp-ejs : avec éléments MIT et ISC) | application Mac (`Contents/MacOS/yt-dlp`) | https://github.com/yt-dlp/yt-dlp · https://github.com/yt-dlp/ejs |
+| certifi (certificats racine de Mozilla) | MPL-2.0 | application Mac (`certifi/cacert.pem`) | https://github.com/certifi/python-certifi |
 | quickjs-ng 0.19.0 | MIT | application Mac (`bin/qjs`, utilisé par yt-dlp) | https://github.com/quickjs-ng/quickjs |
 | Qt 6 / Qt WebEngine (Chromium) | LGPL-3.0 (Qt) ; licences BSD et autres (Chromium) | installeur Windows (version Qt) | https://download.qt.io/official_releases/qt/ · https://chromium.googlesource.com |
 | PySide6 | LGPL-3.0 | installeur Windows (version Qt) | https://code.qt.io/cgit/pyside/pyside-setup.git |

@@ -222,8 +222,10 @@ def prepare_env() -> None:
         return
     # Le Python de fabrication cherche ses certificats dans un dossier qui n'existe pas sur les autres Mac :
     # sans cette ligne, toutes les connexions https faites hors du moteur web échouent.
-    if not os.environ.get('SSL_CERT_FILE') and os.path.isfile('/etc/ssl/cert.pem'):
-        os.environ['SSL_CERT_FILE'] = '/etc/ssl/cert.pem'
+    # Ceux de l'application (certifi) d'abord : ceux d'un vieux macOS ne sont plus mis à jour.
+    for ca in (os.path.join(getattr(sys, '_MEIPASS', ''), 'certifi', 'cacert.pem'), '/etc/ssl/cert.pem'):
+        if not os.environ.get('SSL_CERT_FILE') and os.path.isfile(ca):
+            os.environ['SSL_CERT_FILE'] = ca
     own = [str(Path(sys.executable).parent), str(Path(getattr(sys, '_MEIPASS', '')) / 'bin')]      # yt-dlp ; ffmpeg, ffprobe, qjs
     path = [p for p in os.environ.get('PATH', '/usr/bin:/bin').split(':') if p and p not in own]
     os.environ['PATH'] = ':'.join(own + path + [p for p in ('/opt/homebrew/bin', '/usr/local/bin') if p not in path])
@@ -317,8 +319,9 @@ def check_app(url: str) -> int:
     except OSError as e:
         print('sans le réglage des certificats : https échoue', repr(e)[:160])
     print('certificats de Python :', ssl.get_default_verify_paths().openssl_cafile, '| réglage :', kept)
-    if kept:
-        os.environ['SSL_CERT_FILE'] = kept
+    assert kept and kept.endswith('certifi/cacert.pem'), kept
+    os.environ['SSL_CERT_FILE'] = kept
+    urllib.request.install_opener(None)         # sinon urllib garde les certificats de la première connexion
     print('mises à jour :', updates.install_kind(), updates.fetch_manifest().version, bundle())
     print('outils :', videos.ffmpeg_path(), shutil.which('ffprobe'), videotext.ytdlp())
     assert '.app/' in videos.ffmpeg_path() and '.app/' in videotext.ytdlp()

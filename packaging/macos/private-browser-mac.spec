@@ -5,6 +5,8 @@ import platform
 import re
 from pathlib import Path
 
+import certifi
+
 ROOT = Path(SPECPATH).resolve().parents[1]
 ARCH = platform.machine()                                  # arm64 ou x86_64
 MIN_MACOS = os.environ.get('PB_MIN_MACOS') or ('15.0' if ARCH == 'arm64' else '12.0')
@@ -26,6 +28,7 @@ a = Analysis(
         (str(ROOT / 'ui_linux/icons'), 'ui_linux/icons'),
         (str(ROOT / 'packaging/windows/.installed'), '.'),
         (str(ROOT / 'LICENSE'), '.'),
+        (certifi.where(), 'certifi'),
         *((str(TOOLS / n), 'bin') for n in ('FFMPEG-LICENSE.txt', 'QUICKJS-LICENSE.txt')),
         (str(ROOT / 'README.md'), '.'),
         (str(ROOT / 'THIRD_PARTY_LICENSES.md'), '.'),
