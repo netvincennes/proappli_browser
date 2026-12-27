@@ -26,6 +26,23 @@ def run(*a, **k):
     return r.stdout + r.stderr
 
 
+def opened_then_closed():
+    """L'application s'ouvre (machine lente comprise), puis il n'en reste plus aucune copie."""
+    def alive():
+        return subprocess.run(['pgrep', '-x', 'PrivateBrowser'], capture_output=True).returncode == 0
+    end = time.time() + 90
+    while not alive():
+        assert time.time() < end, 'l’application ne s’est pas ouverte'
+        time.sleep(0.5)
+    time.sleep(8)
+    assert alive(), 'l’application s’est refermée toute seule'
+    subprocess.run(['pkill', '-x', 'PrivateBrowser'])
+    end = time.time() + 30
+    while alive():
+        assert time.time() < end, 'l’application ne se ferme pas'
+        time.sleep(0.5)
+
+
 # ffmpeg : licence, aucune bibliothèque extérieure au système
 conf = run(tools / 'ffmpeg', '-version')
 assert '--enable-gpl' not in conf and '--enable-nonfree' not in conf and 'libmp3lame' in conf, conf
@@ -79,21 +96,13 @@ assert (old / 'Contents/ancienne').exists(), 'remplacée avant la fermeture'
 assert job.wait(60) == 0
 assert not (old / 'Contents/ancienne').exists() and not got.exists() and [p.name for p in apps.iterdir()] == ['Private Browser.app']
 run('codesign', '--verify', '--deep', '--strict', old)
-for _ in range(40):
-    if subprocess.run(['pgrep', '-f', str(old / 'Contents/MacOS/PrivateBrowser')], capture_output=True).returncode == 0:
-        break
-    time.sleep(1)
-else:
-    raise SystemExit('la nouvelle version ne s’est pas ouverte')
-time.sleep(5)
-subprocess.run(['pkill', '-f', str(old / 'Contents/MacOS/PrivateBrowser')])
+opened_then_closed()
 print('OK mise à jour remplacée et relancée')
 
 # Échec de l'échange : l'ancienne application revient
 job = macos.swap_after_exit(apps / 'absente.app', t / 'absent.dmg', old, 999999)
 assert job.wait(60) == 2 and (old / 'Contents/MacOS/PrivateBrowser').exists()
-time.sleep(4)
-subprocess.run(['pkill', '-f', str(old / 'Contents/MacOS/PrivateBrowser')])
+opened_then_closed()
 print('OK retour à l’ancienne version\nTESTS APPLICATION OK')
 sys.stdout.flush()
 os._exit(0)
