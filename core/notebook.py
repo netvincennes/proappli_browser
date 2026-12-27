@@ -16,7 +16,7 @@ import wave
 from datetime import date
 from pathlib import Path
 
-from core import ai, speech, tomd
+from core import ai, macos, speech, tomd
 
 PART = 4200         # caractères lus d'un coup par l'IA
 PARTS = 4           # au plus : au-delà, un PC modeste met trop longtemps
@@ -327,6 +327,10 @@ def _say(text: str, voice: str, lang: str, out: str) -> float:
         low = 0.84 if voice == 'B' and len(have) < 2 else 1.0
         if speech._piper(speech.engine(), model, text, out, 100 / low):       # dite plus vite, relue plus lentement : même durée, voix plus grave
             return low
+    if macos.MAC:
+        subprocess.run(macos.say_command(lang, out=out, second=voice == 'B'), input=text.encode(), timeout=120, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return 0.84 if voice == 'B' and len(macos.voices(lang)) < 2 else 1.0
     espeak = shutil.which('espeak-ng') or shutil.which('espeak')
     if espeak:
         subprocess.run([espeak, '-v', speech._short(lang) + ('+m3' if voice == 'B' else '+f3'), '-s', '155', '-w', out, '--stdin'], input=text.encode(), timeout=120, check=True,

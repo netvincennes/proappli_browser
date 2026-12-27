@@ -78,6 +78,16 @@ def _resolve_user_dir(app_dir: Path) -> Path:
         return app_dir
     elif os.name == 'nt':
         d = Path(os.environ.get('APPDATA') or (Path.home() / 'AppData' / 'Roaming')) / 'PrivateBrowser'
+    elif sys.platform == 'darwin':
+        from core.macos import user_dir
+        d = user_dir()
+        first = Path.home() / '.local' / 'share' / 'private-browser'      # dossier du premier essai Mac
+        if first.is_dir() and not d.exists():
+            try:
+                d.parent.mkdir(parents=True, exist_ok=True)
+                os.rename(first, d)
+            except OSError:
+                pass
     else:
         d = Path(os.environ.get('XDG_DATA_HOME') or (Path.home() / '.local' / 'share')) / 'private-browser'
     for sub in ('', 'profiles'):
@@ -4550,6 +4560,9 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
         )
 
     def _show_menu(self, button):
+        _popup_menu(self._main_menu(), button)
+
+    def _main_menu(self):
         menu = Gtk.Menu()
 
         def add_item(parent, label, cb):
@@ -4667,7 +4680,9 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
         add_item(m_settings, "Lire les PDF avec Private Browser...", self._default_pdf_dialog)
         add_item(m_settings, "Choisir le résolveur DNS (DoH)", self._choose_dns_resolver)
         add_item(m_settings, "Nettoyer les données à la fermeture (on/off)", self._toggle_clean_on_exit)
-        m_gest = add_submenu(m_settings, "Gestes VigiRing (bague)")
+        # Expérimental, GTK seulement : absent de la version Qt (Windows, macOS).
+        with_gestures = not getattr(sys.modules.get('gi'), '_pb_stub', False)
+        m_gest = add_submenu(m_settings, "Gestes VigiRing (bague)") if with_gestures else None
         gestures_on = bool(getattr(self.settings, "gestures_enabled", False))
 
         def add_gesture_choice(label, enabled):
@@ -4678,8 +4693,9 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
             item.show()
             m_gest.append(item)
 
-        add_gesture_choice("ON — activer les gestes", True)
-        add_gesture_choice("OFF — désactiver les gestes", False)
+        if with_gestures:
+            add_gesture_choice("ON — activer les gestes", True)
+            add_gesture_choice("OFF — désactiver les gestes", False)
         add_item(m_settings, "Identités / comptes (Nostr + I2P)...", self._show_identities_dialog)
         add_item(m_settings, "Comptes mail (IMAP / SMTP)...", self._mail_account_dialog)
         add_item(m_settings, "Enregistrer les paramètres", self._save_settings)
@@ -4692,8 +4708,7 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
         add_item(m_help, "Assistant de démarrage (Nostr, Lightning, e-mail)", lambda: self.open_url('pb://welcome'))
         add_item(m_help, "Mises à jour", lambda: self.open_url('pb://update'))
         add_item(m_help, "Statut technique", self._show_about)
-
-        _popup_menu(menu, button)
+        return menu
 
     def _show_site_menu(self, button):
         host = self._current_host() or "this site"

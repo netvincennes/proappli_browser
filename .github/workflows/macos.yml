@@ -54,6 +54,8 @@ jobs:
         run: |
           mkdir -p shots/sources
           PRIVATE_BROWSER_HOME="$RUNNER_TEMP/home-src" PB_QT_SHOTS="$PWD/shots/sources" python -m ui_qt
+      - name: Trousseau, voix, menus et liens
+        run: PRIVATE_BROWSER_HOME="$RUNNER_TEMP/home-mac" python packaging/macos/test_mac.py
       - name: Application (PyInstaller)
         run: |
           pyinstaller --noconfirm --distpath dist --workpath build/pyi packaging/macos/private-browser-mac.spec
@@ -84,6 +86,21 @@ jobs:
           PRIVATE_BROWSER_HOME="$RUNNER_TEMP/home-app" PB_QT_SHOTS="$GITHUB_WORKSPACE/shots/application" \
             "apps/Private Browser.app/Contents/MacOS/PrivateBrowser"
           test -d "$RUNNER_TEMP/home-app/profiles"
+      - name: Liens ouverts par macOS (application fermée, puis déjà ouverte)
+        run: |
+          app="$RUNNER_TEMP/apps/Private Browser.app"
+          mkdir -p "$RUNNER_TEMP/web" && cd "$RUNNER_TEMP/web"
+          python -u -m http.server 8123 --bind 127.0.0.1 > ../web.log 2>&1 &
+          vu() { for i in $(seq 40); do grep -q "$1" ../web.log && return 0; sleep 1; done; echo "lien non reçu : $1"; cat ../web.log; return 1; }
+          open -a "$app" "http://127.0.0.1:8123/premier?a=%C3%A9"
+          vu "/premier?a=%C3%A9"
+          open -a "$app" "http://127.0.0.1:8123/second"
+          vu "/second"
+          test "$(pgrep -x PrivateBrowser | wc -l)" -eq 1
+          test -d "$HOME/Library/Application Support/PrivateBrowser/profiles"
+          screencapture -x "$GITHUB_WORKSPACE/shots/ecran.png" || true
+          pkill -x PrivateBrowser
+          echo "Liens OK"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

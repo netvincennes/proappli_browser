@@ -2,7 +2,8 @@
 
 Stockage (dans le profil, dossier lisible par l'utilisateur seul) :
   profiles/default/passwords.enc  : identifiants chiffrés en AES-256-GCM
-  profiles/default/passwords.key  : clé aléatoire de 32 octets (droits 0600)
+  profiles/default/passwords.key  : clé aléatoire de 32 octets (droits 0600) ; sur Mac, cette clé est
+                                    elle-même chiffrée par la clé du profil, gardée dans le Trousseau
 
 Comme Firefox sans « mot de passe principal » : les mots de passe ne sont jamais écrits en clair sur
 le disque, mais une personne qui copie tout le profil (clé comprise) peut les lire.
@@ -17,6 +18,7 @@ import io
 import json
 import os
 import secrets
+import sys
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -25,6 +27,8 @@ from typing import Iterable
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from core import secret_box
 
 # En-têtes exacts de l'export Firefox (about:logins → Exporter).
 FIREFOX_HEADER = ['url', 'username', 'password', 'httpRealm', 'formActionOrigin', 'guid',
@@ -104,7 +108,12 @@ class PasswordStore:
     def _key(self, create: bool) -> bytes | None:
         try:
             raw = self.key_path.read_bytes()
+            if secret_box.is_encrypted(raw.decode('ascii', 'replace')):
+                # Trousseau fermé ou accès refusé : erreur, et surtout pas une nouvelle clé.
+                return base64.b64decode(secret_box.decrypt(self.dir, raw.decode('ascii').strip(), 'passwords.key'))
             if len(raw) == 32:
+                if sys.platform == 'darwin':
+                    self._protect(raw)
                 return raw
         except FileNotFoundError:
             pass
@@ -112,10 +121,24 @@ class PasswordStore:
             return None
         self.dir.mkdir(parents=True, exist_ok=True)
         key = secrets.token_bytes(32)
+        if sys.platform == 'darwin' and self._protect(key):
+            return key
         fd = os.open(str(self.key_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, 'wb') as fh:
             fh.write(key)
         return key
+
+    def _protect(self, key: bytes) -> bool:
+        """Range la clé chiffrée par le Trousseau ; relue avant de remplacer le fichier."""
+        text = base64.b64encode(key).decode()
+        try:
+            sealed = secret_box.encrypt(self.dir, text, 'passwords.key')
+            if secret_box.decrypt(self.dir, sealed, 'passwords.key') != text:
+                return False
+            secret_box.write_private(self.key_path, sealed.encode('ascii'))
+            return True
+        except (secret_box.SecretError, OSError):
+            return False
 
     def load(self) -> None:
         self.logins, self.never_save = [], []

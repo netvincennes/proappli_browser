@@ -89,10 +89,12 @@ SHORTCUTS = [
 
 
 def shortcuts_text() -> str:
+    from core import macos
+    fix = macos.label if macos.MAC else (lambda t: t)
     out = []
     for section, rows in SHORTCUTS:
         out.append(section)
-        out.extend(f"  {k} : {v}" for k, v in rows)
+        out.extend(f"  {fix(k)} : {fix(v)}" for k, v in rows)
         out.append("")
     return "\n".join(out).strip()
 

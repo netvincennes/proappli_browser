@@ -44,6 +44,12 @@ app = BUNDLE(
         'LSMinimumSystemVersion': MIN_MACOS,
         'LSApplicationCategoryType': 'public.app-category.productivity',
         'NSHighResolutionCapable': True,
+        # Proposé par macOS comme navigateur et comme lecteur PDF.
+        'CFBundleURLTypes': [{'CFBundleURLName': 'Page web', 'CFBundleTypeRole': 'Viewer', 'CFBundleURLSchemes': ['http', 'https']}],
+        'CFBundleDocumentTypes': [
+            {'CFBundleTypeName': 'Page web', 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'Alternate', 'LSItemContentTypes': ['public.html', 'public.xhtml']},
+            {'CFBundleTypeName': 'Document PDF', 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'Alternate', 'LSItemContentTypes': ['com.adobe.pdf']},
+        ],
         'NSMicrophoneUsageDescription': 'Un site ou une fonction que vous utilisez demande le microphone.',
         'NSCameraUsageDescription': 'Un site que vous utilisez demande la caméra.',
         'NSLocationWhenInUseUsageDescription': 'Un site que vous utilisez demande votre position.',
