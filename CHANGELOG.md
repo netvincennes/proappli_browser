@@ -2,6 +2,14 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## macOS, version d'essai 3 (0.8.5) — 2026-12-28
+
+- Enregistrement des vidéos en MP4 et MP3 sans rien installer (ffmpeg et yt-dlp fournis).
+- Mise à jour depuis le navigateur, avec retour à l'ancienne version en cas d'échec.
+- Correction : actualités, météo et transcriptions échouaient sur un Mac ordinaire (certificats de sécurité introuvables).
+- Correction (Mac et Windows) : « Activer/Désactiver l'adblock » provoquait une erreur ; « Statut technique » décrivait la version Linux.
+- Les fonctions sans effet sur Mac sont masquées. Liste, limites et suite prévue : `macos_technicaldoc.md`.
+
 ## 0.8.5-beta — 2026-12-27
 
 - **Correction importante (Windows) :** le bouton ☰ n'ouvrait pas le menu. Un contrôle automatique le vérifie maintenant à chaque fabrication.

@@ -228,7 +228,7 @@ def prepare_env() -> None:
             os.environ['SSL_CERT_FILE'] = ca
     own = [str(Path(sys.executable).parent), str(Path(getattr(sys, '_MEIPASS', '')) / 'bin')]      # yt-dlp ; ffmpeg, ffprobe, qjs
     path = [p for p in os.environ.get('PATH', '/usr/bin:/bin').split(':') if p and p not in own]
-    os.environ['PATH'] = ':'.join(own + path + [p for p in ('/opt/homebrew/bin', '/usr/local/bin') if p not in path])
+    os.environ['PATH'] = ':'.join(own + path + [p for p in ('/opt/homebrew/bin', '/usr/local/bin', '/Applications/LibreOffice.app/Contents/MacOS') if p not in path])
 
 
 # --- mise à jour de l'application ---

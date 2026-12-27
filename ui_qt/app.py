@@ -375,6 +375,24 @@ class Host(gtkapp.PrivateBrowser):
     def _build_content_filter(self):
         return None
 
+    def _toggle_adblock(self):
+        # Le filtre des requêtes lit ce réglage à chaque requête : rien d'autre à appliquer.
+        self.settings.adblock_enabled = not self.settings.adblock_enabled
+        self._save_settings_quiet()
+        self._message('Private Browser', self._tf('Blocage des publicités et des pisteurs : ', 'Ad and tracker blocking: ')
+                      + (self._tf('activé.', 'on.') if self.settings.adblock_enabled else self._tf('désactivé.', 'off.')))
+
+    def _show_about(self):
+        import platform
+
+        from PySide6.QtWebEngineCore import qWebEngineChromiumVersion
+        system = f'macOS {platform.mac_ver()[0]}' if macos.MAC else f'{platform.system()} {platform.release()}'
+        self._message(f'Private Browser {__version__}',
+                      f"{system} ({platform.machine()})\n"
+                      f"{self._tf('Moteur web', 'Web engine')} : Chromium {qWebEngineChromiumVersion()}\n"
+                      f"DNS : {self.settings.doh_endpoint}\n"
+                      f"{self._tf('Réglages', 'Settings')} : {self.config_path}")
+
     def _toggle_content_filter_store(self):
         self._message('Filtres', 'Dans cette version, le blocage des pisteurs est toujours fait par le navigateur '
                                  'lui-même (liste noire) : il n’y a pas de filtres WebKit à activer.')

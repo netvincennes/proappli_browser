@@ -172,6 +172,6 @@ En contribuant, vous acceptez que votre contribution soit publiée sous la licen
 
 ## Limites connues de la bêta
 
-- Linux uniquement pour l'instant (WebKitGTK) ; Windows en préparation (Qt WebEngine), macOS et Android non pris en charge.
+- macOS : version d'essai, non signée ; ce qui ne marche pas encore est listé dans [macos_technicaldoc.md](macos_technicaldoc.md).
 - Le moteur est WebKitGTK : certains sites optimisés pour Chrome peuvent mal s'afficher.
 - Pas encore de mise à jour automatique : surveillez la page des versions.

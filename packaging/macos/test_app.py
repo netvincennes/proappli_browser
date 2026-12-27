@@ -4,6 +4,7 @@ import hashlib
 import http.server
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -58,6 +59,8 @@ web = t / 'web'
 web.mkdir()
 run(tools / 'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=15', '-f', 'lavfi', '-i', 'sine=440', '-t', '4',
     '-c:v', 'mpeg4', '-c:a', 'aac', web / 'essai.mp4')
+# Sur ces machines, chercher le nom de 127.0.0.1 prend 35 secondes.
+socket.getfqdn = lambda name='': name
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(web)))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 clean = {'HOME': os.environ['HOME'], 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'PRIVATE_BROWSER_HOME': str(t / 'home'), 'LANG': 'fr_FR.UTF-8'}

@@ -62,6 +62,7 @@ app = BUNDLE(
             {'CFBundleTypeName': 'Document PDF', 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'Alternate', 'LSItemContentTypes': ['com.adobe.pdf']},
         ],
         'NSMicrophoneUsageDescription': 'Un site ou une fonction que vous utilisez demande le microphone.',
+        'NSLocalNetworkUsageDescription': 'Pour ouvrir un appareil de votre réseau ou utiliser votre propre serveur d’IA.',
         'NSCameraUsageDescription': 'Un site que vous utilisez demande la caméra.',
         'NSLocationWhenInUseUsageDescription': 'Un site que vous utilisez demande votre position.',
     },
