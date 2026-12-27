@@ -291,10 +291,10 @@ class Memory:
                 break
         return out
 
-    def passages(self, question: str, scope: str, model: str, limit: int = ai.PASSAGE, before: str = '') -> list[dict]:
+    def passages(self, question: str, scope: str, model: str, limit: int = ai.PASSAGE, before: str = '', per_file: int = 3) -> list[dict]:
         """Extraits à donner à l'IA, les plus proches d'abord. before : question précédente, pour comprendre « et combien ? »."""
         out, size, seen = [], 0, set()
-        found = self.search(question, scope, 12, model, per_file=3)
+        found = self.search(question, scope, max(12, per_file), model, per_file=per_file)
         if before and len(re.findall(r'\w{4,}', question)) < 5:
             more = self.search(before + ' ' + question, scope, 8, model, per_file=3)
             found = [x for pair in zip(found, more) for x in pair] + found[len(more):] + more[len(found):]
@@ -307,9 +307,9 @@ class Memory:
             out.append(r)
         return out
 
-    def passage(self, question: str, scope: str, model: str, limit: int = ai.PASSAGE) -> tuple[str, list[dict]]:
+    def passage(self, question: str, scope: str, model: str, limit: int = ai.PASSAGE, per_file: int = 3) -> tuple[str, list[dict]]:
         """Les mêmes extraits en un seul texte, et la liste des fichiers utilisés."""
-        rows = self.passages(question, scope, model, limit)
+        rows = self.passages(question, scope, model, limit, per_file=per_file)
         used = {r['rel']: r for r in reversed(rows)}
         return '\n\n'.join(f"[{r['title']}]\n{r['text']}" for r in rows), [r for r in rows if used.get(r['rel']) is r]
 
@@ -321,6 +321,15 @@ class Memory:
         finally:
             db.close()
         return [rows.get(n - 1, ''), rows.get(n, ''), rows.get(n + 1, '')]
+
+    def size(self, scope: str) -> int:
+        """Taille des sources, en caractères, sans les relire."""
+        cond, args = self._scope(scope)
+        db = self._db()
+        try:
+            return db.execute(f"select coalesce(sum(length(c.text)), 0) from chunks c where instr(c.rel, '{MADE}')=0 and c.rel not like '%/projet.md' and {cond}", args).fetchone()[0]
+        finally:
+            db.close()
 
     def texts(self, scope: str) -> list[tuple[str, str, list[str]]]:
         """[(fichier, titre, passages dans l'ordre)] des sources, sans les textes de l'IA ni la fiche du projet."""

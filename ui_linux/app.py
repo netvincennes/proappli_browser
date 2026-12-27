@@ -4304,6 +4304,14 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
         if tab:
             tab.load(self._normalize_url(url))
 
+    def _ui_show_tab(self, tab) -> bool:
+        """Passe à cet onglet ; False s'il n'est plus là."""
+        for i in range(self.notebook.get_n_pages()):
+            if getattr(self.notebook.get_nth_page(i), '_pb_tab', None) is tab:
+                self.notebook.set_current_page(i)
+                return True
+        return False
+
     def open_url_in_new_tab(self, url: str):
         tab = self.current_tab()
         if tab is not None:

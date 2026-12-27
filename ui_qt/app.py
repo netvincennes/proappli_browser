@@ -296,6 +296,13 @@ class Host(gtkapp.PrivateBrowser):
     def open_url(self, url, *a, **k):
         self._qt_window.load_in_current(str(url))
 
+    def _ui_show_tab(self, tab) -> bool:
+        tabs = self._qt_window.tabs
+        i = next((i for i in range(tabs.count()) if getattr(tabs.widget(i), '_pb_tab', None) is tab), -1)
+        if i >= 0:
+            tabs.setCurrentIndex(i)
+        return i >= 0
+
     def open_url_in_new_tab(self, url, *a, **k):
         tab = self.current_tab()
         self._qt_window.new_tab(str(url), private=bool(tab and tab.private))

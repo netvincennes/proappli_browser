@@ -345,8 +345,11 @@ python3 -m ui_linux.app
 
 - `core/studio.py` : réglages, consignes à l'IA, assemblage. L'IA rend du JSON ; la mise en forme (diapositives, mermaid, quiz) est écrite par ce module.
 - Résultat : `documents/<projet>/ia/<titre>.doc.md`, et chaque quiz en `.table.md` à côté, appelé par `![[…]]`. Les répliques `**Nom :** …` qui suivent un bloc `slide` vont avec cette diapositive.
-- « Critiquer » (`core/critique.py`) : la liste `SIGNS` contient les procédés à repérer. Une phrase citée par l'IA mais absente du texte est écartée (`is_quoted`). L'IA ne sort du texte que pour l'autre point de vue et le débat.
-- « Produire » : plan, questions et objections seulement ; l'IA n'écrit pas le texte.
+- Sortes de documents : `GOALS` et une fonction par sorte (`_talk`, `_essay`, `_course`, `_slides`, `_article`, `_sheet`, `_guide`). `part_count()` règle la longueur ; `STUDIO_JS` fait le même calcul.
+- `core/outline.py` : au-delà de `LONG` caractères, sommaire détaillé. Dossier `documents/<projet>/ia/<titre>/` : `00a-plan.doc.md`, puis `01.doc.md`… Le plan est relu avant chaque chapitre, donc ses corrections comptent. Lectures gardées dans `index/atelier-lectures.json`.
+- « L'IA guide » est le choix de départ (`st['who']`, non repris d'une session à l'autre). Dissertation guidée : `question()`, `debate()`, `syntheses()` ; état dans `st['essay']`, en mémoire seulement. Avis de départ : `compare()`.
+- « Analyse » (`core/critique.py`) : la liste `SIGNS` contient les procédés à repérer. Une phrase citée par l'IA mais absente du texte est écartée (`is_quoted`). L'IA ne sort du texte que pour l'autre point de vue et le débat.
+- « L'IA me guide » : plan, questions et objections seulement ; l'IA n'écrit pas le texte.
 - `ui_linux/studio_ui.py` : formulaire, commun à GTK et Qt. Réglages gardés dans `profiles/default/atelier.json`.
 - `tools/check_compat.py` : lancé par `build_release.py`, refuse les f-strings réservées à Python 3.12.
 

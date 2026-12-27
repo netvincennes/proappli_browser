@@ -2,6 +2,16 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.8.3-beta — 2026-12-27
+
+- Carnet IA : « Créer un cours, un podcast, un plan… » ouvre toujours l'Atelier, même sans page web affichée, et revient à son onglet s'il est déjà ouvert.
+- **Atelier : « Que voulez-vous créer ? »** Sept choix clairs (comprendre, dissertation, tutoriel, présentation, article, analyse d'un discours, fiche de révision). Pour quatre d'entre eux, l'IA guide avec des questions et c'est vous qui écrivez ; le premier jet par l'IA reste possible, à choisir. Esprit critique à la fin de chaque document, ton « Critique », longueur automatique.
+- **Atelier, longs textes et gros projets :** l'IA lit tout et écrit un sommaire détaillé (`00a-plan.doc.md`, comme le mode projet de Writer), que l'on peut corriger ; puis un document par chapitre choisi, ou un seul sur l'ensemble. Un travail interrompu reprend où il s'est arrêté.
+- **Atelier, dissertation guidée :** vous choisissez votre réponse et vos raisons, l'IA défend l'autre position, vous écrivez la synthèse ; les siennes ne viennent qu'après.
+- Atelier : on peut noter ce que l'on pense avant de commencer ; le document montre à la fin ce que le texte confirme ou contredit.
+- Atelier : passages d'un projet retrouvés par le sens, si le modèle de recherche est installé.
+- Atelier, analyse d'un discours : huit procédés de plus (menace voilée, flatterie, appel à la pitié, chiffres qui habillent, mise en scène de soi, nous contre eux, formule-choc, paroles sans mesure concrète).
+
 ## 0.8.2-beta — 2026-12-26
 
 - **Correction importante :** la 0.8.1 ne démarrait pas avec Python 3.11 ou plus ancien (Debian 12, Ubuntu 22.04). Un contrôle empêche maintenant de publier cette erreur.

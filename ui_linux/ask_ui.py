@@ -654,8 +654,7 @@ class AskMixin:
         if busy:
             body.append(f"<div class='row'>{self._book_btn('nb-stop', tr('Arrêter', 'Stop'), ident='b-stop')}</div>")
         elif known:
-            if st['scope'] != 'tout':
-                body.append(f"<div class='row'>{self._book_btn('studio-open?' + urlencode({'s': st['scope']}), tr('🎙 Créer un cours, un podcast, un plan…', '🎙 Create a lesson, a podcast, an outline…'))}</div>")
+            body.append(f"<div class='row'>{self._book_btn('studio-open?' + urlencode({'s': st['scope']}), tr('🎙 Créer un cours, un podcast, un plan…', '🎙 Create a lesson, a podcast, an outline…'))}</div>")
             hint = tr('Votre question sur ce projet', 'Your question about this project') if project else tr('Votre question', 'Your question')
             body.append(f"<form action='pb://action/nb-ask' method='get'><label for='nq' class='vh'>{esc(hint)}</label><textarea id='nq' name='q' rows='2' maxlength='1000' required placeholder='{esc(hint)}'></textarea>"
                         f"<div class='row'><button type='submit' class='btn main'>{esc(tr('Demander', 'Ask'))}</button>"

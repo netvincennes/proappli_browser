@@ -546,10 +546,10 @@ def split_front(text: str) -> tuple[dict, str]:
     return meta, text[m.end():]
 
 
-def save(folder: Path, title: str, kind: str, md: str, **meta) -> Path:
-    """Écrit <titre>.<sorte>.md sans jamais remplacer un fichier."""
+def save(folder: Path, title: str, kind: str, md: str, name: str = '', **meta) -> Path:
+    """Écrit <name ou titre>.<sorte>.md sans jamais remplacer un fichier."""
     folder.mkdir(parents=True, exist_ok=True)
-    name, n = UF.clean_name(title, 'document', 100), 1
+    name, n = UF.clean_name(name or title, 'document', 100), 1
     while True:
         path = folder / (name + (f' ({n})' if n > 1 else '') + f'.{kind}.md')
         try:
