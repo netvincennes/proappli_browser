@@ -46,8 +46,16 @@ jobs:
       - name: Dépendances
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-qt.txt pyinstaller ${{ matrix.pins }}
+          pip install -r requirements-qt.txt pyinstaller "yt-dlp[default]" ${{ matrix.pins }}
           pip list
+      - uses: actions/cache@v4
+        id: outils
+        with:
+          path: build/outils
+          key: outils-${{ matrix.arch }}-${{ matrix.min }}-${{ hashFiles('packaging/macos/build_tools.sh') }}
+      - name: ffmpeg et qjs (depuis les sources)
+        if: steps.outils.outputs.cache-hit != 'true'
+        run: packaging/macos/build_tools.sh build/outils ${{ matrix.min }}
       - name: Test depuis les sources
         env:
           PB_QT_SELFTEST: "1"
@@ -86,6 +94,13 @@ jobs:
           PRIVATE_BROWSER_HOME="$RUNNER_TEMP/home-app" PB_QT_SHOTS="$GITHUB_WORKSPACE/shots/application" \
             "apps/Private Browser.app/Contents/MacOS/PrivateBrowser"
           test -d "$RUNNER_TEMP/home-app/profiles"
+      - name: Vidéos, https et mise à jour (sans les certificats de Python, comme sur un Mac ordinaire)
+        run: |
+          ca=$(python -c "import ssl; print(ssl.get_default_verify_paths().openssl_cafile)")
+          echo "certificats de fabrication : $ca"; ls -la "$ca" || true
+          [ ! -e "$ca" ] || sudo mv "$ca" "$ca.cache"
+          python -u packaging/macos/test_app.py "$RUNNER_TEMP/apps/Private Browser.app" dist/*.dmg
+          [ ! -e "$ca.cache" ] || sudo mv "$ca.cache" "$ca"
       - name: Liens ouverts par macOS (application fermée, puis déjà ouverte)
         run: |
           app="$RUNNER_TEMP/apps/Private Browser.app"

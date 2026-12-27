@@ -75,6 +75,8 @@ from core import downloads as dlmod  # noqa: E402
 from core import __version__  # noqa: E402
 from core import launch, macos, tomd  # noqa: E402
 
+macos.prepare_env()
+
 
 def _pdf_pages(path) -> list[str]:
     """Texte d'un PDF page par page, avec la bibliothèque PDF de Qt (Windows n'a pas pdftotext)."""
@@ -1802,6 +1804,8 @@ def main(argv: list[str] | None = None) -> int:
     app.setDesktopFileName('private-browser')  # aussi utilisé par Qt Positioning
     targets = launch.targets_from_argv(argv[1:], os.getcwd())
     single = None
+    if macos.MAC and os.environ.get('PB_MAC_CHECK'):
+        return macos.check_app(os.environ['PB_MAC_CHECK'])
     if not os.environ.get('PB_QT_SELFTEST') and not os.environ.get('PB_MULTI_INSTANCE'):
         single = QtSingleInstance(gtkapp.BASE_DIR)
         if not single.acquire():

@@ -14,14 +14,19 @@ SHORT = re.match(r'[\d.]+', VERSION).group(0)              # Apple n'accepte que
 # Modules importés à la demande : tous ceux du projet, sans liste à tenir à jour.
 MODULES = [f'{d}.{p.stem}' for d in ('core', 'ui_linux', 'ui_qt') for p in sorted((ROOT / d).glob('*.py')) if not p.stem.startswith('__')]
 
+# ffmpeg, ffprobe et qjs : fabriqués avant par packaging/macos/build_tools.sh, dossier build/outils.
+TOOLS = Path(os.environ.get('PB_MAC_TOOLS') or ROOT / 'build/outils')
+
 a = Analysis(
     [str(ROOT / 'packaging/windows/pb_qt_entry.py')],
     pathex=[str(ROOT)],
+    binaries=[(str(TOOLS / n), 'bin') for n in ('ffmpeg', 'ffprobe', 'qjs')],
     datas=[
         (str(ROOT / 'data'), 'data'),
         (str(ROOT / 'ui_linux/icons'), 'ui_linux/icons'),
         (str(ROOT / 'packaging/windows/.installed'), '.'),
         (str(ROOT / 'LICENSE'), '.'),
+        *((str(TOOLS / n), 'bin') for n in ('FFMPEG-LICENSE.txt', 'QUICKJS-LICENSE.txt')),
         (str(ROOT / 'README.md'), '.'),
         (str(ROOT / 'THIRD_PARTY_LICENSES.md'), '.'),
     ],
@@ -32,7 +37,10 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='PrivateBrowser', console=False, target_arch=ARCH)
-coll = COLLECT(exe, a.binaries, a.datas, name='PrivateBrowser')
+# Second programme de l'application : yt-dlp, pour enregistrer les vidéos.
+y = Analysis([str(ROOT / 'packaging/macos/ytdlp_entry.py')], pathex=[str(ROOT)], excludes=['tkinter', 'PySide6', 'curl_cffi'])
+yt = EXE(PYZ(y.pure), y.scripts, [], exclude_binaries=True, name='yt-dlp', console=True, target_arch=ARCH)
+coll = COLLECT(exe, a.binaries, a.datas, yt, y.binaries, y.datas, name='PrivateBrowser')
 app = BUNDLE(
     coll,
     name='Private Browser.app',

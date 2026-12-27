@@ -6,9 +6,13 @@ from __future__ import annotations
 
 import ctypes
 import functools
+import os
+import platform
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 MAC = sys.platform == 'darwin'
@@ -209,3 +213,119 @@ def label(text: str) -> str:
     if text in _LABELS:
         return _LABELS[text]
     return text.replace('Ctrl', 'Cmd').replace('(F11)', _LABELS['(F11)'])
+
+
+# --- application fabriquée : outils fournis et certificats ---
+def prepare_env() -> None:
+    """À appeler au démarrage. Une application ouverte depuis le Finder ne reçoit presque rien du Terminal."""
+    if not MAC or not getattr(sys, 'frozen', False):
+        return
+    # Le Python de fabrication cherche ses certificats dans un dossier qui n'existe pas sur les autres Mac :
+    # sans cette ligne, toutes les connexions https faites hors du moteur web échouent.
+    if not os.environ.get('SSL_CERT_FILE') and os.path.isfile('/etc/ssl/cert.pem'):
+        os.environ['SSL_CERT_FILE'] = '/etc/ssl/cert.pem'
+    own = [str(Path(sys.executable).parent), str(Path(getattr(sys, '_MEIPASS', '')) / 'bin')]      # yt-dlp ; ffmpeg, ffprobe, qjs
+    path = [p for p in os.environ.get('PATH', '/usr/bin:/bin').split(':') if p and p not in own]
+    os.environ['PATH'] = ':'.join(own + path + [p for p in ('/opt/homebrew/bin', '/usr/local/bin') if p not in path])
+
+
+# --- mise à jour de l'application ---
+def bundle() -> Path | None:
+    """Private Browser.app en cours d'exécution."""
+    p = Path(sys.executable).resolve()
+    return p.parents[2] if len(p.parents) > 2 and p.parents[2].suffix == '.app' else None
+
+
+def _run(*cmd: str, timeout: int = 600) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+
+def _numbers(v: str) -> tuple:
+    return tuple(int(x) for x in re.findall(r'\d+', v)[:3])
+
+
+def stage_update(dmg: Path, version: str, app: Path | None = None) -> Path:
+    """Copie l'application du .dmg (déjà vérifié par sa somme signée) à côté de l'actuelle, et la contrôle.
+
+    Rien n'est remplacé ici. UpdateError si la mise à jour ne peut pas se faire : le .dmg est alors ouvert."""
+    import plistlib
+
+    from core.updates import UpdateError
+    app = app or bundle()
+
+    def by_hand(why: str):
+        subprocess.Popen(['open', str(dmg)])
+        return UpdateError(why + ' Dans la fenêtre qui s’ouvre, glissez Private Browser dans Applications après avoir quitté le navigateur.')
+    if app is None or '/AppTranslocation/' in str(app) or str(app).startswith('/Volumes/'):
+        raise by_hand('Private Browser n’est pas dans le dossier Applications.')
+    if not os.access(app.parent, os.W_OK) or not os.access(app, os.W_OK):
+        raise by_hand('Votre compte ne peut pas modifier ce dossier.')
+    new = app.with_name('.' + app.stem + '-nouveau.app')
+    shutil.rmtree(new, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix='pb-dmg-') as t:
+        r = _run('hdiutil', 'attach', '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', t, str(dmg))
+        if r.returncode:
+            raise UpdateError('L’image disque ne s’ouvre pas.')
+        try:
+            source = next(Path(t).glob('*.app'), None)
+            if source is None or _run('ditto', str(source), str(new)).returncode:
+                shutil.rmtree(new, ignore_errors=True)
+                raise by_hand('La copie a échoué.')
+        finally:
+            _run('hdiutil', 'detach', t, '-force')
+    try:
+        info = plistlib.loads((new / 'Contents/Info.plist').read_bytes())
+        if info.get('CFBundleIdentifier') != BUNDLE_ID or _numbers(str(info.get('CFBundleShortVersionString'))) != _numbers(version):
+            raise UpdateError('Ce fichier ne contient pas la version attendue.')
+        if _numbers(str(info.get('LSMinimumSystemVersion', '0'))) > _numbers(platform.mac_ver()[0]):
+            raise UpdateError(f"Cette version demande macOS {info['LSMinimumSystemVersion']} ou plus.")
+        if _run('codesign', '--verify', '--deep', '--strict', str(new)).returncode:
+            raise UpdateError('La nouvelle application est abîmée.')
+    except Exception:
+        shutil.rmtree(new, ignore_errors=True)
+        raise
+    return new
+
+
+# Attend la fermeture du navigateur (une minute au plus), échange les deux applications, remet l'ancienne en cas d'échec.
+_SWAP = r"""
+pid=$1; app=$2; new=$3; dmg=$4; old="$new.ancien"; n=0
+while kill -0 "$pid" 2>/dev/null; do n=$((n+1)); [ $n -gt 300 ] && { rm -rf "$new"; exit 1; }; sleep 0.2; done
+rm -rf "$old"
+if mv "$app" "$old" && mv "$new" "$app"; then rm -rf "$old"; rm -f "$dmg"; open "$app"; exit 0; fi
+[ -d "$app" ] || mv "$old" "$app"
+rm -rf "$new"; open "$app"; open "$dmg"; exit 2
+"""
+
+
+def swap_after_exit(new: Path, dmg: Path, app: Path | None = None, pid: int | None = None) -> subprocess.Popen:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('_PYI', 'PYI', 'DYLD_', 'QT'))}
+    return subprocess.Popen(['/bin/sh', '-c', _SWAP, 'pb-update', str(pid or os.getpid()), str(app or bundle()), str(new), str(dmg)],
+                            env=env, cwd='/', stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def check_app(url: str) -> int:
+    """Contrôle de fabrication (PB_MAC_CHECK=adresse d'une vidéo) : https, yt-dlp et ffmpeg depuis l'application."""
+    import ssl
+    import urllib.request
+
+    from core import updates, videos, videotext
+    kept = os.environ.pop('SSL_CERT_FILE', None)
+    try:
+        urllib.request.urlopen(updates.MANIFEST_URL, timeout=20).close()
+        print('sans le réglage des certificats : https marche')
+    except OSError as e:
+        print('sans le réglage des certificats : https échoue', repr(e)[:160])
+    print('certificats de Python :', ssl.get_default_verify_paths().openssl_cafile, '| réglage :', kept)
+    if kept:
+        os.environ['SSL_CERT_FILE'] = kept
+    print('mises à jour :', updates.install_kind(), updates.fetch_manifest().version, bundle())
+    print('outils :', videos.ffmpeg_path(), shutil.which('ffprobe'), videotext.ytdlp())
+    assert '.app/' in videos.ffmpeg_path() and '.app/' in videotext.ytdlp()
+    with tempfile.TemporaryDirectory() as t:
+        for fmt in ('mp4', 'mp3'):
+            f = Path(videos.download_media(url, fmt, t)['path'])
+            print('vidéo enregistrée :', f.name, f.stat().st_size)
+            assert f.suffix == '.' + fmt and f.stat().st_size > 5000
+    print('APPLICATION OK', flush=True)
+    return 0
