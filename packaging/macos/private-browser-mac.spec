@@ -1,0 +1,51 @@
+# PyInstaller (sur un Mac) : pyinstaller --noconfirm packaging/macos/private-browser-mac.spec
+# Produit « dist/Private Browser.app » pour le processeur de la machine qui fabrique.
+import os
+import platform
+import re
+from pathlib import Path
+
+ROOT = Path(SPECPATH).resolve().parents[1]
+ARCH = platform.machine()                                  # arm64 ou x86_64
+MIN_MACOS = os.environ.get('PB_MIN_MACOS') or ('14.0' if ARCH == 'arm64' else '12.0')
+VERSION = re.search(r'__version__ = "(.+)"', (ROOT / 'core/__init__.py').read_text(encoding='utf-8')).group(1)
+SHORT = re.match(r'[\d.]+', VERSION).group(0)              # Apple n'accepte que des chiffres : 0.8.4-beta -> 0.8.4
+
+# Modules importés à la demande : tous ceux du projet, sans liste à tenir à jour.
+MODULES = [f'{d}.{p.stem}' for d in ('core', 'ui_linux', 'ui_qt') for p in sorted((ROOT / d).glob('*.py')) if not p.stem.startswith('__')]
+
+a = Analysis(
+    [str(ROOT / 'packaging/windows/pb_qt_entry.py')],
+    pathex=[str(ROOT)],
+    datas=[
+        (str(ROOT / 'data'), 'data'),
+        (str(ROOT / 'ui_linux/icons'), 'ui_linux/icons'),
+        (str(ROOT / 'packaging/windows/.installed'), '.'),
+        (str(ROOT / 'LICENSE'), '.'),
+        (str(ROOT / 'README.md'), '.'),
+        (str(ROOT / 'THIRD_PARTY_LICENSES.md'), '.'),
+    ],
+    hiddenimports=MODULES + ['PIL.Image', 'PIL.ImageDraw', 'PIL.ImageFont', 'PIL.ImageOps', 'PySide6.QtPdf', 'PySide6.QtMultimedia',
+                             'PySide6.QtMultimediaWidgets', 'PySide6.QtNetwork', 'PySide6.QtPositioning', 'PySide6.QtPrintSupport',
+                             'sqlite3', 'qrcode', 'websockets', 'cryptography'],
+    excludes=['gi', 'cairo', 'tkinter', 'pyzbar'],
+)
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='PrivateBrowser', console=False, target_arch=ARCH)
+coll = COLLECT(exe, a.binaries, a.datas, name='PrivateBrowser')
+app = BUNDLE(
+    coll,
+    name='Private Browser.app',
+    icon=str(ROOT / 'ui_linux/icons/private-browser-512.png'),
+    bundle_identifier='com.proappli.PrivateBrowser',
+    version=SHORT,
+    info_plist={
+        'CFBundleDisplayName': 'Private Browser',
+        'LSMinimumSystemVersion': MIN_MACOS,
+        'LSApplicationCategoryType': 'public.app-category.productivity',
+        'NSHighResolutionCapable': True,
+        'NSMicrophoneUsageDescription': 'Un site ou une fonction que vous utilisez demande le microphone.',
+        'NSCameraUsageDescription': 'Un site que vous utilisez demande la caméra.',
+        'NSLocationWhenInUseUsageDescription': 'Un site que vous utilisez demande votre position.',
+    },
+)

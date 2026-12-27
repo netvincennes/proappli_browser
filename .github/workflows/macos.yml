@@ -1,0 +1,93 @@
+name: macOS (Qt WebEngine)
+
+# Essai : fabrique les .dmg et les garde dans les artefacts. Rien n'est publié ni ajouté à une release.
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: apple-silicon
+            runner: macos-15
+            arch: arm64
+            min: "14.0"
+            pins: "PySide6==6.12.1"
+          # Dernières versions qui acceptent Monterey (PySide6) et les Mac Intel (cryptography).
+          - label: intel
+            runner: macos-15-intel
+            arch: x86_64
+            min: "12.0"
+            pins: "PySide6==6.9.3 cryptography==48.0.1"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+      PB_MIN_MACOS: ${{ matrix.min }}
+      APP: dist/Private Browser.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-qt.txt pyinstaller ${{ matrix.pins }}
+          pip list
+      - name: Test depuis les sources
+        env:
+          PB_QT_SELFTEST: "1"
+        run: |
+          mkdir -p shots/sources
+          PRIVATE_BROWSER_HOME="$RUNNER_TEMP/home-src" PB_QT_SHOTS="$PWD/shots/sources" python -m ui_qt
+      - name: Application (PyInstaller)
+        run: |
+          pyinstaller --noconfirm --distpath dist --workpath build/pyi packaging/macos/private-browser-mac.spec
+          du -sh "$APP"
+      - name: Processeur et version de macOS exigés
+        run: python packaging/macos/check_min_macos.py "$APP" ${{ matrix.arch }} ${{ matrix.min }}
+      - name: Signature locale (sans compte Apple)
+        run: codesign --verify --deep --strict --verbose=2 "$APP"
+      - name: Image disque (.dmg)
+        run: |
+          v=$(python -c "import core; print(core.__version__)")
+          mkdir dmg
+          ditto "$APP" "dmg/Private Browser.app"
+          ln -s /Applications dmg/Applications
+          out="dist/private-browser_${v}-macos-${{ matrix.label }}.dmg"
+          for i in 1 2 3; do hdiutil create -volname "Private Browser" -srcfolder dmg -format UDZO -ov "$out" && break; sleep 10; done
+          (cd dist && shasum -a 256 *.dmg | tee "SHA256SUMS-macos-${{ matrix.label }}.txt")
+          ls -lh dist
+      - name: Test de l'application copiée depuis le .dmg
+        env:
+          PB_QT_SELFTEST: "1"
+        run: |
+          mkdir -p shots/application "$RUNNER_TEMP/apps" "$RUNNER_TEMP/mnt"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt" dist/*.dmg
+          ditto "$RUNNER_TEMP/mnt/Private Browser.app" "$RUNNER_TEMP/apps/Private Browser.app"
+          hdiutil detach "$RUNNER_TEMP/mnt"
+          cd "$RUNNER_TEMP"
+          PRIVATE_BROWSER_HOME="$RUNNER_TEMP/home-app" PB_QT_SHOTS="$GITHUB_WORKSPACE/shots/application" \
+            "apps/Private Browser.app/Contents/MacOS/PrivateBrowser"
+          test -d "$RUNNER_TEMP/home-app/profiles"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-macos-${{ matrix.label }}
+          path: shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-browser-macos-${{ matrix.label }}
+          path: |
+            dist/*.dmg
+            dist/SHA256SUMS-*.txt
