@@ -4,6 +4,8 @@ Partagée par les versions GTK et Qt. Un seul travail d'IA à la fois, commun av
 from __future__ import annotations
 
 import json
+import re
+import time
 from urllib.parse import urlencode
 
 from gi.repository import GLib
@@ -13,9 +15,11 @@ from core.memory import chunks
 from ui_linux.books_ui import esc
 
 MAX_PASTE = 20000
+COUNT = re.compile(r'(\d+) (?:sur|of) (\d+)|(\d+) %')
 STUDIO_CSS = """
 form.st fieldset{border:1px solid var(--border);border-radius:12px;margin:14px 0;padding:10px 14px}form.st legend{font-weight:700;padding:0 6px}
 form.st select,form.st input[type=text],form.st textarea{width:100%;box-sizing:border-box}form.st textarea{font:inherit;padding:8px 10px;border-radius:10px}.opt{display:block;padding:7px 0;cursor:pointer}.opt input{width:auto;margin-right:8px}
+.wait{width:100%;height:14px;margin:6px 0 12px;accent-color:var(--accent)}
 .off{display:none}.main.big{font-size:17px;padding:12px 20px}form.st details{margin:14px 0}
 """
 STUDIO_JS = """
@@ -62,13 +66,24 @@ class StudioMixin:
             return False
         GLib.idle_add(run)
 
+    @staticmethod
+    def _studio_bar(msg: str) -> float:
+        """Avancement lu dans le message (« 3 sur 12 », « 40 % ») ; -1 si inconnu : la barre est alors animée."""
+        m = (COUNT.findall(msg) or [None])[-1]
+        if not m:
+            return -1
+        return min(1.0, int(m[2]) / 100 if m[2] else max(0, int(m[0]) - 1) / max(1, int(m[1])))
+
     def _studio_tell(self, msg: str) -> None:
         def run():
             self._studio()['msg'] = msg
+            bar = self._studio_bar(msg)
+            move = "var b=document.getElementById('bar');if(b){" + (f'b.value={bar:.3f}' if bar >= 0 else "b.removeAttribute('value')") + '}'
             for t in list(getattr(self, '_tabs', [])):
                 if str(getattr(t, '_internal_uri', '') or '') == 'pb://studio':
                     try:
                         t.webview.run_javascript(self._js('say', msg), None, None, None)
+                        t.webview.run_javascript(move, None, None, None)
                     except Exception:
                         pass
             return False
@@ -233,6 +248,38 @@ class StudioMixin:
         st['run'] = True
         self._studio_show(st['msg'], 'b-stop')
 
+    def _studio_sense(self, scope: str, stop):
+        """Termine le calcul du sens de ces textes, puis renvoie cherche(idées) -> proximités ; None sans le petit modèle.
+        Ce qui est calculé est gardé : un gros livre n'est long que la première fois."""
+        tr, model, mem = self._tf, ai.embed_model(), self._memory()
+        if not model:
+            return None
+        try:
+            start, total, left = time.monotonic(), 0, 1
+            while left:
+                if stop.is_set():
+                    raise InterruptedError
+                left = mem.embed_step(model, 8, scope)
+                total = total or left + 8
+                if left:
+                    spent = time.monotonic() - start
+                    mins = max(1, round(spent / (total - left) * left / 60)) if total > left else 1
+                    pc = int(100 * (total - left) / total)
+                    self._studio_tell(tr(f'Lecture du sens de vos textes, une seule fois : {pc} % (encore {mins} min environ)…',
+                                         f'Reading the meaning of your texts, only once: {pc} % (about {mins} min left)…'))
+        except InterruptedError:
+            raise
+        except Exception as e:                  # le choix par les mots suffit pour continuer
+            print('studio sense:', repr(e))
+
+        def near(ideas):
+            try:
+                return mem.nearness(ideas, scope, model)
+            except Exception as e:
+                print('studio sense:', repr(e))
+                return {}
+        return near
+
     def _studio_find(self, project: str):
         """Recherche des passages par le sens dans un projet ; None si le petit modèle n'est pas installé."""
         model, mem = ai.embed_model() if project else '', self._memory()
@@ -263,8 +310,8 @@ class StudioMixin:
         project = origin[7:] if origin.startswith('projet:') else rel.split('/')[1] if not origin else ''
 
         def work(stop):
+            mem.update()
             if project:
-                mem.update()
                 texts = mem.texts('projet:' + project)
             else:
                 meta, text = tomd.split_front(UF.resolve(self.base_dir, origin).read_text('utf-8', 'replace'))
@@ -279,9 +326,10 @@ class StudioMixin:
                 ST.save(folder, title, md, info, quizzes, opts['lang'], name)
                 self.files_refresh_index()
                 return tr(f'« {title} » est prêt.', f'“{title}” is ready.'), 'h-plan'
+            sense = self._studio_sense('projet:' + project if project else origin.rpartition('/')[0], stop)
             for k, n in enumerate(picked, 1):
                 part, where = plan['parties'][n - 1], tr(f'Chapitre {n} ({k} sur {len(picked)})', f'Chapter {n} ({k} of {len(picked)})')
-                some = OL.select(texts, part, 40000 if isinstance(model, dict) else 9000) or texts
+                some = OL.select(OL.scope(texts, part), part, 40000 if isinstance(model, dict) else 9000, sense(OL.ideas(part)) if sense else None) or OL.scope(texts, part)
                 about = (f'Ce document est le chapitre {n} sur {len(plan["parties"])} de « {plan["titre"]} ». Il traite seulement de « {part["titre"]} »'
                          + (f' : {" ".join(part["points"])[:1500]}' if part['points'] else '') + '. Les autres sujets ont leur propre chapitre.')
                 _t, md, info, quizzes = ST.make(some, model, opts, stop, lambda f, e, w=where: self._studio_tell(f'{w} : {tr(f, e)}'), '', self._studio_find(project), about)
@@ -346,6 +394,7 @@ class StudioMixin:
         page = lambda body: self._books_html(lang, tr('Atelier', 'Studio'), head + body, STUDIO_JS, STUDIO_CSS)  # noqa: E731
         if st['run']:
             return page(f"<div class='box'><p>{esc(tr('L’IA écrit votre document. Vous pouvez continuer à naviguer.', 'The AI is writing your document. You can keep browsing.'))}</p>"
+                        f"<progress id='bar' class='wait' max='1'{f' value={chr(39)}{bar:.3f}{chr(39)}' if (bar := self._studio_bar(st['msg'])) >= 0 else ''} aria-label='{esc(tr('Avancement', 'Progress'))}'></progress>"
                         f"<div class='acts'>{self._book_btn('studio-stop', tr('Arrêter', 'Stop'), ident='b-stop')}</div></div>")
         if st['done']:
             d = st['done']

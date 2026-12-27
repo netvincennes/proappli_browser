@@ -88,8 +88,13 @@ class FilesMixin:
                     if then:
                         then()
                     model = ai.embed_model()
-                    while model and not self._mem_again and mem.embed_step(model):
-                        time.sleep(0.4)         # laisser respirer l'ordinateur
+                    while model and not self._mem_again:
+                        while self._studio()['run']:        # l'IA travaille pour l'utilisateur : elle d'abord
+                            time.sleep(1)
+                        start = time.monotonic()
+                        if not mem.embed_step(model):
+                            break
+                        time.sleep(max(0.4, (time.monotonic() - start) / 2))    # laisser respirer l'ordinateur
                     if not self._mem_again:
                         break
             except Exception as e:
@@ -97,6 +102,17 @@ class FilesMixin:
             finally:
                 self._mem_busy = False
         threading.Thread(target=work, daemon=True).start()
+
+    def files_index_later(self, seconds: int = 60) -> None:
+        """Au démarrage : reprend, un peu plus tard, la lecture des nouveaux livres et documents."""
+        def run():
+            try:
+                if UF.available(self.base_dir):
+                    self.files_refresh_index()
+            except Exception as e:
+                print('files index:', repr(e))
+            return False
+        GLib.timeout_add(seconds * 1000, run)
 
     # --- chargement -------------------------------------------------------------------------------
     def files_load(self, tab, url: str) -> None:

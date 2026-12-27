@@ -17,6 +17,7 @@ PASSAGE = 3500          # caractères donnés à l'IA : au-delà, un PC sans car
 EMBED_MODEL, EMBED_SIZE = 'embeddinggemma', '622 Mo'      # petit, plus de 100 langues
 _cache = (0.0, [])
 _thinks: set = set()    # modèles locaux qui réfléchissent avant de répondre
+_sizes: dict[str, float] = {}
 # Jamais par un proxy, même si le système en déclare un.
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 
@@ -31,9 +32,27 @@ def _is_embed(name: str) -> bool:
 
 
 def embed_model() -> str:
-    """Petit modèle qui compare le sens des textes, s'il est installé ; le conseillé d'abord."""
-    found = [m for m in _installed() if _is_embed(m)]
-    return next((m for m in found if m.startswith(EMBED_MODEL)), found[0] if found else '')
+    """Petit modèle qui compare le sens des textes, s'il est installé. Toujours le même : en changer obligerait à tout recalculer."""
+    return next((m for m in _installed() if m.split(':')[0] == EMBED_MODEL), '')
+
+
+def sizes() -> dict[str, float]:
+    """{modèle installé: Go sur le disque}."""
+    _installed()
+    return dict(_sizes)
+
+
+def remove(model: str) -> None:
+    """Supprime une IA de cet ordinateur. Le modèle de recherche par le sens est refusé."""
+    global _cache
+    if _is_embed(model) or model not in _installed():
+        raise OSError('Cette IA ne peut pas être supprimée ici.')
+    body = json.dumps({'model': model}).encode()
+    try:
+        with _open(urllib.request.Request(BASE + '/api/delete', body, {'Content-Type': 'application/json'}, method='DELETE'), timeout=60):
+            pass
+    finally:
+        _cache = (0.0, [])
 
 
 def running() -> bool:
@@ -89,6 +108,8 @@ def _installed() -> list[str]:
         with _open(BASE + '/api/tags', timeout=0.6) as r:
             rows = json.loads(r.read(2_000_000)).get('models') or []
         found = [str(m['name']) for m in sorted(rows, key=lambda m: m.get('size') or 0)]
+        _sizes.clear()
+        _sizes.update((str(m['name']), (m.get('size') or 0) / 1e9) for m in rows)
         _thinks.clear()
         _thinks.update(m['name'] for m in rows if 'thinking' in (m.get('capabilities') or []))
     except Exception:

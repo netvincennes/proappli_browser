@@ -509,10 +509,15 @@ class Host(gtkapp.PrivateBrowser):
         ok = QFile.moveToTrash(str(path))
         return bool(ok[0] if isinstance(ok, tuple) else ok)
 
-    def _ui_pick_file(self, save: bool, title: str, default_name: str = ''):
+    def _ui_transcript_state(self, busy: bool) -> None:
+        a = self._qt_window.transcript_action
+        a.setText('⏳' if busy else '📝')
+        a.setEnabled(not busy)
+
+    def _ui_pick_file(self, save: bool, title: str, default_name: str = '', ext: str = 'csv'):
         start = str(Path.home() / default_name) if default_name else str(Path.home())
         if save:
-            path, _ = QFileDialog.getSaveFileName(self._qt_window, title, start, 'CSV (*.csv)')
+            path, _ = QFileDialog.getSaveFileName(self._qt_window, title, start, 'CSV (*.csv)' if ext == 'csv' else 'Markdown (*.md);;Texte (*.txt)')
         else:
             path, _ = QFileDialog.getOpenFileName(self._qt_window, title, start, 'CSV (*.csv *.CSV)')
         return path or None
@@ -1158,6 +1163,8 @@ class MainWindow(QMainWindow):
         act('🧠', 'Carnet IA : questions, résumés, quiz', lambda: self.host.toggle_ask(), ['Ctrl+Shift+I'])
         act('📖', 'Livres', lambda: self.new_tab('pb://books'), ['Ctrl+Shift+B'])
         act('🔑', 'Mots de passe', lambda: self.new_tab('pb://passwords'))
+        self.transcript_action = act('📝', 'Enregistrer la transcription de la vidéo', lambda: self.host.save_transcript())
+        self.transcript_action.setVisible(False)            # visible seulement sur la page d'une vidéo
         self.downloads_action = act('⬇', 'Téléchargements', self.show_downloads, ['Ctrl+J'])
         act('♥', 'Soutenir le projet', lambda: self.new_tab('pb://donate'))
         self.menu_action = act('☰', 'Menu principal', self.show_main_menu, ['Alt+M'])
@@ -1703,6 +1710,8 @@ class MainWindow(QMainWindow):
                 if u.startswith('pb://text?'):
                     u = self.host.text_source(u) or u     # adresse du fichier, comme pour un PDF
             self.address.setText(u)
+            from core.videotext import is_video
+            self.transcript_action.setVisible(is_video(u))
             self._set_title(v, v.title())
 
     def _go(self) -> None:
@@ -1777,6 +1786,7 @@ def main(argv: list[str] | None = None) -> int:
     win.show()
     if not os.environ.get('PB_QT_SELFTEST'):
         win.host.start_update_check()
+        win.host.files_index_later()
     rc = selftest(app, win) if os.environ.get('PB_QT_SELFTEST') else app.exec()
     if single is not None:
         single.close()
@@ -1875,10 +1885,16 @@ def selftest(app: QApplication, win: MainWindow) -> int:
     pages += [p for p in os.environ.get('PB_QT_SELFTEST_EXTRA', '').split(',') if p]
     shots = os.environ.get('PB_QT_SHOTS', '')
     results: dict[str, str] = {}
+    try:        # le menu ☰ doit se construire : il était cassé dans la 0.8.4
+        menu_ok = len(win.host._main_menu()._build(win).actions()) >= 8
+    except Exception as exc:
+        menu_ok = False
+        print('menu principal :', repr(exc))
+    print('ok   ' if menu_ok else 'ECHEC', 'menu principal')
 
     def next_page():
         if not pages:
-            ok = all(r == 'ok' for r in results.values())
+            ok = all(r == 'ok' for r in results.values()) and menu_ok
             for k, v in results.items():
                 print(f'{v:5} {k}')
             print('requêtes bloquées :', win.interceptor.blocked)

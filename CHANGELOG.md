@@ -2,6 +2,14 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.8.5-beta — 2026-12-27
+
+- **Correction importante (Windows) :** le bouton ☰ n'ouvrait pas le menu. Un contrôle automatique le vérifie maintenant à chaque fabrication.
+- **Transcription d'une vidéo :** sur la page d'une vidéo, le bouton 📝 enregistre le texte des sous-titres en Markdown ou en texte simple (aussi dans Fichier).
+- **Recherche par le sens :** les livres sont lus en entier, plus seulement leur début. Les nouveaux livres et documents sont lus peu après leur ajout ou au démarrage suivant.
+- **Atelier, longs textes :** le sommaire suit les chapitres de l'auteur quand ils existent ; les passages de chaque chapitre sont choisis par leur sens ; textes jusqu'à environ 250 000 mots ; barre de progression et temps restant.
+- **Carnet IA :** taille de chaque IA installée et bouton « Supprimer », avec confirmation. Le modèle de recherche (embeddinggemma) est protégé.
+
 ## 0.8.4-beta — 2026-12-27
 
 - Accueil : demande de soutien discrète, avec don par carte (Stripe), soutien mensuel ou bitcoin. Elle n'apparaît qu'après 3 jours ; « Plus tard » la cache 30 jours, « J'ai déjà donné » un an. Jamais en navigation privée.
