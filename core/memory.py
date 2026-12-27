@@ -21,7 +21,6 @@ CHUNK = 900
 MAX_FILE = 60 * 1024 * 1024
 MAX_TEXT = 3_000_000
 MAX_CHUNKS = 40000
-MAX_SENSE = 150          # passages par fichier comparés par le sens ; au-delà (gros livres), par les mots seulement
 TEXT_SUFFIXES = {'.txt', '.md', '.csv', '.json', '.log', '.text', '.srt', '.vtt', '.ics', '.vcf'}
 HTML_SUFFIXES = {'.html', '.htm', '.xhtml'}
 OFFICE = {'.docx', '.odt', '.ods', '.odp', '.xlsx', '.pptx', '.pdf'}
@@ -207,26 +206,45 @@ class Memory:
             finally:
                 db.close()
 
-    def embed_step(self, model: str, size: int = 8) -> int:
-        """Calcule le sens de quelques passages ; renvoie ce qu'il reste à faire."""
+    def embed_step(self, model: str, size: int = 8, scope: str = '') -> int:
+        """Calcule le sens de quelques passages ; renvoie ce qu'il reste à faire. Le début de chaque fichier passe d'abord."""
+        cond, args = self._scope(scope)
+        todo = f"from chunks c where c.text<>'' and (c.model is null or c.model<>?) and {cond}"
         db = self._db()
         try:
-            rows = db.execute("select id, text from chunks where text<>'' and n<? and (model is null or model<>?) order by n, id limit ?", (MAX_SENSE, model, size)).fetchall()
+            rows = db.execute(f'select c.id, c.text {todo} order by c.n, c.id limit ?', (model, *args, size)).fetchall()
             if not rows:
                 return 0
             vecs = ai.embed([t for _i, t in rows], model)
             with self._write:
                 db.executemany('update chunks set model=?, vec=? where id=? and text=?', [(model, v.tobytes(), i, t) for v, (i, t) in zip(vecs, rows)])
                 db.commit()
-            return db.execute("select count(*) from chunks where text<>'' and n<? and (model is null or model<>?)", (MAX_SENSE, model)).fetchone()[0]
+            return db.execute(f'select count(*) {todo}', (model, *args)).fetchone()[0]
         finally:
             db.close()
+
+    def nearness(self, ideas: list[str], scope: str, model: str) -> dict:
+        """{(fichier, passage): proximité} avec l'idée la plus proche, pour les passages déjà calculés."""
+        ideas = [i for i in ideas if i.strip()][:16]
+        cond, args = self._scope(scope)
+        wanted, out = ai.embed(ideas, model, True) if ideas else [], {}
+        db = self._db()
+        try:
+            for rel, text, blob in db.execute(f'select c.rel, c.text, c.vec from chunks c where c.model=? and {cond}', (model, *args)):
+                v = array('f')
+                v.frombytes(blob)
+                near = [sum(map(mul, q, v)) for q in wanted if len(q) == len(v)]
+                if near:
+                    out[rel, text] = max(near)
+        finally:
+            db.close()
+        return out
 
     def stats(self) -> dict:
         db = self._db()
         try:
             f = db.execute('select count(*) from files').fetchone()[0]
-            c, v = db.execute("select count(*), count(vec) from chunks where text<>'' and n<?", (MAX_SENSE,)).fetchone()
+            c, v = db.execute("select count(*), count(vec) from chunks where text<>''").fetchone()
             return {'files': f, 'chunks': c, 'vectors': v}
         finally:
             db.close()

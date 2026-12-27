@@ -243,6 +243,8 @@ class AskMixin:
                 st['model'], st['view'] = get('n'), ''
                 self._nb_store()
                 self._nb_say(tr(f'IA choisie : {get("n")}.', f'AI chosen: {get("n")}.'), 'nq')
+        elif action == 'remove':
+            self._ask_remove(get('n'))
         elif action == 'server':
             self._ask_server(get('a').strip(), get('k').strip())
         elif action == 'server-use':
@@ -405,6 +407,25 @@ class AskMixin:
             return tr(f'{name} est installé et choisi.', f'{name} is installed and chosen.'), 'nq'
         self._nb_run(tr(f'Préparation de {name}…', f'Preparing {name}…'), job)
 
+    def _ask_remove(self, name: str) -> None:
+        """Supprime une IA de cet ordinateur, après confirmation. Le modèle de recherche n'est jamais proposé."""
+        tr, st = self._tf, self._nb()
+        if st['busy']:
+            raise OSError(tr('Attendez la fin du travail en cours, ou touchez « Arrêter ».', 'Wait for the current job, or press “Stop”.'))
+        if name not in ai.models():
+            raise OSError(tr('Cette IA n’est plus installée.', 'This AI is no longer installed.'))
+        size = f'{ai.sizes().get(name, 0):.1f}'
+        fr = size.replace('.', ',')
+        if not self._ui_confirm(tr(f'Supprimer {name} ?', f'Delete {name}?'),
+                                tr(f'Environ {fr} Go seront libérés. Les autres programmes qui utilisent Ollama ne l’auront plus non plus. Vous pourrez la télécharger à nouveau.',
+                                   f'About {size} GB will be freed. Other programs using Ollama will lose it too. You can download it again.')):
+            return
+        ai.remove(name)
+        if st['model'] == name:
+            st['model'] = next(iter(ai.models()), '')
+            self._nb_store()
+        self._nb_say(tr(f'{name} est supprimée.', f'{name} is deleted.'), 'h-ai')
+
     def _ask_setup_html(self, lang: str) -> str:
         tr, st, known, busy = self._tf, self._nb(), ai.models(), self._nb()['busy']
         ram, gpu, acc = AC.memory_gb(), AC.video_gb(), self._nb_account()
@@ -417,15 +438,20 @@ class AskMixin:
             out.append(f"<p>{esc(tr('Installez d’abord le programme gratuit Ollama :', 'First install the free program Ollama:'))} <a href='https://ollama.com/download'>ollama.com</a></p>")
         words = {'ok': tr('va bien sur cet ordinateur', 'runs well on this computer'), 'lent': tr('plus fort, mais lent ici', 'stronger, but slow here'), 'non': tr('trop lourd pour cet ordinateur', 'too heavy for this computer')}
         out.append("<ul class='made'>")
+        weight = ai.sizes()
         for m in known:
+            gone = self._book_btn('nb-remove?' + urlencode({'n': m}), tr('Supprimer', 'Delete'), tr(f'Supprimer {m}', f'Delete {m}'))
+            big = f'{weight.get(m, 0):.1f}'.replace('.', '.' if lang == 'en' else ',') + tr(' Go', ' GB')
             now = m == st['model'] or (not self._nb_far() and st['model'] not in known and m == known[0])
-            out.append(f"<li>{'✓ <strong>' + esc(m) + '</strong> : ' + esc(tr('choisi', 'chosen')) if now else self._book_btn('nb-use?' + urlencode({'n': m}), tr('Utiliser ', 'Use ') + m)}</li>")
+            out.append(f"<li>{'✓ <strong>' + esc(m) + '</strong> : ' + esc(tr('choisi', 'chosen')) if now else self._book_btn('nb-use?' + urlencode({'n': m}), tr('Utiliser ', 'Use ') + m)} <span class='note'>{esc(big)}</span> {gone}</li>")
         if ai.running():
             for n, size in AC.CATALOG:
                 level = AC.fit(size, ram, gpu)
                 if n not in known and level != 'non':
                     out.append(f"<li>{self._book_btn('nb-pull?' + urlencode({'n': n}), tr('Télécharger ', 'Download ') + n)} <span class='note'>{str(size).replace('.', '.' if lang == 'en' else ',')} {tr('Go', 'GB')}, {esc(words[level])}{' ★ ' + esc(tr('conseillé', 'advised')) if n == best else ''}</span></li>")
         out.append('</ul>')
+        if ai.embed_model():
+            out.append(f"<p class='note'>{esc(tr(f'{ai.EMBED_MODEL} sert à la recherche par le sens. Il reste toujours installé : en changer obligerait à relire tous vos fichiers.', f'{ai.EMBED_MODEL} is used to search by meaning. It always stays installed: changing it would mean reading all your files again.'))}</p>")
         if ai.running():
             out.append(f"<form action='pb://action/nb-pull' method='get'><label for='pn'>{esc(tr('Autre modèle d’Ollama', 'Another Ollama model'))}</label><div class='row'><input id='pn' name='n' type='text' required maxlength='120' placeholder='gemma3:4b' spellcheck='false'><button type='submit' class='btn'>{esc(tr('Télécharger', 'Download'))}</button></div></form>")
         out.append(self._ask_server_html())
@@ -507,6 +533,51 @@ class AskMixin:
             except (OSError, ValueError) as e:
                 self._nb_say(getattr(e, 'strerror', None) or str(e))
         self._ui_page_js(PAGE_JS, got)
+
+    # --- transcription d'une vidéo ------------------------------------------------------------------
+    def save_transcript(self) -> None:
+        """Enregistre le texte de la vidéo affichée (.md ou .txt). Le fichier n'est créé que si le texte est trouvé."""
+        tr, tab, lang = self._tf, self.current_tab(), self._effective_lang() or 'fr'
+        head, url = tr('Transcription', 'Transcript'), str(getattr(tab, 'uri', '') or '') if tab else ''
+        if not VT.is_video(url):
+            self._message(head, tr('Ouvrez d’abord la page d’une vidéo.', 'Open a video page first.'))
+            return
+        if getattr(self, '_transcript_busy', False):
+            self._message(head, tr('Une transcription est déjà en cours.', 'A transcript is already being fetched.'))
+            return
+        title = re.sub(r'^\(\d+\)\s*|\s*[-|–]\s*(YouTube|Piped|Invidious|Odysee|CrowdBunker).*$', '', str(getattr(tab, 'title', '') or '')).strip()
+        path = self._ui_pick_file(True, tr('Enregistrer la transcription', 'Save the transcript'), UF.clean_name(title, tr('transcription', 'transcript'), 100) + '.md', 'md')
+        if not path:
+            return
+        path, asked = Path(path), True
+        if path.suffix.lower() not in ('.md', '.txt'):
+            path, asked = path.with_name(path.name + '.md'), False      # ce nom-là n'a pas été confirmé
+        self._transcript_busy = True
+        self._ui_transcript_state(True)
+
+        def work():
+            try:
+                d = VT.fetch(url, lang)
+                if not d['text']:
+                    raise OSError(tr('Cette vidéo n’a pas de sous-titres : il n’y a pas de texte à enregistrer.', 'This video has no subtitles: there is no text to save.'))
+                with open(path, 'w' if asked else 'x', encoding='utf-8', newline='\n') as f:
+                    f.write(VT.document(d, d['title'] or title or url, url, path.suffix.lower() == '.txt'))
+                msg = tr(f'Transcription enregistrée :\n{path}', f'Transcript saved:\n{path}')
+            except FileExistsError:
+                msg = tr(f'Ce fichier existe déjà : {path}', f'This file already exists: {path}')
+            except OSError as e:
+                msg = e.strerror or str(e)
+            except Exception as e:
+                print('transcript:', repr(e))
+                msg = tr('Cela a échoué : ', 'This failed: ') + repr(e)[:160]
+
+            def end():
+                self._transcript_busy = False
+                self._ui_transcript_state(False)
+                self._message(head, msg)
+                return False
+            GLib.idle_add(end)
+        threading.Thread(target=work, daemon=True).start()
 
     # --- sources ----------------------------------------------------------------------------------
     def _ask_add_page(self, folder: Path) -> None:

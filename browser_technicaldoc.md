@@ -200,7 +200,7 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - `documents/<projet>/projet.md` (même modèle que Talk), `books/` + `library.json`, `bookmarks/**/*.url` + `.ordre.json`, `images/`, `videos/`, `music/`, `webpages/`, `databases/`.
 - `setup()` copie, vérifie (SHA-256), puis seulement après note le nouveau dossier. Les originaux ne sont jamais effacés. Dossier absent (clé USB) : lecture vide, écriture refusée, rien n'est recréé.
 - Un projet, pour la recherche et l'IA : `documents/<projet>` et les dossiers du même nom dans les autres rubriques.
-- Index `profiles/default/index/fichiers.sqlite` (jamais dans `data/`, qui part dans les paquets) (`core/memory.py`) : FTS5 et, si Ollama a `embeddinggemma`, vecteurs (256 valeurs, 150 premiers passages de chaque fichier). Reconstructible : l'effacer est sans danger.
+- Index `profiles/default/index/fichiers.sqlite` (jamais dans `data/`, qui part dans les paquets) (`core/memory.py`) : FTS5 et, si Ollama a `embeddinggemma`, vecteurs (256 valeurs, tous les passages). Reconstructible : l'effacer est sans danger.
 - `pb://files` (`ui_linux/files_ui.py`, GTK et Qt) : aucun programme n'est lancé depuis cette page ; types inconnus : leur dossier s'ouvre.
 
 ## 6. Composants (résumé)
@@ -347,6 +347,10 @@ python3 -m ui_linux.app
 - Résultat : `documents/<projet>/ia/<titre>.doc.md`, et chaque quiz en `.table.md` à côté, appelé par `![[…]]`. Les répliques `**Nom :** …` qui suivent un bloc `slide` vont avec cette diapositive.
 - Sortes de documents : `GOALS` et une fonction par sorte (`_talk`, `_essay`, `_course`, `_slides`, `_article`, `_sheet`, `_guide`). `part_count()` règle la longueur ; `STUDIO_JS` fait le même calcul.
 - `core/outline.py` : au-delà de `LONG` caractères, sommaire détaillé. Dossier `documents/<projet>/ia/<titre>/` : `00a-plan.doc.md`, puis `01.doc.md`… Le plan est relu avant chaque chapitre, donc ses corrections comptent. Lectures gardées dans `index/atelier-lectures.json`.
+  Chapitres de l'auteur (`chapters`) : repris s'ils couvrent 85 % du texte (3 à 40 chapitres), sinon l'IA regroupe les sujets par paquets de `MANY`. `select` combine mots rares et proximité de sens (`Memory.nearness`), le sens comptant double.
+- `Memory.embed_step(model, size, scope)` : plus de limite de passages par fichier ; le début de chaque fichier passe d'abord. `files_index_later` reprend l'indexation 60 s après le démarrage ; elle attend quand l'Atelier travaille.
+- `ai.embed_model()` ne renvoie que `embeddinggemma` : en changer obligerait à tout recalculer. `ai.remove` refuse les modèles de recherche.
+- Transcription : `AskMixin.save_transcript` (GTK et Qt), `core/videotext.document`. Le fichier n'est créé que si des sous-titres sont trouvés.
 - « L'IA guide » est le choix de départ (`st['who']`, non repris d'une session à l'autre). Dissertation guidée : `question()`, `debate()`, `syntheses()` ; état dans `st['essay']`, en mémoire seulement. Avis de départ : `compare()`.
 - « Analyse » (`core/critique.py`) : la liste `SIGNS` contient les procédés à repérer. Une phrase citée par l'IA mais absente du texte est écartée (`is_quoted`). L'IA ne sort du texte que pour l'autre point de vue et le débat.
 - « L'IA me guide » : plan, questions et objections seulement ; l'IA n'écrit pas le texte.

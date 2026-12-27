@@ -406,6 +406,7 @@ class BooksMixin:
             if tmp:
                 try:
                     self._books().add_file(tmp, r)
+                    self.files_refresh_index()
                 except (BookError, OSError) as e:
                     err = str(e)
                 Path(tmp).unlink(missing_ok=True)
@@ -421,6 +422,7 @@ class BooksMixin:
             return False
         try:
             it = self._books().add_file(path)
+            self.files_refresh_index()
         except (BookError, OSError) as e:
             print('book import failed:', e)
             return False
@@ -624,6 +626,7 @@ class BooksMixin:
             path = self._ui_pick_book(False, tr('Ajouter un livre', 'Add a book'))
             if path:
                 it = lib.add_file(path)
+                self.files_refresh_index()
                 self._books_reload(it['title'] + tr(' : ajouté.', ': added.'), 'b-' + it['id'], 'pb://books')
         elif action == 'book-auto':
             lib.set_prefs({'auto_epub': not lib.prefs['auto_epub']})

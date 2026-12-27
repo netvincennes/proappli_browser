@@ -3088,6 +3088,7 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
             if start_url != "pb://welcome" and self.files_first_run():
                 self.new_tab("pb://files")      # proposé une seule fois
         self.start_update_check()
+        self.files_index_later()
 
     def open_from_launcher(self, targets):
         """Adresses transmises par une autre copie du programme : nouveaux onglets dans cette fenêtre."""
@@ -3653,6 +3654,14 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
             pass
         new_tab_btn.connect("clicked", lambda *_: self.new_tab(self.settings.home_url))
         toolbar.pack_start(new_tab_btn, False, False, 0)
+
+        # Visible seulement sur la page d'une vidéo.
+        self.transcript_btn = Gtk.Button(label="📝")
+        self.transcript_btn.set_tooltip_text("Enregistrer la transcription de la vidéo")
+        self._a11y_name(self.transcript_btn, "Enregistrer la transcription de la vidéo")
+        self.transcript_btn.connect("clicked", lambda *_: self.save_transcript())
+        self.transcript_btn.set_no_show_all(True)
+        toolbar.pack_start(self.transcript_btn, False, False, 0)
 
         self.dl_btn = Gtk.Button(label="⬇")
         self.dl_btn.set_tooltip_text("Téléchargements (Ctrl+J)")
@@ -4427,6 +4436,10 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
         self.open_url(self.url_entry.get_text())
         self._focus_page()   # comme les autres navigateurs : on continue dans la page
 
+    def _ui_transcript_state(self, busy: bool) -> None:
+        self.transcript_btn.set_label("⏳" if busy else "📝")
+        self.transcript_btn.set_sensitive(not busy)
+
     def _update_yt_alt_buttons(self, url: str):
         box = getattr(self, 'yt_alt_box', None)
         inner = getattr(self, 'yt_alt_buttons_box', None)
@@ -4469,6 +4482,8 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
         if cur is tab:
             self.url_entry.set_text(tab.uri)
             self._update_yt_alt_buttons(tab.uri)
+            from core.videotext import is_video
+            self.transcript_btn.set_visible(is_video(tab.uri or ''))
 
     def should_allow(self, url: str, tab: BrowserTab, count: bool = True, record_only: bool = False) -> bool:
         if not url or url.startswith(("about:", "data:", "blob:", "pb:", "file:")):
@@ -4587,6 +4602,7 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
         add_item(m_file, "Imprimer...", self._print_page)
         add_item(m_file, "Exporter en PDF...", self._export_page_pdf)
         add_item(m_file, "Enregistrer la page (snapshot MHTML)...", self._save_page_snapshot)
+        add_item(m_file, "Enregistrer la transcription de la vidéo...", self.save_transcript)
         add_item(m_file, "Partager sur Nostr (nouvelle note)...", self._share_page_nostr)
         add_item(m_file, "Fermer l'onglet", self._close_current_tab)
         add_item(m_file, "Quitter", self._quit)
@@ -13062,6 +13078,7 @@ document.addEventListener('play', function(e){
         self.update_status()
         tab = self.current_tab()
         if tab:
+            self.sync_url_entry(tab)
             try:
                 loading = tab.webview.is_loading()
                 p = float(tab.webview.get_estimated_load_progress() or 0.0) * 100.0
@@ -13713,15 +13730,15 @@ document.addEventListener('play', function(e){
             print('trash failed:', e.message)
             return False
 
-    def _ui_pick_file(self, save: bool, title: str, default_name: str = ''):
+    def _ui_pick_file(self, save: bool, title: str, default_name: str = '', ext: str = 'csv'):
         chooser = Gtk.FileChooserDialog(title=title, parent=self,
                                         action=Gtk.FileChooserAction.SAVE if save else Gtk.FileChooserAction.OPEN)
         chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
                             Gtk.STOCK_SAVE if save else Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
         flt = Gtk.FileFilter()
-        flt.set_name('CSV')
-        flt.add_pattern('*.csv')
-        flt.add_pattern('*.CSV')
+        flt.set_name('CSV' if ext == 'csv' else 'Texte (.md, .txt)')
+        for e in (('csv', 'CSV') if ext == 'csv' else ('md', 'txt')):
+            flt.add_pattern('*.' + e)
         chooser.add_filter(flt)
         if save:
             chooser.set_do_overwrite_confirmation(True)

@@ -113,6 +113,15 @@ def markdown(rows: list[tuple[float, str]]) -> str:
     return '\n\n'.join(out)
 
 
+def document(d: dict, title: str, url: str, plain: bool = False) -> str:
+    """Transcription à enregistrer : Markdown, ou texte simple."""
+    text = markdown(d['text'])
+    if plain:
+        return '\n'.join(x for x in (title, d.get('author') or '', url) if x) + '\n\n' + text.replace('**', '') + '\n'
+    from core import tomd
+    return tomd.front(title=title, source=url, auteur=d.get('author'), sous_titres=d.get('via')) + f'# {title}\n\n{text}\n'
+
+
 def _pick(rows: list[dict], lang: str) -> dict | None:
     """Sous-titres écrits à la main d'abord, dans la langue demandée si possible. rows : code, auto, url."""
     def rank(r):
