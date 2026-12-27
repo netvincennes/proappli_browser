@@ -417,9 +417,8 @@ class TextViewMixin:
             return
         known = ai.models()
         if not known:
-            raise ValueError(tr('Aucune IA locale trouvée. Installez Ollama (ollama.com) et un modèle, puis réessayez.',
-                                'No local AI found. Install Ollama (ollama.com) and a model, then try again.'))
-        model = get('m') if get('m') in known else known[0]
+            raise ValueError(self._ai_none())
+        model = get('m') if get('m') in known else ai.default(known)
         url = str(getattr(tab, '_internal_uri', ''))
 
         def push(**d):
@@ -451,7 +450,7 @@ class TextViewMixin:
             hint = tr('L’IA locale n’envoie rien sur Internet. Elle lit un court passage et peut mettre une minute. Elle peut se tromper.',
                       'The local AI sends nothing to the Internet. It reads a short passage and may take a minute. It can be wrong.')
         else:
-            hint = tr('Aucune IA locale trouvée sur cet ordinateur (Ollama). ', 'No local AI found on this computer (Ollama). ')
+            hint = self._ai_none() + ' '
             local = f"<label for='ai-q'>{esc(tr('Votre question (pour la copie)', 'Your question (for copying)'))}</label><input type='text' id='ai-q'>"
         web = (f"<div class='acts'>{b('web', tr('Traduire avec Google (envoie le passage)', 'Translate with Google (sends the passage)'))}"
                f"{b('copy', tr('Copier le passage et la question pour une autre IA', 'Copy passage and question for another AI'))}</div>")

@@ -1,4 +1,4 @@
-"""IA locale (Ollama, adresse 127.0.0.1). Rien ne sort de l'ordinateur, sauf si l'utilisateur a choisi OpenRouter (remote_chat) ou son serveur (core.ai_server)."""
+"""IA locale : moteur intégré (core.engine) ou Ollama (127.0.0.1). Rien ne sort de l'ordinateur, sauf si l'utilisateur a choisi OpenRouter (remote_chat) ou son serveur (core.ai_server)."""
 from __future__ import annotations
 
 import json
@@ -9,6 +9,8 @@ import time
 import urllib.error
 import urllib.request
 from array import array
+
+from core import engine
 
 BASE = 'http://127.0.0.1:11434'
 REMOTE = 'openrouter:'  # début du nom d'un modèle distant
@@ -23,8 +25,14 @@ _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 
 
 def models() -> list[str]:
-    """Modèles de conversation installés, du plus léger au plus lourd ; [] si Ollama est absent ou arrêté."""
-    return [m for m in _installed() if not _is_embed(m)]
+    """Modèles de conversation prêts, intégrés ou d'Ollama, du plus léger au plus lourd."""
+    weight = sizes()
+    return sorted(engine.models() + [m for m in _installed() if not _is_embed(m)], key=lambda m: weight.get(m, 0))
+
+
+def default(known: list[str]) -> str:
+    """IA prise quand l'utilisateur n'a rien choisi : la même que Proappli Office."""
+    return next((m for m in ('ProAppli Gemma 3 4B', 'gemma3:4b') if m in known), known[0] if known else '')
 
 
 def _is_embed(name: str) -> bool:
@@ -33,18 +41,21 @@ def _is_embed(name: str) -> bool:
 
 def embed_model() -> str:
     """Petit modèle qui compare le sens des textes, s'il est installé. Toujours le même : en changer obligerait à tout recalculer."""
-    return next((m for m in _installed() if m.split(':')[0] == EMBED_MODEL), '')
+    found = next((m for m in _installed() if m.split(':')[0] == EMBED_MODEL), '')
+    return found or (EMBED_MODEL + ':latest' if engine.has_embed() else '')     # même nom : les vecteurs des deux moteurs sont les mêmes
 
 
 def sizes() -> dict[str, float]:
     """{modèle installé: Go sur le disque}."""
     _installed()
-    return dict(_sizes)
+    return {**_sizes, **engine.sizes()}
 
 
 def remove(model: str) -> None:
     """Supprime une IA de cet ordinateur. Le modèle de recherche par le sens est refusé."""
     global _cache
+    if model in engine.MODELS:
+        return engine.remove(model)
     if _is_embed(model) or model not in _installed():
         raise OSError('Cette IA ne peut pas être supprimée ici.')
     body = json.dumps({'model': model}).encode()
@@ -67,9 +78,12 @@ def embed(texts: list[str], model: str, query: bool = False) -> list[array]:
     """Vecteurs normalisés. Calculés sur cet ordinateur."""
     if model.startswith(EMBED_MODEL):       # consignes prévues par ce modèle
         texts = [('task: search result | query: ' if query else 'title: none | text: ') + t for t in texts]
-    body = json.dumps({'model': model, 'input': texts, 'truncate': True, 'keep_alive': '2m'}).encode()
-    with _open(urllib.request.Request(BASE + '/api/embed', body, {'Content-Type': 'application/json'}), timeout=300) as r:
-        rows = json.loads(r.read(200_000_000))['embeddings']
+    if model not in _installed() and engine.has_embed():
+        rows = engine.embed(texts)
+    else:
+        body = json.dumps({'model': model, 'input': texts, 'truncate': True, 'keep_alive': '2m'}).encode()
+        with _open(urllib.request.Request(BASE + '/api/embed', body, {'Content-Type': 'application/json'}), timeout=300) as r:
+            rows = json.loads(r.read(200_000_000))['embeddings']
     out = []
     for v in rows:
         if model.startswith(EMBED_MODEL):
@@ -114,6 +128,7 @@ def _installed() -> list[str]:
         _thinks.update(m['name'] for m in rows if 'thinking' in (m.get('capabilities') or []))
     except Exception:
         found = []
+        _sizes.clear()
     _cache = (time.time(), found)
     return found
 
@@ -217,6 +232,8 @@ def chat(model: str | dict, messages: list[dict], schema: dict | None = None, st
         return ai_server.chat(model, messages, schema, stop, on_text, predict)
     if isinstance(model, dict):
         return remote_chat(model, messages, schema, stop, on_text, predict)
+    if model in engine.MODELS:
+        return engine.chat(model, messages, schema, stop, on_text, predict)
     d = {'model': model, 'stream': True, 'messages': messages, 'keep_alive': '10m',
          'options': {'num_ctx': ctx, 'temperature': 0.2, 'num_predict': predict, 'repeat_penalty': 1.1}}
     if model in _thinks:
@@ -252,26 +269,14 @@ class Asker:
         stop = self._stop = threading.Event()
 
         def work():
-            err, text, last = '', '', 0.0
+            err, text = '', ''
             try:
-                body = json.dumps({'model': model, 'stream': True, 'options': {'num_ctx': 4096, 'temperature': 0.2, 'num_predict': 900},
-                                   'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': message}]}).encode()
-                req = urllib.request.Request(BASE + '/api/chat', body, {'Content-Type': 'application/json'})
-                with _open(req, timeout=300) as r:
-                    for line in r:
-                        if stop.is_set():
-                            return          # fermer la connexion arrête aussi le calcul
-                        d = json.loads(line)
-                        if d.get('error'):
-                            raise RuntimeError(str(d['error'])[:200])
-                        text += (d.get('message') or {}).get('content') or ''
-                        if time.time() - last > 0.4:
-                            last = time.time()
-                            on_text(text)
+                text = chat(model, [{'role': 'system', 'content': system}, {'role': 'user', 'content': message}], None, stop, on_text)
             except Exception as e:
                 print('local ai:', repr(e))
                 err = str(e) or type(e).__name__
             if not stop.is_set():
-                on_text(text)
+                if text:
+                    on_text(text)
                 on_end(err)
         threading.Thread(target=work, daemon=True).start()

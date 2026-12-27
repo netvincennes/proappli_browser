@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from gi.repository import GLib
 
-from core import ai, bookmarks as BM, userfiles as UF
+from core import ai, bookmarks as BM, engine, userfiles as UF
 from core.media_server import IMAGE
 from core.books import BOOK_SUFFIXES, esc
 from core.downloads import RISKY_SUFFIXES
@@ -350,11 +350,14 @@ class FilesMixin:
     # --- IA ---------------------------------------------------------------------------------------
     def _files_install_model(self) -> None:
         tr = self._tf
-        if not ai.running():
+        built = engine.supported()
+        size = (f'{engine.missing(engine.EMBED) * 1000:.0f} Mo' if built else ai.EMBED_SIZE)
+        size_en = size.replace('Mo', 'MB')
+        if not built and not ai.running():
             raise OSError(tr('Le programme Ollama n’est pas installé ou pas démarré (ollama.com).', 'Ollama is not installed or not running (ollama.com).'))
         if not self._ui_confirm(tr('Installer la recherche par le sens ?', 'Install search by meaning?'),
-                                tr(f'Un petit programme d’IA ({ai.EMBED_MODEL}, {ai.EMBED_SIZE}) sera téléchargé par Ollama. Il fonctionne ensuite sur cet ordinateur, sans Internet.',
-                                   f'A small AI model ({ai.EMBED_MODEL}, 622 MB) will be downloaded by Ollama. It then runs on this computer, offline.')):
+                                tr(f'Un petit programme d’IA ({ai.EMBED_MODEL}, {size}) sera téléchargé. Il fonctionne ensuite sur cet ordinateur, sans Internet.',
+                                   f'A small AI model ({ai.EMBED_MODEL}, {size_en}) will be downloaded. It then runs on this computer, offline.')):
             return
         uri = str(getattr(self.current_tab(), '_internal_uri', ''))
 
@@ -363,7 +366,11 @@ class FilesMixin:
 
         def work():
             try:
-                ai.pull(ai.EMBED_MODEL, lambda pc: tell(tr(f'Téléchargement : {pc} %', f'Download: {pc}%')))
+                progress = lambda pc: tell(tr(f'Téléchargement : {pc} %', f'Download: {pc}%'))  # noqa: E731
+                if built:
+                    engine.install([engine.EMBED], progress)
+                else:
+                    ai.pull(ai.EMBED_MODEL, progress)
                 tell(tr('Installé. Vos fichiers sont en cours de lecture.', 'Installed. Your files are being read.'))
                 self.files_refresh_index()
             except Exception as e:
@@ -377,9 +384,8 @@ class FilesMixin:
             raise OSError(tr('Écrivez d’abord votre question.', 'Type your question first.'))
         known = ai.models()
         if not known:
-            raise OSError(tr('Aucune IA locale trouvée. Installez Ollama (ollama.com) et un modèle, puis réessayez.',
-                             'No local AI found. Install Ollama (ollama.com) and a model, then try again.'))
-        model, lang = model if model in known else known[0], self._effective_lang() or 'fr'
+            raise OSError(self._ai_none())
+        model, lang = model if model in known else ai.default(known), self._effective_lang() or 'fr'
         uri, mem, asker = str(getattr(self.current_tab(), '_internal_uri', '')), self._memory(), self._files_ai
 
         def push(**d):
@@ -533,9 +539,10 @@ class FilesMixin:
             info = tr('Recherche par les mots et par le sens.', 'Search by words and by meaning.') + (
                 tr(f' Lecture en cours : encore {left} passages.', f' Reading in progress: {left} passages left.') if left > 0 else '')
             out += f"<p class='note'>{esc(info)}</p>"
-        elif ai.models() or ai.running():
+        elif engine.supported() or ai.models() or ai.running():
+            size = f'{engine.missing(engine.EMBED) * 1000:.0f} Mo' if engine.supported() else ai.EMBED_SIZE
             out += (f"<p class='note'>{esc(tr('Recherche par les mots. Pour trouver aussi par le sens (« voiture » trouve « automobile ») :', 'Search by words. To also search by meaning (“car” finds “automobile”):'))} "
-                    f"{self._book_btn('uf-embed', tr(f'Installer ({ai.EMBED_SIZE})', 'Install (622 MB)'))}</p>")
+                    f"{self._book_btn('uf-embed', tr(f'Installer ({size})', 'Install (' + size.replace('Mo', 'MB') + ')'))}</p>")
         return out + '</section>'
 
     def _files_list(self, app: Path, path: Path, rel: str) -> str:

@@ -15,6 +15,7 @@ finish-args:
   - --socket=pulseaudio            # radios, vidéos
   - --filesystem=xdg-download      # téléchargements
   - --filesystem=~/proappli:create # dossier de l'utilisateur (livres, liens, projets)
+  - --filesystem=xdg-data/proappli:create # IA intégrée, commune avec Proappli Office
   - --talk-name=org.freedesktop.secrets        # trousseau (clés Nostr, mots de passe mail chiffrés)
   - --talk-name=org.freedesktop.Notifications
 modules:
