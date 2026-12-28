@@ -13,7 +13,7 @@ from urllib.parse import urlencode, urlsplit
 
 from gi.repository import GLib
 
-from core import ai, ai_choice as AC, ai_server as SV, engine, notebook as NB, tomd, userfiles as UF, videotext as VT
+from core import ai, ai_choice as AC, ai_server as SV, books as B, engine, notebook as NB, tomd, userfiles as UF, videotext as VT
 from core.memory import chunks
 from ui_linux.books_ui import esc
 
@@ -291,6 +291,8 @@ class AskMixin:
             rel = UF.new_project(self.base_dir, get('name'))
             st['scope'] = 'projet:' + rel.split('/', 1)[1]
             self._nb_say(tr('Projet créé. Ajoutez maintenant une page, une vidéo ou des documents.', 'Project created. Now add a page, a video or documents.'), 'b-page')
+        elif action == 'book':
+            self._ask_book(get('id'))
         else:
             project = self._nb_project()
             if not project:
@@ -676,6 +678,69 @@ class AskMixin:
         self.files_refresh_index()
         msg = tr(f'{done} document(s) ajouté(s).', f'{done} document(s) added.') if done else ''
         return ' '.join([msg] + bad).strip(), 'b-page'
+
+    def _ask_book(self, ident: str) -> None:
+        """« Analyser avec l'IA » : le livre entier dans son projet, créé la première fois, puis le carnet ouvert dessus."""
+        tr, st, lib = self._tf, self._nb(), self._books()
+        it = lib.get(ident)
+        path = lib.file(it) if it else None
+        self._ui_ask_show(True)                 # les messages, bons ou mauvais, se lisent dans le carnet
+        self._nb_say()
+        if path is None or not path.is_file():
+            raise OSError(tr('Le fichier de ce livre est introuvable.', 'The file of this book was not found.'))
+        UF.need(self.base_dir)
+        if st['busy']:
+            raise OSError(tr('L’IA travaille déjà. Attendez, ou touchez « Arrêter ».', 'The AI is already working. Wait, or press “Stop”.'))
+        title, mark = it.get('title') or path.stem, str(it.get('sha256') or ident)[:32]
+        ready = tr(f'« {title} » est prêt : posez une question sur tout le livre, ou créez un document.', f'“{title}” is ready: ask about the whole book, or create a document.')
+
+        def show(project):
+            st['scope'], st['view'] = 'projet:' + project, ''
+        old = self._book_project(mark)
+        if old:
+            show(old)
+            self._nb_say(ready, 'nq')
+            return
+
+        def job(stop):
+            try:
+                book = B.open_book(path)
+                try:
+                    texts = B.book_markdown(book)
+                finally:
+                    z = getattr(book, 'zip', None)
+                    if z:
+                        z.close()
+            except B.BookError as e:
+                raise OSError(str(e)) from e
+            if sum(map(len, texts)) < 200:
+                raise OSError(tr('Ce livre ne contient pas de texte lisible : ce sont peut-être des images.', 'This book has no readable text: it may be made of images.'))
+            if stop.is_set():
+                raise InterruptedError
+            base, taken, n = UF.clean_name(title, tr('Livre', 'Book'), 80), {p.casefold() for p in UF.projects(self.base_dir)}, 1
+            name = base
+            while name.casefold() in taken:     # un projet du même nom appartient à l'utilisateur : on n'y touche pas
+                n += 1
+                name = f'{base} ({n})'
+            folder = UF.resolve(self.base_dir, UF.new_project(self.base_dir, name))
+            for i, md in enumerate(texts, 1):
+                tomd.save(folder / 'sources', title if len(texts) == 1 else f'{title} - {i}', 'doc', md, source=it.get('page') or title, auteur=it.get('author'), livre=mark)
+            self.files_refresh_index()
+            show(name)
+            return ready, 'nq'
+        self._nb_run(tr('Lecture du livre entier…', 'Reading the whole book…'), job)
+
+    def _book_project(self, mark: str) -> str:
+        """Projet qui contient déjà ce livre, même renommé ; '' sinon."""
+        for p in UF.projects(self.base_dir):
+            try:
+                for f in (UF.resolve(self.base_dir, 'documents/' + p) / 'sources').glob('*.doc.md'):
+                    with open(f, encoding='utf-8', errors='replace') as h:
+                        if tomd.split_front(h.read(3000))[0].get('livre') == mark:
+                            return p
+            except OSError:
+                continue
+        return ''
 
     # --- résumés, quiz, podcast… ------------------------------------------------------------------
     def _ask_make(self, kind: str, project: str, folder: Path) -> None:

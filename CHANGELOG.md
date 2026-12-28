@@ -2,6 +2,9 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.9.1-beta — 2026-12-28
+- **Livres :** un bouton « Analyser avec l'IA », dans « Mes livres » et pendant la lecture. Tout le livre va dans son propre projet du Carnet IA ; un livre déjà préparé s'ouvre tout de suite. Les chapitres de l'auteur sont repris par l'Atelier.
+
 ## 0.9.0-beta — 2026-12-28
 - **IA intégrée :** un bouton « Installer l'IA » suffit, il n'y a plus besoin d'installer Ollama. Elle fonctionne ensuite sans Internet.
 - **La même IA pour Private Browser et Proappli Office :** téléchargée une seule fois, chargée une seule fois en mémoire.
