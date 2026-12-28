@@ -40,6 +40,34 @@ enregistrement d'une vidéo locale en MP4 et MP3, mise à jour (échange, relanc
 - **Mise à jour automatique :** prête et testée, mais l'annonce signée `pb-update.json` ne contient pas encore les fichiers Mac.
 - **macOS 15 et plus :** le système peut demander l'accès au réseau local ; il ne sert qu'aux appareils et serveurs de l'utilisateur.
 
+## Bug ouvert : aucune frappe dans les champs sous macOS 12
+
+Constaté le 28 décembre 2026 avec l'essai 3 (0.8.5, Intel) sur un Mac Pro 5,1 sous Monterey. Le texte ne s'écrit dans aucun
+champ ; le collage marche, et le même clavier marche dans Firefox. Cause inconnue. Pas de machine macOS 12 chez GitHub :
+le bug doit être cherché sur un vrai Mac.
+
+1. `python packaging/macos/diagnostic_clavier.py ~/Desktop/clavier.txt` : quatre fenêtres de plus en plus proches du navigateur.
+   La première où `abc` ne s'écrit pas désigne le coupable.
+2. Si les quatre marchent, lancer le navigateur depuis les sources (`python -m ui_qt`), puis l'application installée :
+   `QT_LOGGING_RULES="qt.qpa.input*=true;qt.qpa.keys*=true" "/Applications/Private Browser.app/Contents/MacOS/PrivateBrowser"`.
+3. Pistes dans `ui_qt/app.py` : `KeyboardHelper` et `_install_key_filter` (filtre sur la fenêtre native, recréée quand la première
+   page web s'y insère), `_build_menu_bar`, raccourcis. Autre piste : la version de Qt (6.9.3 ; essayer 6.8.3, aussi compatible avec macOS 12).
+4. Contrôle final : `packaging/macos/test_clavier.sh APPLICATION DOSSIER` tape réellement au clavier (autoriser le Terminal dans
+   Confidentialité et sécurité > Accessibilité). Ne pas monter PySide6 au-dessus de 6.9.3 : les suivants demandent macOS 13.
+
+## Lancer depuis les sources (Mac Intel, macOS 12)
+
+Python 3.12 de python.org, puis :
+
+```
+git clone -b macos https://github.com/netvincennes/proappli_browser.git && cd proappli_browser
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-qt.txt "PySide6==6.9.3" "cryptography==48.0.1"
+PRIVATE_BROWSER_HOME="$HOME/pb-essai" python -m ui_qt
+```
+
+`PRIVATE_BROWSER_HOME` garde l'essai à l'écart du vrai profil.
+
 ## Reste à faire, dans l'ordre
 
 1. Corriger ce que trouveront les essais sur de vrais Mac.
