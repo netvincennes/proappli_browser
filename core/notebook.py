@@ -1,6 +1,6 @@
 """Carnet d'un projet : discussion avec citations, résumé, fiche, questions fréquentes, chronologie, carte d'idées, quiz, cartes, podcast.
 
-Tout est calculé par l'IA locale (Ollama). Les résultats sont des fichiers Markdown de ProAppli Office, dans documents/<projet>/ia/."""
+Tout est calculé par l'IA locale. Les résultats sont des fichiers Markdown de ProAppli Office, dans documents/<projet>/ia/."""
 from __future__ import annotations
 
 import array

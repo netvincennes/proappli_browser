@@ -220,6 +220,12 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - **`ui_linux/text_ui.py`** : `pb://text?doc=<id>`, commun GTK/Qt. GTK intercepte la réponse `text/plain` (`text_handle_response`), Qt
   reprend le texte une fois la page brute chargée (`text_check_loaded`). Textes gardés en mémoire (`TextDoc`), écrits sur le disque
   seulement par Enregistrer. `text_source()` rend l'adresse d'origine. `Content-Disposition: attachment` reste un téléchargement.
+- **`core/linktext.py`** : adresse du lien survolé (`show_link` : `mouse-target-changed` sous GTK, `linkHovered` sous Qt). Site jamais coupé, noms à lettres étrangères en `xn--`, caractères invisibles encodés ; les liens `pb://action/` ne sont pas montrés (jeton secret).
+- **`core/engine.py`** : IA intégrée (llama.cpp `llama-server`, modèles GGUF). Dossier commun avec Proappli Office : `~/.local/share/proappli/ia` (Windows `%LOCALAPPDATA%\ProAppli\ia`, Mac `~/Library/Application Support/ProAppli/ia`, variable `PROAPPLI_IA` pour les essais) ; l'ancien dossier d'Office 0.3 est lu aussi. Mêmes identifiants, fichiers et sommes SHA-256 que `catalogue/ia.json` d'Office : changer les deux ensemble.
+  - `serveur-<id>.json` (port, clé, pid ; lisible par l'utilisateur seul) annonce un moteur en marche : l'autre programme s'en sert au lieu d'en lancer un second. Chaque programme n'arrête que les siens. Mémoire libérée après 10 minutes sans question.
+  - Fichier `.partiel` modifié depuis moins de 15 s : téléchargement en cours dans l'autre programme, refus. Il est vieilli dès que l'écriture s'arrête, pour permettre la reprise.
+  - `--device` : cartes graphiques dédiées seulement (HD Graphics 520 : 8,8 jetons/s, processeur : 14,5).
+  - embeddinggemma Q8 donne les mêmes vecteurs que celui d'Ollama (0,9998 et plus) : même nom dans l'index, rien à recalculer.
 - **`core/ai.py`** : Ollama sur `127.0.0.1:11434` uniquement, sans proxy ; passage de 3 500 caractères au plus (PC sans carte
   graphique) ; le texte est traité comme une donnée et l'IA n'a aucun outil.
 - **`ui_linux/books_ui.py`** : page, actions `pb://action/book-*`, commun GTK/Qt. Les recherches restent en mémoire (`?find=<clé>`), hors
@@ -335,6 +341,7 @@ python3 -m ui_linux.app
 - `core/videotext.py` : sous-titres et description des vidéos. `core/notebook.py` : discussion citée, créations, podcast.
 - `ui_linux/ask_ui.py` : panneau partagé (GTK : mode « IA » de la barre latérale ; Qt : `QDockWidget`) et `pb://quiz?p=<fichier>`.
 - Sources : `documents/<projet>/sources/`. Créations : `documents/<projet>/ia/`, jamais relues comme sources.
+- « Analyser avec l'IA » (`nb-book?id=`, `_ask_book`) : `books.book_markdown` écrit le livre entier dans `sources/`, en plusieurs fichiers au-delà de 2,5 millions de caractères. L'en-tête `livre:` (début du SHA-256) retrouve le projet au clic suivant.
 - Discussions : `profiles/default/index/discussions.json`. Celle de « Cette page » n'est pas enregistrée ; rien n'est ajouté depuis un onglet privé.
 - Réponses de quiz : jamais de virgule dans une réponse, car Tabler coupe à chaque virgule.
 - `core/ai_choice.py` : modèles conseillés selon la mémoire, compte OpenRouter. Clé chiffrée par `secret_box` dans `profiles/default/openrouter.json`. `provider.data_collection=deny`, sauf pour les modèles gratuits (avertissement affiché). La recherche par le sens et les pages Livres, Texte et Mes fichiers restent locales.

@@ -35,6 +35,13 @@ jobs:
         env:
           PB_QT_SELFTEST: "1"
         run: python -m ui_qt
+      - name: Essai réel de l'IA intégrée (à la demande seulement)
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          $env:PROAPPLI_IA = "$env:RUNNER_TEMP\ia"
+          python tools\test_engine.py
+          if ($LASTEXITCODE -ne 0) { throw "IA intégrée : échec" }
       - name: ffmpeg (build LGPL de BtbN, somme SHA-256 vérifiée)
         shell: pwsh
         run: |

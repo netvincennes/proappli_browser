@@ -1,6 +1,6 @@
 """Carnet IA dans la barre de gauche : discussion sur la page ou sur un projet, sources, résumés, quiz, podcast. Et la page pb://quiz.
 
-Partagé par les versions GTK et Qt. L'IA est locale (Ollama) ; ce qu'elle écrit reste dans le dossier de l'utilisateur."""
+Partagé par les versions GTK et Qt. L’IA est locale ; ce qu'elle écrit reste dans le dossier de l'utilisateur."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ from urllib.parse import urlencode, urlsplit
 
 from gi.repository import GLib
 
-from core import ai, ai_choice as AC, ai_server as SV, notebook as NB, tomd, userfiles as UF, videotext as VT
+from core import ai, ai_choice as AC, ai_server as SV, books as B, engine, notebook as NB, tomd, userfiles as UF, videotext as VT
 from core.memory import chunks
 from ui_linux.books_ui import esc
 
@@ -191,9 +191,11 @@ class AskMixin:
             return self._nb_server()
         known, st = ai.models(), self._nb()
         if not known:
-            raise OSError(self._tf('Aucune IA locale trouvée. Installez Ollama (ollama.com) et un modèle, puis réessayez.',
-                                   'No local AI found. Install Ollama (ollama.com) and a model, then try again.'))
-        return st['model'] if st['model'] in known else known[0]
+            raise OSError(self._ai_none())
+        return st['model'] if st['model'] in known else ai.default(known)
+
+    def _ai_none(self) -> str:
+        return self._tf('Aucune IA sur cet ordinateur. Ouvrez le Carnet IA et touchez « Installer l’IA ».', 'No AI on this computer. Open the AI notebook and press “Install the AI”.')
 
     def handle_ask_action(self, action: str, qs: dict) -> bool:
         if not action.startswith('nb-'):
@@ -238,6 +240,8 @@ class AskMixin:
             self._nb_say(focus='h-ai' if st['view'] else 'nq')
         elif action == 'pull':
             self._ask_pull(get('n').strip())
+        elif action == 'install':
+            self._ask_install(get('n'))
         elif action == 'use':
             if get('n') in ai.models():
                 st['model'], st['view'] = get('n'), ''
@@ -287,6 +291,8 @@ class AskMixin:
             rel = UF.new_project(self.base_dir, get('name'))
             st['scope'] = 'projet:' + rel.split('/', 1)[1]
             self._nb_say(tr('Projet créé. Ajoutez maintenant une page, une vidéo ou des documents.', 'Project created. Now add a page, a video or documents.'), 'b-page')
+        elif action == 'book':
+            self._ask_book(get('id'))
         else:
             project = self._nb_project()
             if not project:
@@ -373,6 +379,34 @@ class AskMixin:
             return tr('Clé acceptée. Choisissez maintenant un modèle.', 'Key accepted. Now choose a model.'), 'or-id'
         self._nb_run(tr('Vérification de la clé…', 'Checking the key…'), job)
 
+    def _ask_install(self, name: str) -> None:
+        """IA intégrée : moteur, modèle de discussion et recherche par le sens, en une seule fois."""
+        tr, st = self._tf, self._nb()
+        name = name or engine.advised(AC.memory_gb())
+        if name not in engine.MODELS or not engine.supported():
+            raise OSError(tr('L’IA intégrée n’existe pas encore pour cet ordinateur.', 'The built-in AI does not exist yet for this computer.'))
+        wanted = [engine.MODELS[name]] + ([] if ai.embed_model() else [engine.EMBED])
+        size = f'{engine.missing(*wanted):.1f}'
+        fr = size.replace('.', ',')
+        if not self._ui_confirm(tr('Installer l’IA ?', 'Install the AI?'),
+                                tr(f'{fr} Go à télécharger, une seule fois. Ensuite, elle fonctionne sans Internet et vos textes restent sur cet ordinateur. Proappli Office pourra utiliser la même.',
+                                   f'{size} GB to download, only once. Then it works offline and your texts stay on this computer. Proappli Office can use the same one.')):
+            return
+
+        def job(stop):
+            engine.install(wanted, lambda pc: self._nb_push(msg=tr(f'Téléchargement de l’IA : {pc} %', f'Downloading the AI: {pc}%')), stop)
+            st['model'], st['view'] = name, ''
+            self._nb_store()
+            GLib.idle_add(lambda: self.files_index_later(1) and False)
+            return tr('L’IA est installée. Posez votre question.', 'The AI is installed. Ask your question.'), 'nq'
+        self._nb_run(tr('Téléchargement de l’IA…', 'Downloading the AI…'), job)
+
+    def _ask_install_btn(self, name: str = '') -> str:
+        name = name or engine.advised(AC.memory_gb())
+        wanted = [engine.MODELS[name]] + ([] if ai.embed_model() else [engine.EMBED])
+        size = f'{engine.missing(*wanted):.1f}'
+        return self._book_btn('nb-install?' + urlencode({'n': name}), self._tf(f"Installer l’IA ({size.replace('.', ',')} Go)", f'Install the AI ({size} GB)'), ident='b-install')
+
     def _ask_pull(self, name: str) -> None:
         tr, st = self._tf, self._nb()
         if not AC.valid_name(name):
@@ -417,12 +451,12 @@ class AskMixin:
         size = f'{ai.sizes().get(name, 0):.1f}'
         fr = size.replace('.', ',')
         if not self._ui_confirm(tr(f'Supprimer {name} ?', f'Delete {name}?'),
-                                tr(f'Environ {fr} Go seront libérés. Les autres programmes qui utilisent Ollama ne l’auront plus non plus. Vous pourrez la télécharger à nouveau.',
-                                   f'About {size} GB will be freed. Other programs using Ollama will lose it too. You can download it again.')):
+                                tr(f'Environ {fr} Go seront libérés. ' + ('Proappli Office ne l’aura plus non plus.' if name in engine.MODELS else 'Les autres programmes qui utilisent Ollama ne l’auront plus non plus.') + '  Vous pourrez la télécharger à nouveau.',
+                                   f'About {size} GB will be freed. ' + ('Proappli Office will lose it too.' if name in engine.MODELS else 'Other programs using Ollama will lose it too.') + '  You can download it again.')):
             return
         ai.remove(name)
         if st['model'] == name:
-            st['model'] = next(iter(ai.models()), '')
+            st['model'] = ai.default(ai.models())
             self._nb_store()
         self._nb_say(tr(f'{name} est supprimée.', f'{name} is deleted.'), 'h-ai')
 
@@ -434,7 +468,16 @@ class AskMixin:
         if busy:
             return ''.join(out) + f"<div class='row'>{self._book_btn('nb-stop', tr('Arrêter', 'Stop'), ident='b-stop')}</div>"
         out.append(f"<h2>{esc(tr('Sur cet ordinateur (privé, gratuit)', 'On this computer (private, free)'))}</h2><p class='note'>{esc(tr(f'Mémoire : {ram / 1.074:.0f} Go', f'Memory: {ram / 1.074:.0f} GB') + (tr(f', carte graphique : {gpu:.0f} Go.', f', graphics card: {gpu:.0f} GB.') if gpu else '.'))}</p>")
-        if not ai.running():
+        if engine.supported():
+            pick = engine.advised(ram)
+            for n, m in sorted(engine.MODELS.items(), key=lambda x: x[0] != pick):
+                if n not in known:
+                    size = f"{m['size'] / 1e9:.1f}".replace('.', '.' if lang == 'en' else ',')
+                    out.append(f"<p>{self._ask_install_btn(n) if n == pick else self._book_btn('nb-install?' + urlencode({'n': n}), tr('Installer ', 'Install ') + n)} <span class='note'>"
+                               + (f"★ {esc(n)}, {esc(tr('conseillé pour cet ordinateur. Rien d’autre à installer.', 'advised for this computer. Nothing else to install.'))}" if n == pick else
+                                  f"{size} {tr('Go', 'GB')}, {esc(tr('plus légère, réponses plus simples', 'lighter, simpler answers') if m['ram'] <= ram else tr('trop lourde pour cet ordinateur', 'too heavy for this computer'))}") + '</span></p>')
+            out.append(f"<p class='note'>{esc(tr('Licences des modèles :', 'Model licences:'))} <a href='https://ai.google.dev/gemma/terms'>Gemma</a>, <a href='https://www.liquid.ai/lfm-license'>LFM</a>.</p>")
+        elif not ai.running():
             out.append(f"<p>{esc(tr('Installez d’abord le programme gratuit Ollama :', 'First install the free program Ollama:'))} <a href='https://ollama.com/download'>ollama.com</a></p>")
         words = {'ok': tr('va bien sur cet ordinateur', 'runs well on this computer'), 'lent': tr('plus fort, mais lent ici', 'stronger, but slow here'), 'non': tr('trop lourd pour cet ordinateur', 'too heavy for this computer')}
         out.append("<ul class='made'>")
@@ -442,18 +485,19 @@ class AskMixin:
         for m in known:
             gone = self._book_btn('nb-remove?' + urlencode({'n': m}), tr('Supprimer', 'Delete'), tr(f'Supprimer {m}', f'Delete {m}'))
             big = f'{weight.get(m, 0):.1f}'.replace('.', '.' if lang == 'en' else ',') + tr(' Go', ' GB')
-            now = m == st['model'] or (not self._nb_far() and st['model'] not in known and m == known[0])
+            now = m == st['model'] or (not self._nb_far() and st['model'] not in known and m == ai.default(known))
             out.append(f"<li>{'✓ <strong>' + esc(m) + '</strong> : ' + esc(tr('choisi', 'chosen')) if now else self._book_btn('nb-use?' + urlencode({'n': m}), tr('Utiliser ', 'Use ') + m)} <span class='note'>{esc(big)}</span> {gone}</li>")
         if ai.running():
+            out.append(f"</ul><details><summary>{esc(tr('Avec Ollama, déjà présent ici', 'With Ollama, already here'))}</summary><ul class='made'>")
             for n, size in AC.CATALOG:
                 level = AC.fit(size, ram, gpu)
                 if n not in known and level != 'non':
                     out.append(f"<li>{self._book_btn('nb-pull?' + urlencode({'n': n}), tr('Télécharger ', 'Download ') + n)} <span class='note'>{str(size).replace('.', '.' if lang == 'en' else ',')} {tr('Go', 'GB')}, {esc(words[level])}{' ★ ' + esc(tr('conseillé', 'advised')) if n == best else ''}</span></li>")
         out.append('</ul>')
+        if ai.running():
+            out.append(f"<form action='pb://action/nb-pull' method='get'><label for='pn'>{esc(tr('Autre modèle d’Ollama', 'Another Ollama model'))}</label><div class='row'><input id='pn' name='n' type='text' required maxlength='120' placeholder='gemma3:4b' spellcheck='false'><button type='submit' class='btn'>{esc(tr('Télécharger', 'Download'))}</button></div></form></details>")
         if ai.embed_model():
             out.append(f"<p class='note'>{esc(tr(f'{ai.EMBED_MODEL} sert à la recherche par le sens. Il reste toujours installé : en changer obligerait à relire tous vos fichiers.', f'{ai.EMBED_MODEL} is used to search by meaning. It always stays installed: changing it would mean reading all your files again.'))}</p>")
-        if ai.running():
-            out.append(f"<form action='pb://action/nb-pull' method='get'><label for='pn'>{esc(tr('Autre modèle d’Ollama', 'Another Ollama model'))}</label><div class='row'><input id='pn' name='n' type='text' required maxlength='120' placeholder='gemma3:4b' spellcheck='false'><button type='submit' class='btn'>{esc(tr('Télécharger', 'Download'))}</button></div></form>")
         out.append(self._ask_server_html())
         out.append(f"<h2>{esc(tr('Par Internet, avec votre compte OpenRouter', 'Over the Internet, with your OpenRouter account'))}</h2><p class='note'>{esc(tr('Plus fort et rapide, souvent payant. Vos questions et les passages utiles de vos documents sont envoyés à OpenRouter et au service choisi.', 'Stronger and faster, often paid. Your questions and the useful passages of your documents are sent to OpenRouter and the chosen service.'))}</p>")
         if acc:
@@ -635,6 +679,69 @@ class AskMixin:
         msg = tr(f'{done} document(s) ajouté(s).', f'{done} document(s) added.') if done else ''
         return ' '.join([msg] + bad).strip(), 'b-page'
 
+    def _ask_book(self, ident: str) -> None:
+        """« Analyser avec l'IA » : le livre entier dans son projet, créé la première fois, puis le carnet ouvert dessus."""
+        tr, st, lib = self._tf, self._nb(), self._books()
+        it = lib.get(ident)
+        path = lib.file(it) if it else None
+        self._ui_ask_show(True)                 # les messages, bons ou mauvais, se lisent dans le carnet
+        self._nb_say()
+        if path is None or not path.is_file():
+            raise OSError(tr('Le fichier de ce livre est introuvable.', 'The file of this book was not found.'))
+        UF.need(self.base_dir)
+        if st['busy']:
+            raise OSError(tr('L’IA travaille déjà. Attendez, ou touchez « Arrêter ».', 'The AI is already working. Wait, or press “Stop”.'))
+        title, mark = it.get('title') or path.stem, str(it.get('sha256') or ident)[:32]
+        ready = tr(f'« {title} » est prêt : posez une question sur tout le livre, ou créez un document.', f'“{title}” is ready: ask about the whole book, or create a document.')
+
+        def show(project):
+            st['scope'], st['view'] = 'projet:' + project, ''
+        old = self._book_project(mark)
+        if old:
+            show(old)
+            self._nb_say(ready, 'nq')
+            return
+
+        def job(stop):
+            try:
+                book = B.open_book(path)
+                try:
+                    texts = B.book_markdown(book)
+                finally:
+                    z = getattr(book, 'zip', None)
+                    if z:
+                        z.close()
+            except B.BookError as e:
+                raise OSError(str(e)) from e
+            if sum(map(len, texts)) < 200:
+                raise OSError(tr('Ce livre ne contient pas de texte lisible : ce sont peut-être des images.', 'This book has no readable text: it may be made of images.'))
+            if stop.is_set():
+                raise InterruptedError
+            base, taken, n = UF.clean_name(title, tr('Livre', 'Book'), 80), {p.casefold() for p in UF.projects(self.base_dir)}, 1
+            name = base
+            while name.casefold() in taken:     # un projet du même nom appartient à l'utilisateur : on n'y touche pas
+                n += 1
+                name = f'{base} ({n})'
+            folder = UF.resolve(self.base_dir, UF.new_project(self.base_dir, name))
+            for i, md in enumerate(texts, 1):
+                tomd.save(folder / 'sources', title if len(texts) == 1 else f'{title} - {i}', 'doc', md, source=it.get('page') or title, auteur=it.get('author'), livre=mark)
+            self.files_refresh_index()
+            show(name)
+            return ready, 'nq'
+        self._nb_run(tr('Lecture du livre entier…', 'Reading the whole book…'), job)
+
+    def _book_project(self, mark: str) -> str:
+        """Projet qui contient déjà ce livre, même renommé ; '' sinon."""
+        for p in UF.projects(self.base_dir):
+            try:
+                for f in (UF.resolve(self.base_dir, 'documents/' + p) / 'sources').glob('*.doc.md'):
+                    with open(f, encoding='utf-8', errors='replace') as h:
+                        if tomd.split_front(h.read(3000))[0].get('livre') == mark:
+                            return p
+            except OSError:
+                continue
+        return ''
+
     # --- résumés, quiz, podcast… ------------------------------------------------------------------
     def _ask_make(self, kind: str, project: str, folder: Path) -> None:
         tr, model, lang, mem = self._tf, self._nb_model(), self._effective_lang() or 'fr', self._memory()
@@ -711,13 +818,15 @@ class AskMixin:
             opts.append(('tout', tr('Tous mes fichiers', 'All my files')))
         sel = ''.join(f"<option value='{esc(v)}'{' selected' if v == st['scope'] else ''}>{esc(n)}</option>" for v, n in opts)
         far = self._nb_far()
-        cur = self._nb_model()['model'] if far else st['model'] if st['model'] in known else (known[0] if known else '')
+        cur = self._nb_model()['model'] if far else st['model'] if st['model'] in known else ai.default(known)
         known = known or ([cur] if far else [])
         body = [f"<h1>{esc(tr('Carnet IA', 'AI notebook'))}</h1><form action='pb://action/nb-scope' method='get'><div class='row'>"
                 f"<select name='s' aria-label='{esc(tr('Parler de', 'Talk about'))}'>{sel}</select>"
                 + f"<button type='submit' class='btn'>{esc(tr('Choisir', 'Choose'))}</button></div></form><div class='row'>{self._book_btn('nb-setup', ({'openrouter': '🌐 ', 'serveur': '🖥 '}.get(far, '💻 ')) + (cur or tr('Aucune IA', 'No AI')) + tr(' : changer', ': change'))}</div><p id='status' role='status'>{esc(busy)}</p>"]
         if not known:
-            body.append(f"<p>{esc(tr('Aucune IA trouvée sur cet ordinateur. Installez Ollama (ollama.com), puis un modèle de discussion. Vous pouvez déjà préparer un projet.', 'No AI found on this computer. Install Ollama (ollama.com), then a chat model. You can already prepare a project.'))}</p>")
+            body.append(f"<p>{esc(tr('Aucune IA sur cet ordinateur. Vous pouvez déjà préparer un projet.', 'No AI on this computer. You can already prepare a project.'))}</p>")
+            if engine.supported() and not busy:
+                body.append(f"<div class='row'>{self._ask_install_btn()}</div>")
         body.append("<div role='log' aria-live='off'>")
         for i, m in enumerate(talk):
             body.append(self._ask_entry(m, i) if m.get('a') else f"<p class='q'>{esc(m['q'])}</p><div class='a' id='live'>…</div>")

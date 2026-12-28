@@ -712,6 +712,13 @@ class BooksMixin:
         return (f"<button type='button' class='btn {cls}'" + (f" id='{ident}'" if ident else '')
                 + f" data-go='pb://action/{esc(action)}'>{esc(label)}{hidden}</button>")
 
+    def _book_ai_btn(self, it: dict) -> str:
+        """Tout le livre dans le Carnet IA, en un clic."""
+        if not it.get('file'):
+            return ''
+        label = _t(self._effective_lang(), 'Analyser avec l’IA', 'Analyse with the AI')
+        return self._book_btn('nb-book?id=' + it['id'], label, it.get('title') or '')
+
     @staticmethod
     def _icon_btn(action: str, icon: str, label: str, cls: str = '', ident: str = '') -> str:
         """Bouton d'action en icône seule ; le texte traduit reste dans title et aria-label."""
@@ -878,7 +885,7 @@ class BooksMixin:
         delete_label = tr('Supprimer', 'Delete') + ' : ' + title
         return (f"<li><h3>{'★ ' if it.get('favorite') else ''}{esc(title)}</h3>"
                 f"<div class='note'>{esc(' — '.join(x for x in info if x))}</div>"
-                f"<div class='acts'>{acts}{self._icon_btn(f'book-star?id={ident}', 'starfill' if fav else 'star', f'{star} : {title}', ident='s-' + ident)}</div>"
+                f"<div class='acts'>{acts}{self._icon_btn(f'book-star?id={ident}', 'starfill' if fav else 'star', f'{star} : {title}', ident='s-' + ident)}{self._book_ai_btn(it)}</div>"
                 f"<details><summary>{esc(tr('Ranger, convertir, supprimer', 'Organise, convert, delete'))}<span class='vh'>{esc(' : ' + title)}</span></summary>"
                 f"<form action='pb://action/book-move' method='get'><input type='hidden' name='id' value='{ident}'><div class='fields'>"
                 f"<div><label for='fo-{ident}'>{esc(tr('Dossier', 'Folder'))}</label><select id='fo-{ident}' name='folder'>{folders}</select></div>"
@@ -931,7 +938,7 @@ class BooksMixin:
             f"<a class='skip noprint' href='#text' onclick=\"focusOn('text');return false\">{esc(tr('Aller au texte', 'Skip to text'))}</a>"
             f"<div class='noprint'>{self._local_nav(lang, 'books')}</div>"
             f"<h1 id='book-title' lang='{esc(it.get('lang') or lang)}'>{esc(title)}</h1><p class='sub'>{esc(' — '.join(x for x in (it.get('author'), where) if x))}</p>"
-            f"<div class='bar noprint'><div class='acts' style='margin:0'>{self._icon_link('pb://books', 'library', tr('Mes livres', 'My books'))}{speech}{moves}</div>"
+            f"<div class='bar noprint'><div class='acts' style='margin:0'>{self._icon_link('pb://books', 'library', tr('Mes livres', 'My books'))}{speech}{moves}{self._book_ai_btn(it)}</div>"
             "<p id='status' role='status' style='margin:4px 0 0'></p></div>"
             "<div class='noprint'>"
             + (f"<details id='toc'><summary>{esc(tr('Sommaire', 'Contents'))}</summary><nav class='toc' aria-label='{esc(tr('Sommaire', 'Contents'))}'><ul style='list-style:none;padding-left:0'>{links or '<li>' + esc(where) + '</li>'}</ul></nav></details>" if not whole else '')

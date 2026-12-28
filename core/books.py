@@ -520,6 +520,31 @@ def book_text(book: Book) -> str:
     return '\n\n\n'.join('\n\n'.join(book.chapter(i)['paras']) for i in range(book.count)).strip() + '\n'
 
 
+def book_markdown(book: Book, limit: int = 2_500_000) -> list[str]:
+    """Livre entier en Markdown, avec les titres de chapitres de l'auteur. Un très gros livre (la Bible) donne plusieurs textes."""
+    key = lambda s: ' '.join(re.findall(r'\w+', s.casefold()))  # noqa: E731
+    top = min((lvl for *_x, lvl in book.toc), default=0)
+    names = {}
+    for name, n, _a, lvl in book.toc:
+        if lvl == top:
+            names.setdefault(n, name)
+    out, cur, size = [], [], 0
+    for i in range(book.count):
+        paras, name = list(book.chapter(i)['paras']), re.sub(r'\s+', ' ', names.get(i, '')).strip()
+        if name and paras and key(paras[0]) == key(name):
+            del paras[0]
+        part = '\n\n'.join(([f'# {name}'] if name else []) + paras).strip()
+        while part:
+            if cur and size + len(part) > limit:
+                out.append('\n\n'.join(cur))
+                cur, size = [], 0
+            cut = len(part) if len(part) <= limit else max(part.rfind('\n\n', limit // 2, limit), 0) or limit
+            cur.append(part[:cut])
+            size += cut
+            part = part[cut:].strip()
+    return out + ['\n\n'.join(cur)] if cur else out
+
+
 def book_html(book: Book, title: str, author: str, lang: str) -> str:
     """Livre entier dans une seule page autonome, lisible par n'importe quel navigateur."""
     body = []
