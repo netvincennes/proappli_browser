@@ -135,6 +135,26 @@ def option(s) -> str:
     return re.sub(r'\s*,\s*', ' - ', s)[:140].strip(' -')
 
 
+def _mermaid(s, size: int = 80) -> str:
+    s = re.sub(r'\s+', ' ', re.sub(r'[:;#"`{}()\[\]<>|]', ' ', str(s or ''))).strip()
+    return s if len(s) <= size else s[:size].rsplit(' ', 1)[0] + '…'
+
+
+def timeline(title: str, facts: list[tuple[str, str]]) -> str:
+    """Frise mermaid, telle que Writer l'affiche. facts : [(date, fait)] déjà rangés."""
+    rows: dict = {}
+    for d, f in facts[:24]:
+        if _mermaid(d, 40) and _mermaid(f):
+            rows.setdefault(_mermaid(d, 40), []).append(_mermaid(f))
+    return '' if len(rows) < 2 else '```mermaid\ntimeline\n  title ' + _mermaid(title) + ''.join(f'\n  {d} : ' + ' : '.join(fs) for d, fs in rows.items()) + '\n```'
+
+
+def mindmap(title: str, branches: list[tuple[str, list[str]]]) -> str:
+    """Carte mermaid : le sujet, ses branches, leurs idées."""
+    lines = [x for b, ideas in branches if _mermaid(b) for x in [f'    {_mermaid(b, 60)}'] + [f'      {_mermaid(i, 60)}' for i in ideas[:4] if _mermaid(i)]]
+    return '```mermaid\nmindmap\n  root((' + (_mermaid(title, 60) or 'Sujet') + '))\n' + '\n'.join(lines) + '\n```' if lines else ''
+
+
 def quiz_rows(items: list[dict], rng=random) -> list[list[str]]:
     """Questions valables seulement : une bonne réponse, au moins deux autres différentes, pas de doublon."""
     out, seen = [], set()
@@ -226,7 +246,8 @@ def make(kind: str, texts, model: str | dict, lang: str, stop, tell, n: int = 10
             dd = re.match(r'\s*(\d{1,2})\b(?!\d)', d)
             return int(y[1]) if y else 9999, m, int(dd[1]) if dd else 0
         facts = sorted(dict.fromkeys(facts), key=lambda f: when(f[0]))
-        return '\n'.join(f'- **{d}** : {f}' for d, f in facts), info
+        draw = timeline('Chronologie' if lang != 'en' else 'Timeline', facts)
+        return '\n'.join(f'- **{d}** : {f}' for d, f in facts) + (f'\n\n{draw}' if draw else ''), info
 
     if several:                             # lire chaque morceau, puis écrire à partir des notes
         notes = []
@@ -241,14 +262,15 @@ def make(kind: str, texts, model: str | dict, lang: str, stop, tell, n: int = 10
     if kind == 'idees':
         d = _load(got)
         rows = _items(d, 'branches')
-        lines = []
+        lines, tree = [], []
         for b in rows:
             ideas = [flat(x) for x in b.get('idees') or [] if flat(x)]
             if flat(b.get('titre')):
+                tree.append((flat(b['titre']), list(dict.fromkeys(ideas))))
                 lines += ['- **' + flat(b['titre']) + '**'] + ['  - ' + x for x in dict.fromkeys(ideas)]
         if not lines:
             raise OSError('L’IA n’a pas su faire la carte. Réessayez, ou choisissez un modèle plus fort.')
-        return (f"# {flat(d.get('sujet'))}\n\n" if flat(d.get('sujet')) else '') + '\n'.join(lines), info
+        return (f"# {flat(d.get('sujet'))}\n\n" if flat(d.get('sujet')) else '') + '\n'.join(lines) + '\n\n' + mindmap(flat(d.get('sujet')), tree), info
     if kind == 'podcast':
         talk = [('B' if r.get('voix') == 'B' else 'A', flat(r.get('texte'))) for r in _items(_load(got), 'repliques') if flat(r.get('texte'))]
         if len(talk) < 2:

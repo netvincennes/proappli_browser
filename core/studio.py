@@ -18,7 +18,12 @@ GOALS = {
     'article': ('Article : titre, introduction, parties, sources', 'Article: title, introduction, sections, sources'),
     'analyse': ('Analyse d’un discours ou d’un article : les manipulations, les oublis', 'Analysis of a speech or article: manipulation, omissions'),
     'fiche': ('Fiche de révision : l’essentiel, avec un quiz', 'Study sheet: the essentials, with a quiz'),
+    'glossaire': ('Glossaire : termes, sigles, personnages, lieux et dates clés', 'Glossary: terms, acronyms, characters, places and key dates'),
+    'themes': ('Sommaire par thème : avec citations et renvois au texte', 'Outline by theme: with quotes and references to the text'),
+    'faq': ('Questions et réponses : les réponses se déplient', 'Questions and answers: the answers unfold'),
+    'enquete': ('Enquête : des questions, et des extraits pour trouver la réponse', 'Investigation: questions, and extracts to find the answer'),
 }
+STUDY = ('glossaire', 'themes', 'faq', 'enquete')       # l'IA lit tout le texte ; voir core.study
 GUIDED = ('dissertation', 'tutoriel', 'presentation', 'article')      # l'utilisateur peut choisir d'écrire lui-même
 WITH_QUIZ = ('comprendre', 'tutoriel', 'analyse', 'fiche')
 WHO = {'moi': ('Moi : l’IA me guide avec des questions', 'Me: the AI guides me with questions'),

@@ -302,6 +302,19 @@ def pubhex_from_nprofile(nprofile: str) -> str:
     return vals[0].hex()
 
 
+def find_address(text: str) -> str:
+    """Première adresse valide (npub ou nprofile) d'un texte quelconque : un SMS, un e-mail, un lien nostr:. '' sinon."""
+    import re
+    for t in (str(text or ''), re.sub(r'[\s>]+', '', str(text or ''))):      # une messagerie a pu couper l'adresse en deux lignes
+        for m in re.finditer(r'npub1[02-9ac-hj-np-z]{58}|nprofile1[02-9ac-hj-np-z]{50,}', t, re.I):
+            try:
+                pubhex_from_any(m[0].lower())
+                return m[0].lower()
+            except Exception:
+                continue
+    return ''
+
+
 def pubhex_from_any(value: str) -> str:
     v = (value or '').strip()
     if not v:

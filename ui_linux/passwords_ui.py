@@ -359,6 +359,7 @@ class PasswordsMixin:
 
   <div class="card">
     <h2>{e(tr('Importer', 'Import'))}</h2>
+    <p><a href="pb://import">{e(tr('Importer aussi les favoris d’un autre navigateur', 'Also import favourites from another browser'))}</a></p>
     <p>{e(tr('Fichier CSV exporté depuis Firefox, Chrome, Edge, Brave, Bitwarden ou KeePassXC. Un identifiant déjà présent (même site, même nom) est mis à jour.', 'CSV file exported from Firefox, Chrome, Edge, Brave, Bitwarden or KeePassXC. An existing login (same site and username) is updated.'))}</p>
     <ul class="note">
       <li>{e(tr('Firefox : menu ☰ → Mots de passe → ⋯ → Exporter les identifiants.', 'Firefox: ☰ menu → Passwords → ⋯ → Export logins.'))}</li>

@@ -2,6 +2,16 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## À venir
+- **Étudier un livre ou un projet (Atelier) :** l'IA lit tout le texte et prépare un glossaire (termes, sigles, personnages, lieux, dates clés), un sommaire par thème, des questions dont les réponses se déplient, ou une enquête : vous cherchez la réponse vous-même, avec des extraits à lire. Les citations sont copiées du texte et se déplient pour montrer le passage. Tout s'ouvre aussi dans Tabler et Writer.
+- **Quiz :** deux façons de faire. « Apprendre » : on peut réessayer, tout est expliqué, les questions ratées reviennent. « Me tester » : une seule réponse, résultat et explications à la fin.
+- **Diagrammes :** les chronologies et les cartes d'idées contiennent un diagramme mermaid, affiché par Writer.
+- **Messages privés :** donner son adresse devient simple. QR code, copie, message tout prêt, e-mail ; et « Coller une adresse » la retrouve dans un message entier.
+- **Contacts :** vos propres comptes y sont, avec un nom ou pseudo facultatif, leur adresse et leur QR code.
+- **Importer (menu Marque-pages) :** favoris de Firefox, Chrome, Chromium, Edge, Brave et Vivaldi trouvés sur l'ordinateur, ou d'un fichier HTML ; mots de passe par le fichier exporté.
+- **Barre d'outils :** le bouton « Arrêter » n'apparaît que pendant le chargement d'une page.
+- **Actualités :** la recherche se fait dans vos propres sources. Cochez vos abonnements, ou des sources du catalogue sans vous y abonner ; les articles s'affichent du plus pertinent au plus récent. En option, l'IA locale ajoute des mots proches et leur traduction, et la recherche peut remonter plus loin sur les sites qui le permettent.
+
 ## 0.9.1-beta — 2026-12-28
 - **Livres :** un bouton « Analyser avec l'IA », dans « Mes livres » et pendant la lecture. Tout le livre va dans son propre projet du Carnet IA ; un livre déjà préparé s'ouvre tout de suite. Les chapitres de l'auteur sont repris par l'Atelier.
 

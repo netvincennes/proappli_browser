@@ -152,8 +152,11 @@ from core.privacy import clean_url  # noqa: E402
 from ui_linux.books_ui import BooksMixin  # noqa: E402
 from ui_linux.ask_ui import AskMixin  # noqa: E402
 from ui_linux.studio_ui import StudioMixin  # noqa: E402
+from ui_linux.study_ui import StudyMixin  # noqa: E402
+from ui_linux.share_ui import ShareMixin  # noqa: E402
 from ui_linux.media_ui import MEDIA_CSS, MediaMixin  # noqa: E402
 from ui_linux.images_ui import ImagesMixin  # noqa: E402
+from ui_linux.news_ui import NewsSearchMixin  # noqa: E402
 from ui_linux.files_ui import FilesMixin  # noqa: E402
 from ui_linux.tv_ui import HLS_JS, TvMixin  # noqa: E402
 from ui_linux.downloads_ui import DownloadsMixin  # noqa: E402
@@ -1019,7 +1022,10 @@ class BrowserTab:
             self.webview.load_html(self.app.render_home_page(), None)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
-        if ul == "pb://news":
+        if ul.startswith("pb://news?find=") and self.app.news_find_load(self, u):
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul == "pb://news" or ul.startswith("pb://news?find="):
             self._internal_uri = "pb://news"
             # Show the last persisted refresh if available; otherwise auto-load once.
             try:
@@ -1136,6 +1142,14 @@ class BrowserTab:
             self.app.studio_load(self, u)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul == "pb://import":
+            self.app.import_load(self, u)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
+        if ul.startswith("pb://etude?"):
+            self.app.study_load(self, u)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
         if ul.startswith("pb://quiz?"):
             from urllib.parse import parse_qs, urlsplit
             self._internal_uri = u
@@ -1179,7 +1193,7 @@ class BrowserTab:
             try:
                 from urllib.parse import urlsplit, parse_qs
                 raw = parse_qs(urlsplit(u).query, keep_blank_values=True)
-                for k in ('ok', 'msg', 'all', 'account'):
+                for k in ('ok', 'msg', 'all', 'account', 'qr'):
                     if raw.get(k):
                         q[k] = raw[k][0]
             except Exception:
@@ -1463,7 +1477,7 @@ class AskPanel:
         self.view.grab_focus()
 
 
-class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
+class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, NewsSearchMixin, ShareMixin, StudyMixin, StudioMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -3598,15 +3612,6 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
         reload_btn.connect("clicked", lambda *_: self.current_webview().reload())
         toolbar.pack_start(reload_btn, False, False, 0)
 
-        stop_btn = Gtk.Button.new_from_icon_name("process-stop-symbolic", Gtk.IconSize.BUTTON)
-        stop_btn.set_tooltip_text("Arrêter le chargement")
-        try:
-            stop_btn.get_accessible().set_name("Arrêter le chargement")
-        except Exception:
-            pass
-        stop_btn.connect("clicked", self._stop_loading)
-        toolbar.pack_start(stop_btn, False, False, 0)
-
         home_btn = Gtk.Button.new_from_icon_name("go-home-symbolic", Gtk.IconSize.BUTTON)
         home_btn.set_tooltip_text("Accueil (Alt+Début)")
         home_btn.get_accessible().set_name("Accueil")
@@ -3639,6 +3644,16 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
         self._a11y_name(self.url_entry, "Barre d'adresse")
         self.url_entry.connect("activate", self._on_url_activate)
         self.url_entry.connect("key-press-event", self._on_url_entry_key)
+        stop_btn = Gtk.Button.new_from_icon_name("process-stop-symbolic", Gtk.IconSize.BUTTON)
+        stop_btn.set_tooltip_text("Arrêter le chargement")
+        try:
+            stop_btn.get_accessible().set_name("Arrêter le chargement")
+        except Exception:
+            pass
+        stop_btn.connect("clicked", self._stop_loading)
+        stop_btn.set_no_show_all(True)      # visible seulement pendant un chargement
+        self.stop_btn = stop_btn
+        toolbar.pack_start(stop_btn, False, False, 0)
         toolbar.pack_start(self.url_entry, True, True, 0)
 
         new_tab_btn = Gtk.Button.new_from_icon_name("tab-new-symbolic", Gtk.IconSize.BUTTON)
@@ -4525,11 +4540,28 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
             pass
         return True
 
+    def _show_stop(self, on: bool) -> None:
+        """Bouton « Arrêter » : seulement si le chargement dure, pour ne pas clignoter à chaque page."""
+        timer, self._stop_timer = getattr(self, '_stop_timer', None), None
+        if timer:
+            GLib.source_remove(timer)
+        if not on:
+            if self.stop_btn.is_focus():        # le clavier ne se retrouve pas nulle part
+                self.current_webview().grab_focus()
+            self.stop_btn.hide()
+        elif not self.stop_btn.get_visible():
+            def show():
+                self._stop_timer = None
+                self.stop_btn.show()
+                return False
+            self._stop_timer = GLib.timeout_add(250, show)
+
     def set_loading_state(self, tab: BrowserTab, loading: bool, progress: int = 0):
         try:
             cur = self.current_tab()
             if cur is not tab:
                 return
+            self._show_stop(loading)
             if loading:
                 if not self.loading_revealer.get_reveal_child():
                     self.loading_revealer.set_reveal_child(True)
@@ -4659,7 +4691,7 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, StudioMixin, AskMixin, Fi
         m_bm = add_submenu(menu, "Marque-pages")
         add_item(m_bm, "Ajouter la page actuelle", self._add_bookmark_current)
         add_item(m_bm, "Gérer les marque-pages...", self._manage_bookmarks)
-        add_item(m_bm, "Importer des marque-pages (JSON)...", self._import_bookmarks)
+        add_item(m_bm, "Importer favoris et mots de passe...", lambda: self.open_url('pb://import'))
         add_item(m_bm, "Ouvrir le fichier des marque-pages (JSON)", self._open_bookmarks_file)
 
         # Profils
@@ -5255,7 +5287,7 @@ function pbDmAttach(){
 </script>"""
         # QR for my profile (local, no network)
         my_npub = (keys.get('npub') or getattr(ident, 'npub', '') or '')
-        my_qr = self._nostr_qr_data_uri(my_npub)
+        my_qr = self._nostr_qr_data_uri('nostr:' + my_npub if my_npub else '')
         qr_img = f"<img src='{my_qr}' alt='QR npub' style='width:180px;height:180px;border-radius:12px;border:1px solid var(--border);background:#fff;padding:6px'/>" if my_qr else "<div class='note'>QR indisponible</div>"
         qr_title = 'Mon QR (profil)' if lang != 'en' else 'My profile QR'
         qr_note = 'Ce QR contient votre profil. Pour ajouter un contact à partir d’un QR code, utilisez « Lire un QR (image) » dans la page Contacts.' if lang != 'en' else 'This QR contains your profile. To add a contact from a QR code, use “Read a QR (image)” on the Contacts page.'
@@ -5326,6 +5358,7 @@ function pbDmAttach(){
     <div>
       <div style='font-weight:700;margin-bottom:6px'>{html.escape(qr_title)}</div>
       {qr_img}
+      {self.share_buttons(my_npub, 'btn', 'dm') if my_npub else ''}
       <div class='note' style='max-width:220px;margin-top:8px'>{html.escape(qr_note)}</div>
       <div class='note' style='max-width:220px;margin-top:8px'>{('Comptes francophones : ' if lang!='en' else 'French-speaking accounts: ')}<a href='https://nostrmap.fr/'>nostrmap.fr</a></div>
     </div>
@@ -5343,6 +5376,7 @@ function pbDmAttach(){
     <h2>{html.escape(compose_title)}</h2>
     <div class='dm-thread'>{thread_html}</div>
     {no_contacts_html}
+    <p>{html.escape('Écrire à une nouvelle personne : copiez le message où elle donne son adresse, puis' if lang!='en' else 'Write to someone new: copy the message with their address, then')} {self.paste_button('dm', 'btn')}</p>
     {attach_wait_html}
     <form method='GET' action='pb://action/dm-send' class='dm-compose' style='margin-top:12px'>
       <label>{html.escape('Choisir un contact' if lang!='en' else 'Choose a contact')}<select id='dm_contact_pick'><option value=''>—</option>{contact_options}</select></label>
@@ -8580,6 +8614,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
                 "<div class='ct-actions'>"
                 f"<a class='mini-btn' href='pb://action/contact-edit?pubkey={quote(pk, safe='')}'>{html.escape(tr('Modifier', 'Edit'))}</a>"
                 f"<a class='mini-btn' href='pb://dm?peer={quote(pk, safe='')}'>{html.escape(tr('Message', 'Message'))}</a>"
+                f"<a class='mini-btn' href='pb://contacts?qr={quote(pk, safe='')}'>{html.escape(tr('Adresse et QR', 'Address and QR'))}</a>"
                 + (f"<a class='mini-btn' href='pb://action/dm-zap?peer={quote(pk, safe='')}' title='{html.escape(lud16_map.get(pk) or '', quote=True)}'>{html.escape(tr('⚡ Zapper', '⚡ Zap'))}</a>" if lud16_map.get(pk) else "")
                 + f"<a class='mini-btn' href='pb://ads?author={quote(pk, safe='')}'>{html.escape(tr('Annonces', 'Listings'))}</a>"
                 f"<a class='mini-btn' href='pb://action/trust-refresh?pubkey={quote(pk, safe='')}'>{html.escape(tr('↻ Score', '↻ Score'))}</a>"
@@ -8641,12 +8676,15 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
     "Your contact list stays local. The free-form note reminds you who the person is. The trust score is a local heuristic computed from public data (profile, posts, reactions, listings, follows).",
 ))}</p>
 {status_html}
+{self.contact_address_html(q['qr']) if q.get('qr') else ''}
+{self.my_addresses_html()}
 <p class='note'>{html.escape(tr(
     'Vos contacts sont ceux que vous avez ajoutés ou modifiés. Les profils simplement rencontrés sur Nostr (forums, messages privés, annonces) sont mis en cache mais ne figurent pas ici.',
     'Your contacts are the ones you added or edited. Profiles merely seen on Nostr (forums, DMs, listings) are cached but are not listed here.',
 ))} {('<a href="pb://contacts">' + html.escape(tr('Voir seulement mes contacts', 'Show only my contacts')) + '</a>') if show_all else ('<a href="pb://contacts?all=1">' + html.escape(tr('Voir aussi les profils rencontrés', 'Also show seen profiles')) + '</a>')}</p>
-<div class='box ct-form'>
+<div class='box ct-form' id='ajouter'>
 <h2>{html.escape(tr('Ajouter un contact', 'Add a contact'))}</h2>
+<p>{html.escape(tr('Vous avez reçu un message avec une adresse ? Copiez-le en entier, puis :', 'Did you receive a message with an address? Copy all of it, then:'))} {self.paste_button('contacts', 'btn')}</p>
 <form method='GET' action='pb://action/contact-add'>
   <div class='row'>
     <div><label>{html.escape(tr('Compte (npub, nprofile ou hex)', 'Account (npub, nprofile or hex)'))}</label>
@@ -9048,25 +9086,10 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 
 <details class='box' id='news-search'>
   <summary style='cursor:pointer'><h2 style='display:inline'>""" + html.escape('Rechercher dans l’actualité' if lang != 'en' else 'Search the news') + """</h2></summary>
-  <form method='GET' action='pb://action/news-search' style='display:flex;gap:8px;flex-wrap:wrap;align-items:end'>
-    <div style='flex:1;min-width:220px'>
-      <label>""" + html.escape('Mots-clés' if lang != 'en' else 'Keywords') + """</label>
-      <input type='text' name='q' placeholder='""" + html.escape('sujet, lieu, personne…' if lang != 'en' else 'topic, place, person…', quote=True) + """'>
-    </div>
-    <div>
-      <label>""" + html.escape('Source' if lang != 'en' else 'Source') + """</label>
-      <select name='src'>
-        <option value='news'>""" + html.escape('Actualités (ProAppli)' if lang != 'en' else 'News (ProAppli)') + """</option>
-        <option value='web'>""" + html.escape('Web (ProAppli)' if lang != 'en' else 'Web (ProAppli)') + """</option>
-        <option value='wordpress'>WordPress.com</option>
-        <option value='mastodon'>Mastodon (hashtag)</option>
-      </select>
-    </div>
-    <div><button type='submit'>""" + html.escape('Rechercher' if lang != 'en' else 'Search') + """</button></div>
-  </form>
+  """ + self.news_search_form() + """
   <p class='note' style='margin-top:8px'>""" + html.escape(
-      'Les résultats s’ouvrent dans un nouvel onglet. Mastodon fonctionne par hashtag sans compte ; WordPress.com cherche des articles de blogs. Les liens « Flux RSS » peuvent être ajoutés comme source ci-dessous.' if lang != 'en' else
-      'Results open in a new tab. Mastodon works by hashtag without an account; WordPress.com searches blog articles. “RSS feed” links can be added as sources below.'
+      'La recherche dans vos sources se fait sur cet ordinateur : vos mots ne partent nulle part. Les autres choix ouvrent un site dans un nouvel onglet.' if lang != 'en' else
+      'Searching your sources happens on this computer: your words go nowhere. The other choices open a website in a new tab.'
   ) + """</p>
 </details>
 
@@ -10392,7 +10415,7 @@ document.addEventListener('play', function(e){
             return
         if self.handle_media_action(action, qs) or self.handle_images_action(action, qs):
             return
-        if self.handle_studio_action(action, qs) or self.handle_ask_action(action, qs):
+        if self.handle_share_action(action, qs) or self.handle_studio_action(action, qs) or self.handle_study_action(action, qs) or self.handle_ask_action(action, qs):
             return
         if self.handle_files_action(action, qs):
             return
@@ -10478,6 +10501,9 @@ document.addEventListener('play', function(e){
             src = (qs.get('src', [''])[0] or 'news').strip().lower()
             if not q:
                 self.open_url('pb://news')
+                return
+            if src == 'mine':
+                self.news_find(qs)
                 return
             if src == 'wordpress':
                 url = 'https://wordpress.com/read/search?q=' + quote(q, safe='')
@@ -11529,41 +11555,6 @@ document.addEventListener('play', function(e){
             self._message("Export complete", f"Exported to:\n{out_dir}")
         except Exception as e:
             self._message("Export failed", str(e))
-
-    def _import_bookmarks(self):
-        dialog = Gtk.FileChooserDialog(
-            title="Import bookmarks (JSON)",
-            parent=self,
-            action=Gtk.FileChooserAction.OPEN,
-        )
-        dialog.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
-        filt = Gtk.FileFilter()
-        filt.set_name("JSON files")
-        filt.add_pattern("*.json")
-        dialog.add_filter(filt)
-        resp = dialog.run()
-        path = dialog.get_filename()
-        dialog.destroy()
-        if resp != Gtk.ResponseType.OK or not path:
-            return
-        try:
-            data = json.loads(Path(path).read_text(encoding="utf-8"))
-            if not isinstance(data, list):
-                raise ValueError("Expected a JSON list of bookmarks")
-            imported = 0
-            for row in data:
-                if not isinstance(row, dict):
-                    continue
-                url = str(row.get("url", "")).strip()
-                title = str(row.get("title", "")).strip() or url
-                if not url:
-                    continue
-                add_bookmark(self.base_dir, title, url, str(row.get("folder", "")))
-                imported += 1
-            self._refresh_bookmarks_sidebar()
-            self._message("Bookmarks imported", f"Imported {imported} bookmarks from:\n{path}")
-        except Exception as e:
-            self._message("Import failed", str(e))
 
     def _test_doh_current_site(self):
         host = self._current_host()
@@ -13759,8 +13750,8 @@ document.addEventListener('play', function(e){
         chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
                             Gtk.STOCK_SAVE if save else Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
         flt = Gtk.FileFilter()
-        flt.set_name('CSV' if ext == 'csv' else 'Texte (.md, .txt)')
-        for e in (('csv', 'CSV') if ext == 'csv' else ('md', 'txt')):
+        flt.set_name({'csv': 'CSV', 'fav': 'HTML, JSON'}.get(ext, 'Texte (.md, .txt)'))
+        for e in {'csv': ('csv', 'CSV'), 'fav': ('html', 'htm', 'json')}.get(ext, ('md', 'txt')):
             flt.add_pattern('*.' + e)
         chooser.add_filter(flt)
         if save:
