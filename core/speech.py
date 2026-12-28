@@ -19,6 +19,8 @@ import wave
 import zipfile
 from pathlib import Path
 
+from core import macos
+
 _FLAGS = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 
@@ -104,6 +106,8 @@ def _own_exe() -> Path:
 def _players():
     if os.name == 'nt':
         return ['winsound']
+    if macos.MAC:
+        return ['/usr/bin/afplay']
     for cmd in (['paplay'], ['pw-play'], ['aplay', '-q']):
         if shutil.which(cmd[0]):
             return cmd
@@ -218,6 +222,8 @@ def install(name: str, tell) -> None:
 
 
 def available() -> bool:
+    if macos.MAC:
+        return True
     return bool(shutil.which('espeak-ng') or shutil.which('espeak') or piper_voice('fr') or piper_voice('en'))
 
 
@@ -298,6 +304,8 @@ class Speaker:
                             os.unlink(wav)
                         except OSError:
                             pass
+                    elif macos.MAC:
+                        ok = self._play(macos.say_command(lang, rate), stop, text)
                     elif espeak:
                         ok = self._play([espeak, '-v', _short(lang), '-s', str(int(165 * rate / 100)), '--stdin'], stop, text)
                     else:

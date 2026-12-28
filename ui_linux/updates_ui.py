@@ -17,6 +17,10 @@ from gi.repository import GLib, Gtk
 from core import __version__, updates
 
 
+# L'application s'installe elle-même et redémarre ; ailleurs, l'installeur de paquets du système s'en charge.
+AUTO = ('windows-qt', 'macos-apple-silicon', 'macos-intel')
+
+
 def _t(lang, fr, en):
     return en if lang == 'en' else fr
 
@@ -149,9 +153,11 @@ class UpdatesMixin:
                 body.append(f"<p>{e(tr('Téléchargement…', 'Downloading…'))} <span id='pbu-prog'>{pct} %</span></p>"
                             f"<progress id='pbu-bar' max='100' value='{pct}'></progress> "
                             f"<a class='pbu-btn' href='pb://action/update-cancel'>{e(tr('Annuler', 'Cancel'))}</a>")
+            elif job.get('state') == 'preparing':
+                body.append(f"<p>{e(tr('Vérification et préparation… Private Browser va redémarrer.', 'Checking and preparing… Private Browser will restart.'))}</p><progress></progress>")
             elif job.get('state') == 'ready':
                 path = job.get('path', '')
-                if kind == 'windows-qt':
+                if kind in AUTO:
                     body.append(f"<p>✓ {e(tr('Téléchargé et vérifié (signature et somme SHA-256).', 'Downloaded and verified (signature and SHA-256).'))}</p>"
                                 f"<p>{e(tr('Private Browser va se fermer, s’installer puis se relancer (quelques secondes). Vos onglets ne seront pas rouverts.', 'Private Browser will close, install and restart (a few seconds). Your tabs will not be reopened.'))}</p>"
                                 f"<a class='pbu-btn primary' href='pb://action/update-install'>{e(tr('Installer et redémarrer', 'Install and restart'))}</a>")
@@ -191,7 +197,7 @@ class UpdatesMixin:
 <h1>{e(tr('Mises à jour', 'Updates'))}</h1>
 <div class='box'>
  <p>{e(tr('Version installée :', 'Installed version:'))} <b>{e(__version__)}</b>
-  <span class='muted'>· {e({'windows-qt': 'Windows', 'deb': 'Linux (.deb)', 'rpm': 'Linux (.rpm)', 'flatpak': 'Linux (Flatpak)', 'dev': tr('copie de développement', 'development copy')}.get(kind, kind))}
+  <span class='muted'>· {e({'windows-qt': 'Windows', 'macos-apple-silicon': 'macOS (Apple Silicon)', 'macos-intel': 'macOS (Intel)', 'deb': 'Linux (.deb)', 'rpm': 'Linux (.rpm)', 'flatpak': 'Linux (Flatpak)', 'dev': tr('copie de développement', 'development copy')}.get(kind, kind))}
   · {e(tr('dernière vérification :', 'last check:'))} {e(last_txt)}</span></p>
  {''.join(body)}
  <p style='margin-top:14px'><a class='pbu-btn' href='pb://action/update-check'>{e(tr('Vérifier maintenant', 'Check now'))}</a></p>
@@ -243,7 +249,10 @@ class UpdatesMixin:
             self.open_url('pb://update')
             return True
         if action == 'update-install':
-            self._update_install_windows()
+            if updates.install_kind().startswith('macos'):
+                self._update_install_mac()
+            else:
+                self._update_install_windows()
             return True
         self.open_url('pb://update')
         return True
@@ -258,7 +267,7 @@ class UpdatesMixin:
                 return
             f = info.files[kind]
             name = Path(f.url.split('?')[0]).name or f'private-browser-{info.version}'
-            if kind == 'windows-qt':
+            if kind in AUTO:
                 dest = Path(tempfile.gettempdir()) / 'PrivateBrowser-update' / name
             else:
                 dest = _downloads_dir() / name
@@ -296,6 +305,37 @@ class UpdatesMixin:
             except Exception:
                 pass
         return False
+
+    def _update_install_mac(self) -> None:
+        """Prépare la nouvelle application à côté de l'ancienne ; l'échange se fait une fois le navigateur fermé."""
+        from core import macos
+        job, info = self._update_job or {}, self._update_info
+        path = Path(job.get('path', ''))
+        f = info.files.get(updates.install_kind()) if info else None
+        if job.get('state') != 'ready' or not f:
+            self.open_url('pb://update')
+            return
+        job['state'] = 'preparing'
+
+        def work():
+            try:
+                if not path.is_file() or updates.sha256_file(path) != f.sha256:
+                    raise updates.UpdateError('Le fichier a changé depuis le téléchargement : installation annulée.')
+                new = macos.stage_update(path, info.version)
+            except Exception as exc:
+                msg = str(exc) if isinstance(exc, updates.UpdateError) else f'La mise à jour n’a pas pu être préparée ({exc!r}).'
+                job.update(state='error', msg=msg)
+                GLib.idle_add(lambda: (self._update_reload_pages(), False)[1])
+                return
+
+            def leave():
+                macos.swap_after_exit(new, path)
+                job['state'] = 'ready'          # si l'utilisateur annule la fermeture
+                self._quit()
+                return False
+            GLib.idle_add(leave)
+        threading.Thread(target=work, daemon=True, name='pb-update-prepare').start()
+        self.open_url('pb://update')
 
     def _update_install_windows(self) -> None:
         job = self._update_job or {}

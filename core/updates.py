@@ -26,6 +26,7 @@ import base64
 import hashlib
 import json
 import os
+import platform
 import re
 import sys
 import time
@@ -241,9 +242,11 @@ def check(base_dir: Path, force: bool = False) -> UpdateInfo | None:
 
 # --- plate-forme et installation ----------------------------------------------------------------
 def install_kind() -> str:
-    """Comment cette copie a été installée : windows-qt, deb, rpm, flatpak ou dev (copie de développement)."""
+    """Comment cette copie a été installée : windows-qt, macos-apple-silicon, macos-intel, deb, rpm, flatpak ou dev (copie de développement)."""
     if getattr(sys, 'frozen', False) and sys.platform == 'win32':
         return 'windows-qt'
+    if getattr(sys, 'frozen', False) and sys.platform == 'darwin':
+        return 'macos-apple-silicon' if platform.machine() == 'arm64' else 'macos-intel'
     if os.environ.get('FLATPAK_ID') or Path('/.flatpak-info').exists():
         return 'flatpak'
     app_dir = Path(__file__).resolve().parent.parent

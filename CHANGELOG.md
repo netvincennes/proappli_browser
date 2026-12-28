@@ -12,6 +12,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - **Barre d'outils :** le bouton « Arrêter » n'apparaît que pendant le chargement d'une page.
 - **Actualités :** la recherche se fait dans vos propres sources. Cochez vos abonnements, ou des sources du catalogue sans vous y abonner ; les articles s'affichent du plus pertinent au plus récent. En option, l'IA locale ajoute des mots proches et leur traduction, et la recherche peut remonter plus loin sur les sites qui le permettent.
 
+## macOS, version d'essai 4 (0.9.1) — à venir
+
+- **Correction importante :** l'essai 3 ne recevait pas le clavier : aucun texte ne pouvait être tapé.
+- Mêmes nouveautés que la 0.9.1 : IA intégrée, analyse d'un livre entier, adresse des liens survolés.
+
 ## 0.9.1-beta — 2026-12-28
 - **Livres :** un bouton « Analyser avec l'IA », dans « Mes livres » et pendant la lecture. Tout le livre va dans son propre projet du Carnet IA ; un livre déjà préparé s'ouvre tout de suite. Les chapitres de l'auteur sont repris par l'Atelier.
 
@@ -21,6 +26,14 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - La recherche par le sens s'installe aussi sans Ollama ; rien n'est à recalculer.
 - Ollama, votre serveur et OpenRouter restent possibles.
 - **Sécurité :** l'adresse d'un lien survolé s'affiche en bas de la page, avec le vrai nom du site en gras, avant de cliquer.
+
+## macOS, version d'essai 3 (0.8.5) — 2026-12-28
+
+- Enregistrement des vidéos en MP4 et MP3 sans rien installer (ffmpeg et yt-dlp fournis).
+- Mise à jour depuis le navigateur, avec retour à l'ancienne version en cas d'échec.
+- Correction : actualités, météo et transcriptions échouaient sur un Mac ordinaire (certificats de sécurité introuvables).
+- Correction (Mac et Windows) : « Activer/Désactiver l'adblock » provoquait une erreur ; « Statut technique » décrivait la version Linux.
+- Les fonctions sans effet sur Mac sont masquées. Liste, limites et suite prévue : `macos_technicaldoc.md`.
 
 ## 0.8.5-beta — 2026-12-27
 

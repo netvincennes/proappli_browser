@@ -4,6 +4,7 @@ Chaque valeur est chiffrée en AES-256-GCM. La clé de chiffrement n'est pas dan
 système peut la garder :
   - Linux   : trousseau de la session (Secret Service : GNOME Keyring, KWallet, KeePassXC) ;
   - Windows : fichier profile.key chiffré par le compte Windows (DPAPI) ;
+  - macOS   : Trousseau de l'utilisateur ;
   - sinon   : fichier profile.key lisible par l'utilisateur seul (comme passwords.key).
 
 Quelqu'un qui copie seulement le profil (sauvegarde, clé USB, envoi par erreur) ne peut donc pas lire
@@ -50,7 +51,18 @@ def _keyring():
         return None
 
 
+def _keychain() -> bool:
+    return sys.platform == 'darwin' and not os.environ.get('PB_NO_KEYRING')
+
+
 def _keyring_get(key_id: str) -> bytes | None:
+    if _keychain():
+        from core import macos
+        try:
+            raw = macos.keychain_get(key_id)
+        except (OSError, AttributeError, ValueError):
+            return None
+        return raw if raw and len(raw) == 32 else None
     kr = _keyring()
     if kr is None:
         return None
@@ -64,6 +76,12 @@ def _keyring_get(key_id: str) -> bytes | None:
 
 
 def _keyring_set(key_id: str, key: bytes) -> bool:
+    if _keychain():
+        from core import macos
+        try:
+            return macos.keychain_add(key_id, key) and _keyring_get(key_id) == key
+        except (OSError, AttributeError, ValueError):
+            return False
     kr = _keyring()
     if kr is None:
         return False

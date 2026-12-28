@@ -74,7 +74,9 @@ from ui_linux.passwords_ui import PASSWORDS_JS  # noqa: E402
 from ui_linux.updates_ui import _downloads_dir  # noqa: E402
 from core import downloads as dlmod  # noqa: E402
 from core import __version__, linktext  # noqa: E402
-from core import launch, tomd  # noqa: E402
+from core import launch, macos, tomd  # noqa: E402
+
+macos.prepare_env()
 
 
 def _pdf_pages(path) -> list[str]:
@@ -373,6 +375,24 @@ class Host(gtkapp.PrivateBrowser):
 
     def _build_content_filter(self):
         return None
+
+    def _toggle_adblock(self):
+        # Le filtre des requêtes lit ce réglage à chaque requête : rien d'autre à appliquer.
+        self.settings.adblock_enabled = not self.settings.adblock_enabled
+        self._save_settings_quiet()
+        self._message('Private Browser', self._tf('Blocage des publicités et des pisteurs : ', 'Ad and tracker blocking: ')
+                      + (self._tf('activé.', 'on.') if self.settings.adblock_enabled else self._tf('désactivé.', 'off.')))
+
+    def _show_about(self):
+        import platform
+
+        from PySide6.QtWebEngineCore import qWebEngineChromiumVersion
+        system = f'macOS {platform.mac_ver()[0]}' if macos.MAC else f'{platform.system()} {platform.release()}'
+        self._message(f'Private Browser {__version__}',
+                      f"{system} ({platform.machine()})\n"
+                      f"{self._tf('Moteur web', 'Web engine')} : Chromium {qWebEngineChromiumVersion()}\n"
+                      f"DNS : {self.settings.doh_endpoint}\n"
+                      f"{self._tf('Réglages', 'Settings')} : {self.config_path}")
 
     def _toggle_content_filter_store(self):
         self._message('Filtres', 'Dans cette version, le blocage des pisteurs est toujours fait par le navigateur '
@@ -882,7 +902,8 @@ class KeyboardHelper(QObject):
             return False
         # KeyPress
         if key == Qt.Key.Key_Alt:
-            self.alt_alone = not ev.isAutoRepeat() and mods in (Qt.KeyboardModifier.AltModifier,
+            # Mac : la touche Option sert à taper des caractères, elle n'ouvre pas le menu.
+            self.alt_alone = not macos.MAC and not ev.isAutoRepeat() and mods in (Qt.KeyboardModifier.AltModifier,
                                                                Qt.KeyboardModifier.NoModifier)
             return False
         self.alt_alone = False
@@ -1138,7 +1159,9 @@ class MainWindow(QMainWindow):
         def act(text, name, fn, keys=None):
             """Bouton de barre d'outils : symbole affiché, vrai nom pour NVDA / Orca, atteignable par Tab."""
             a = QAction(text, self)
-            a.setToolTip(name + (f' ({keys[0]})' if keys else ''))
+            if macos.MAC:
+                name, keys = macos.label(name), macos.keys(keys or [])
+            a.setToolTip(name + (f' ({QKeySequence(keys[0]).toString(QKeySequence.SequenceFormat.NativeText) if macos.MAC else keys[0]})' if keys else ''))
             a.triggered.connect(fn)
             if keys:
                 a.setShortcuts([QKeySequence(k) for k in keys])
@@ -1236,9 +1259,11 @@ class MainWindow(QMainWindow):
                          (['Ctrl+D'], self.host._add_bookmark_current),
                          (['Ctrl+H'], self.host._show_history)):
             a = QAction(self)
-            a.setShortcuts([QKeySequence(k) for k in keys])
+            a.setShortcuts([QKeySequence(k) for k in (macos.keys(keys) if macos.MAC else keys)])
             a.triggered.connect(fn)
             self.addAction(a)
+        if macos.MAC:
+            self._build_menu_bar()
 
         # Filtre posé sur la fenêtre native (pas sur toute l'application : Qt WebEngine planterait).
         # Il voit toutes les touches de la fenêtre avant les widgets, page web comprise.
@@ -1322,6 +1347,22 @@ class MainWindow(QMainWindow):
         if ev.type() == QEvent.Type.WinIdChange:
             QTimer.singleShot(0, self._install_key_filter)
         return super().event(ev)
+
+    def _build_menu_bar(self) -> None:
+        """macOS : le menu principal devient la barre de menus en haut de l'écran."""
+        self._mac_menu = self.host._main_menu()        # gardé : les actions en dépendent
+        bar = self.menuBar()
+        for top in self._mac_menu.items:
+            if top.submenu is None:
+                continue
+            m = top.submenu._build(bar)
+            m.setTitle(top.text)
+            for a in m.actions():
+                # Sans cela, Qt déplace seul certains éléments (« About… ») dans le menu de l'application.
+                quit_ = a.text() == 'Quitter'
+                a.setMenuRole(QAction.MenuRole.QuitRole if quit_ else QAction.MenuRole.NoRole)
+                a.setText(macos.label(a.text()))
+            bar.addMenu(m)
 
     def show_main_menu(self) -> None:
         if self.isFullScreen():
@@ -1809,15 +1850,36 @@ def register_scheme() -> None:
     QWebEngineUrlScheme.registerScheme(scheme)
 
 
+class App(QApplication):
+    """macOS transmet les liens et les fichiers à ouvrir par un évènement, pas par la ligne de commande."""
+
+    def __init__(self, argv):
+        super().__init__(argv)
+        self.on_open = None                 # posé quand la fenêtre est prête
+        self.waiting: list[str] = []
+
+    def event(self, ev):
+        if ev.type() == QEvent.Type.FileOpen:
+            targets = launch.targets_from_argv([ev.file() or bytes(ev.url().toEncoded().data()).decode('ascii')], os.getcwd())
+            if self.on_open is None:
+                self.waiting += targets
+            elif targets:
+                self.on_open(targets)
+            return True
+        return super().event(ev)
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv if argv is None else argv)
     register_scheme()
-    app = QApplication(argv)
+    app = App(argv)
     app.setApplicationName('Private Browser')
     app.setApplicationVersion(__version__)
     app.setDesktopFileName('private-browser')  # aussi utilisé par Qt Positioning
     targets = launch.targets_from_argv(argv[1:], os.getcwd())
     single = None
+    if macos.MAC and os.environ.get('PB_MAC_CHECK'):
+        return macos.check_app(os.environ['PB_MAC_CHECK'])
     if not os.environ.get('PB_QT_SELFTEST') and not os.environ.get('PB_MULTI_INSTANCE'):
         single = QtSingleInstance(gtkapp.BASE_DIR)
         if not single.acquire():
@@ -1831,12 +1893,16 @@ def main(argv: list[str] | None = None) -> int:
     if single is not None:
         single.listen(win, win.open_from_launcher)
     win.show()
+    app.on_open = win.open_from_launcher
+    if app.waiting:
+        app.on_open(app.waiting)
     if not os.environ.get('PB_QT_SELFTEST'):
         win.host.start_update_check()
         win.host.files_index_later()
     rc = selftest(app, win) if os.environ.get('PB_QT_SELFTEST') else app.exec()
     if single is not None:
         single.close()
+    app.on_open = None
     win.dispose()
     del win
     return rc

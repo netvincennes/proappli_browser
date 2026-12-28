@@ -78,6 +78,16 @@ def _resolve_user_dir(app_dir: Path) -> Path:
         return app_dir
     elif os.name == 'nt':
         d = Path(os.environ.get('APPDATA') or (Path.home() / 'AppData' / 'Roaming')) / 'PrivateBrowser'
+    elif sys.platform == 'darwin':
+        from core.macos import user_dir
+        d = user_dir()
+        first = Path.home() / '.local' / 'share' / 'private-browser'      # dossier du premier essai Mac
+        if first.is_dir() and not d.exists():
+            try:
+                d.parent.mkdir(parents=True, exist_ok=True)
+                os.rename(first, d)
+            except OSError:
+                pass
     else:
         d = Path(os.environ.get('XDG_DATA_HOME') or (Path.home() / '.local' / 'share')) / 'private-browser'
     for sub in ('', 'profiles'):
@@ -4618,6 +4628,7 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, NewsSearchMixin, ShareMix
 
     def _main_menu(self):
         menu = Gtk.Menu()
+        on_mac = sys.platform == 'darwin'       # commandes sans effet sur Mac, masquées : voir macos_technicaldoc.md
 
         def add_item(parent, label, cb):
             item = Gtk.MenuItem(label=label)
@@ -4712,10 +4723,12 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, NewsSearchMixin, ShareMix
         add_item(m_tools, "Partager un petit fichier (Blossom)...", self._share_file_blossom)
         add_item(m_tools, "Partager une petite image (Blossom, max 300px)...", self._share_image_blossom)
         add_item(m_tools, "Partager un gros fichier (Torrent, manuel)...", self._share_file_torrent)
-        add_item(m_tools, "Configurer I2P (local, optionnel)...", self._configure_i2p)
+        if not on_mac:
+            add_item(m_tools, "Configurer I2P (local, optionnel)...", self._configure_i2p)
         add_item(m_tools, "Ouvrir le fichier des flux RSS (JSON)", self._open_feeds_file)
         add_item(m_tools, "Ouvrir le fichier radios (JSON)", self._open_radios_file)
-        add_item(m_tools, "Activer/désactiver filtres WebKit (avancé)", self._toggle_content_filter_store)
+        if not on_mac:
+            add_item(m_tools, "Activer/désactiver filtres WebKit (avancé)", self._toggle_content_filter_store)
         add_item(m_tools, "Recharger listes/filtres", self._rebuild_blocker_and_filters)
         add_item(m_tools, "Tester le résolveur DNS (site courant)", self._test_doh_current_site)
         add_item(m_tools, "Voir les domaines bloqués (stats)", self._show_blocked_stats)
@@ -4727,7 +4740,8 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, NewsSearchMixin, ShareMix
         add_item(m_settings, "Niveau de protection (Standard/Strict/Off)", self._set_protection_level)
         add_item(m_settings, "Thème visuel...", self._choose_theme)
         add_item(m_settings, "Taille du texte, zoom et contraste...", self._readability_dialog)
-        add_item(m_settings, "Voix de lecture (belles voix Piper)...", lambda: self.open_url_in_new_tab('pb://books?voices=1'))
+        if not on_mac:
+            add_item(m_settings, "Voix de lecture (belles voix Piper)...", lambda: self.open_url_in_new_tab('pb://books?voices=1'))
         add_item(m_settings, "Activer/Désactiver l'adblock", self._toggle_adblock)
         add_item(m_settings, "Activer/Désactiver HTTPS-only", self._toggle_https_only)
         add_item(m_settings, "Choisir le moteur de recherche", self._choose_search_engine)
@@ -6662,7 +6676,7 @@ pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:
 <details class='v-box v-debug'>
   <summary>{html.escape('Debug / Avancé' if lang!='en' else 'Debug / Advanced')}</summary>
   <p class='v-muted'>{html.escape(lbl_sources)}</p>
-  <p class='v-muted'>{html.escape('Le MP3 et la fusion MP4 nécessitent ffmpeg (sudo apt install ffmpeg).' if lang!='en' else 'MP3 and MP4 merging require ffmpeg (sudo apt install ffmpeg).')}</p>
+  <p class='v-muted'{' hidden' if sys.platform == 'darwin' else ''}>{html.escape('Le MP3 et la fusion MP4 nécessitent ffmpeg (sudo apt install ffmpeg).' if lang!='en' else 'MP3 and MP4 merging require ffmpeg (sudo apt install ffmpeg).')}</p>
   <div class='v-row' style='margin:8px 0'>
     <button class='v-btn small' id='btn-test'>{html.escape(lbl_test)}</button>
   </div>
@@ -8689,7 +8703,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
   <div class='row'>
     <div><label>{html.escape(tr('Compte (npub, nprofile ou hex)', 'Account (npub, nprofile or hex)'))}</label>
       <input type='text' name='account' value='{account_val}' placeholder='npub1…'>
-      <a class='mini-btn' style='margin-top:6px;display:inline-block' href='pb://action/contact-scan-qr'>📷 {html.escape(tr('Lire un QR (image)', 'Read a QR (image)'))}</a>
+      <a class='mini-btn' style='margin-top:6px;display:{'none' if sys.platform == 'darwin' else 'inline-block'}' href='pb://action/contact-scan-qr'>📷 {html.escape(tr('Lire un QR (image)', 'Read a QR (image)'))}</a>
       <div class='note'>{html.escape(tr('Choisissez une capture d’écran ou une photo contenant le QR code du contact (npub).', 'Pick a screenshot or photo containing the contact QR code (npub).'))}</div>
     </div>
     <div><label>{html.escape(tr('Pseudo local (optionnel)', 'Local nickname (optional)'))}</label><input type='text' name='pseudo' placeholder='Marcel'></div>

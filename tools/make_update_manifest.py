@@ -35,7 +35,7 @@ def main() -> int:
     ap.add_argument('--notes', default='')
     ap.add_argument('--notes-en', default='')
     ap.add_argument('--file', action='append', default=[], metavar='TYPE=CHEMIN',
-                    help='windows-qt, deb ou rpm')
+                    help='windows-qt, deb, rpm, macos-apple-silicon ou macos-intel')
     ap.add_argument('--base-url', default=BASE)
     ap.add_argument('--page', default=PAGE)
     ap.add_argument('--key', default=str(KEY))
@@ -46,7 +46,7 @@ def main() -> int:
     for spec in a.file:
         kind, _, path = spec.partition('=')
         p = Path(path)
-        if kind not in ('windows-qt', 'deb', 'rpm') or not p.is_file():
+        if kind not in ('windows-qt', 'deb', 'rpm', 'macos-apple-silicon', 'macos-intel') or not p.is_file():
             ap.error(f'--file invalide : {spec}')
         files[kind] = {'url': a.base_url.rstrip('/') + '/' + p.name, 'sha256': updates.sha256_file(p),
                        'size': p.stat().st_size}

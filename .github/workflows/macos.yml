@@ -1,0 +1,135 @@
+name: macOS (Qt WebEngine)
+
+# Essai : fabrique les .dmg et les garde dans les artefacts. Rien n'est publié ni ajouté à une release.
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: apple-silicon
+            runner: macos-15
+            arch: arm64
+            min: "15.0"
+            # Les paquets PySide6 6.12 sont compilés pour macOS 26, ceux de la 6.11 pour macOS 15.
+            pins: "PySide6==6.11.3"
+          # Dernières versions qui acceptent Monterey (PySide6) et les Mac Intel (cryptography).
+          - label: intel
+            runner: macos-15-intel
+            arch: x86_64
+            min: "12.0"
+            pins: "PySide6==6.9.3 cryptography==48.0.1"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+      PB_MIN_MACOS: ${{ matrix.min }}
+      APP: dist/Private Browser.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-qt.txt
+            .github/workflows/macos.yml
+      - name: Dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-qt.txt pyinstaller "yt-dlp[default]" ${{ matrix.pins }}
+          pip list
+      - uses: actions/cache@v4
+        id: outils
+        with:
+          path: build/outils
+          key: outils-${{ matrix.arch }}-${{ matrix.min }}-${{ hashFiles('packaging/macos/build_tools.sh') }}
+      - name: ffmpeg et qjs (depuis les sources)
+        if: steps.outils.outputs.cache-hit != 'true'
+        run: packaging/macos/build_tools.sh build/outils ${{ matrix.min }}
+      - name: Test depuis les sources
+        env:
+          PB_QT_SELFTEST: "1"
+        run: |
+          mkdir -p shots/sources
+          PRIVATE_BROWSER_HOME="$RUNNER_TEMP/home-src" PB_QT_SHOTS="$PWD/shots/sources" python -m ui_qt
+          PRIVATE_BROWSER_HOME="$RUNNER_TEMP/home-menus" PB_NO_KEYRING=1 python packaging/macos/test_menus.py
+      - name: Trousseau, voix, menus et liens
+        run: PRIVATE_BROWSER_HOME="$RUNNER_TEMP/home-mac" python packaging/macos/test_mac.py
+      - name: Application (PyInstaller)
+        run: |
+          pyinstaller --noconfirm --distpath dist --workpath build/pyi packaging/macos/private-browser-mac.spec
+          du -sh "$APP"
+      - name: Processeur et version de macOS exigés
+        run: python packaging/macos/check_min_macos.py "$APP" ${{ matrix.arch }} ${{ matrix.min }}
+      - name: Signature locale (sans compte Apple)
+        run: codesign --verify --deep --strict --verbose=2 "$APP"
+      - name: Image disque (.dmg)
+        run: |
+          v=$(python -c "import core; print(core.__version__)")
+          mkdir dmg
+          ditto "$APP" "dmg/Private Browser.app"
+          ln -s /Applications dmg/Applications
+          out="dist/private-browser_${v}-macos-${{ matrix.label }}.dmg"
+          for i in 1 2 3; do hdiutil create -volname "Private Browser" -srcfolder dmg -format UDZO -ov "$out" && break; sleep 10; done
+          (cd dist && shasum -a 256 *.dmg | tee "SHA256SUMS-macos-${{ matrix.label }}.txt")
+          ls -lh dist
+      - name: Test de l'application copiée depuis le .dmg
+        env:
+          PB_QT_SELFTEST: "1"
+        run: |
+          mkdir -p shots/application "$RUNNER_TEMP/apps" "$RUNNER_TEMP/mnt"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt" dist/*.dmg
+          ditto "$RUNNER_TEMP/mnt/Private Browser.app" "$RUNNER_TEMP/apps/Private Browser.app"
+          hdiutil detach "$RUNNER_TEMP/mnt"
+          cd "$RUNNER_TEMP"
+          PRIVATE_BROWSER_HOME="$RUNNER_TEMP/home-app" PB_QT_SHOTS="$GITHUB_WORKSPACE/shots/application" \
+            "apps/Private Browser.app/Contents/MacOS/PrivateBrowser"
+          test -d "$RUNNER_TEMP/home-app/profiles"
+      - name: Vidéos, https et mise à jour (sans les certificats de Python, comme sur un Mac ordinaire)
+        run: |
+          ca=$(python -c "import ssl; print(ssl.get_default_verify_paths().openssl_cafile)")
+          echo "certificats de fabrication : $ca"; ls -la "$ca" || true
+          [ ! -e "$ca" ] || sudo mv "$ca" "$ca.cache"
+          python -u packaging/macos/test_app.py "$RUNNER_TEMP/apps/Private Browser.app" dist/*.dmg
+          [ ! -e "$ca.cache" ] || sudo mv "$ca.cache" "$ca"
+      - name: Liens ouverts par macOS (application fermée, puis déjà ouverte)
+        run: |
+          app="$RUNNER_TEMP/apps/Private Browser.app"
+          mkdir -p "$RUNNER_TEMP/web" && cd "$RUNNER_TEMP/web"
+          # getfqdn : sur ces machines, http.server cherche 35 s le nom de 127.0.0.1 avant de répondre.
+          python -u -c "import http.server, socket; socket.getfqdn = lambda n='': n; http.server.ThreadingHTTPServer(('127.0.0.1', 8123), http.server.SimpleHTTPRequestHandler).serve_forever()" > ../web.log 2>&1 &
+          for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:8123/pret && break; sleep 0.5; done; echo "serveur d'essai prêt après $i essai(s)"
+          vu() { for i in $(seq 90); do grep -q "$1" ../web.log && { echo "reçu en $i s : $1"; return 0; }; sleep 1; done; echo "lien non reçu : $1"; cat ../web.log; ps -axo pid,etime,command | grep "[P]rivate Browser.app/Contents/MacOS" || echo "application absente"; ls -lt ~/Library/Logs/DiagnosticReports | head -5; screencapture -x "$GITHUB_WORKSPACE/shots/echec.png" || true; return 1; }
+          open -a "$app" "http://127.0.0.1:8123/premier?a=%C3%A9"
+          vu "/premier?a=%C3%A9"
+          open -a "$app" "http://127.0.0.1:8123/second"
+          vu "/second"
+          test "$(pgrep -x PrivateBrowser | wc -l)" -eq 1
+          test -d "$HOME/Library/Application Support/PrivateBrowser/profiles"
+          screencapture -x "$GITHUB_WORKSPACE/shots/ecran.png" || true
+          pkill -x PrivateBrowser
+          echo "Liens OK"
+      - name: Frappe réelle au clavier
+        run: packaging/macos/test_clavier.sh "$RUNNER_TEMP/apps/Private Browser.app" "$PWD/shots/clavier"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-macos-${{ matrix.label }}
+          path: shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-browser-macos-${{ matrix.label }}
+          path: |
+            dist/*.dmg
+            dist/SHA256SUMS-*.txt

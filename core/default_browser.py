@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -164,13 +165,52 @@ def windows_open_settings() -> Tuple[bool, str]:
     return False, "Impossible d'ouvrir les paramètres de Windows."
 
 
+# --- macOS -----------------------------------------------------------------
+
+MAC_HELP = ("Vous pouvez aussi le choisir dans Réglages Système › Bureau et Dock › Navigateur web par défaut "
+            "(macOS 12 : Préférences Système › Général).")
+
+
+def _mac_installed() -> bool:
+    return bool(getattr(sys, 'frozen', False))
+
+
+def mac_status() -> dict:
+    from core import macos
+    me = macos.BUNDLE_ID.lower()
+    https, pdf = macos.default_app('https'), macos.default_app('com.adobe.pdf')
+    return {'installed': _mac_installed(), 'https': https, 'pdf': pdf,
+            'is_default': https.lower() == me, 'pdf_default': pdf.lower() == me}
+
+
+def mac_set_default() -> Tuple[bool, str]:
+    from core import macos
+    if not _mac_installed():
+        return False, "Copie de développement : macOS ne connaît que l'application installée dans Applications."
+    if not all([macos.ask_default('http'), macos.ask_default('https')]):
+        return False, "macOS a refusé la demande. " + MAC_HELP
+    return True, "Si macOS vous le demande, confirmez Private Browser. " + MAC_HELP
+
+
+def mac_set_pdf_default() -> Tuple[bool, str]:
+    from core import macos
+    if _mac_installed() and macos.ask_default('com.adobe.pdf') and mac_status()['pdf_default']:
+        return True, "Private Browser ouvre maintenant vos fichiers PDF."
+    return False, ("Dans le Finder : clic droit sur un PDF › Lire les informations › Ouvrir avec › Private Browser, "
+                   "puis « Tout modifier ».")
+
+
 # --- commun ----------------------------------------------------------------
 
 def status() -> dict:
+    if sys.platform == 'darwin':
+        return mac_status()
     return windows_status() if os.name == 'nt' else linux_status()
 
 
 def make_default() -> Tuple[bool, str]:
+    if sys.platform == 'darwin':
+        return mac_set_default()
     return windows_open_settings() if os.name == 'nt' else linux_set_default()
 
 
@@ -179,4 +219,6 @@ def make_pdf_default() -> Tuple[bool, str]:
     if os.name == 'nt':
         ok, msg = windows_open_settings()
         return ok, (msg.replace('HTTP, HTTPS et .html', '.pdf') if ok else msg)
+    if sys.platform == 'darwin':
+        return mac_set_pdf_default()
     return linux_set_pdf_default()
