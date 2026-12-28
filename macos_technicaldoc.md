@@ -10,11 +10,11 @@ Version d'essai. Branche `macos`, fabriquée par `.github/workflows/macos.yml` (
 ## Vérifié sur les machines Mac de GitHub
 
 Ouverture, pages internes, commandes du menu, Trousseau, mots de passe, voix du Mac, liens ouverts par macOS, https,
-enregistrement d'une vidéo locale en MP4 et MP3, mise à jour (échange, relance, retour à l'ancienne version).
+frappe réelle au clavier, enregistrement d'une vidéo locale en MP4 et MP3, mise à jour (échange, relance, retour à l'ancienne version).
 
 ## À vérifier sur un vrai Mac
 
-- Ouverture sous Monterey (Mac Intel) et sur un Mac M1.
+- Ouverture sur un Mac M1 (sous Monterey, Mac Pro 5,1 : vérifiée le 28 décembre 2026).
 - Vidéo, son, micro, caméra, plein écran, trackpad, impression.
 - Transcription et enregistrement depuis YouTube : depuis GitHub, les informations reçues sont incomplètes.
 - Choix comme navigateur par défaut et comme lecteur PDF (fenêtres de confirmation du système).
@@ -36,24 +36,16 @@ enregistrement d'une vidéo locale en MP4 et MP3, mise à jour (échange, relanc
   par une fenêtre à part ; sur les autres sites, certaines vidéos ne démarrent pas.
 - **Vidéos protégées (Netflix, etc.) :** pas de module DRM.
 - **Anciens documents `.doc`, `.xls`, `.ppt` :** LibreOffice doit être installé dans Applications.
-- **IA locale :** Ollama est à installer séparément.
+- **IA intégrée :** le moteur existe pour les deux types de Mac, mais n'a pas encore été essayé sur un vrai Mac.
 - **Mise à jour automatique :** prête et testée, mais l'annonce signée `pb-update.json` ne contient pas encore les fichiers Mac.
 - **macOS 15 et plus :** le système peut demander l'accès au réseau local ; il ne sert qu'aux appareils et serveurs de l'utilisateur.
 
-## Bug ouvert : aucune frappe dans les champs sous macOS 12
+## Clavier muet dans l'essai 3 (corrigé dans l'essai 4)
 
-Constaté le 28 décembre 2026 avec l'essai 3 (0.8.5, Intel) sur un Mac Pro 5,1 sous Monterey. Le texte ne s'écrit dans aucun
-champ ; le collage marche, et le même clavier marche dans Firefox. Cause inconnue. Pas de machine macOS 12 chez GitHub :
-le bug doit être cherché sur un vrai Mac.
-
-1. `python packaging/macos/diagnostic_clavier.py ~/Desktop/clavier.txt` : quatre fenêtres de plus en plus proches du navigateur.
-   La première où `abc` ne s'écrit pas désigne le coupable.
-2. Si les quatre marchent, lancer le navigateur depuis les sources (`python -m ui_qt`), puis l'application installée :
-   `QT_LOGGING_RULES="qt.qpa.input*=true;qt.qpa.keys*=true" "/Applications/Private Browser.app/Contents/MacOS/PrivateBrowser"`.
-3. Pistes dans `ui_qt/app.py` : `KeyboardHelper` et `_install_key_filter` (filtre sur la fenêtre native, recréée quand la première
-   page web s'y insère), `_build_menu_bar`, raccourcis. Autre piste : la version de Qt (6.9.3 ; essayer 6.8.3, aussi compatible avec macOS 12).
-4. Contrôle final : `packaging/macos/test_clavier.sh APPLICATION DOSSIER` tape réellement au clavier (autoriser le Terminal dans
-   Confidentialité et sécurité > Accessibilité). Ne pas monter PySide6 au-dessus de 6.9.3 : les suivants demandent macOS 13.
+Aucune frappe dans les champs, sur tous les Mac ; la souris marchait. L'ajout de yt-dlp (`console=True`) dans l'application
+faisait écrire `LSBackgroundOnly` par PyInstaller : macOS la traitait comme un programme d'arrière-plan, sans Dock ni clavier.
+Le fichier `.spec` impose maintenant `False`, et `packaging/macos/test_clavier.sh` tape réellement au clavier à chaque fabrication.
+En cas de nouveau problème de saisie : `python packaging/macos/diagnostic_clavier.py ~/Desktop/clavier.txt`.
 
 ## Lancer depuis les sources (Mac Intel, macOS 12)
 
@@ -73,7 +65,7 @@ PRIVATE_BROWSER_HOME="$HOME/pb-essai" python -m ui_qt
 1. Corriger ce que trouveront les essais sur de vrais Mac.
 2. Compte Apple Developer, signature et notarisation.
 3. Fichiers Mac dans l'annonce de mise à jour : types `macos-apple-silicon` et `macos-intel` de `tools/make_update_manifest.py`.
-4. IA locale intégrée, sans Ollama.
+4. Essai de l'IA intégrée, surtout sur les vieux Mac Intel.
 5. Lecture des QR, voix Piper, H.264 dans les pages (demande de fabriquer Qt WebEngine soi-même).
 
 ## Règle pour la suite

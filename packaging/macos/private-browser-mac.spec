@@ -53,6 +53,8 @@ app = BUNDLE(
     info_plist={
         'CFBundleDisplayName': 'Private Browser',
         'LSMinimumSystemVersion': MIN_MACOS,
+        # yt-dlp (console=True) ferait de toute l'application un programme d'arrière-plan : ni Dock, ni clavier.
+        'LSBackgroundOnly': False,
         'LSApplicationCategoryType': 'public.app-category.productivity',
         'NSHighResolutionCapable': True,
         # Proposé par macOS comme navigateur et comme lecteur PDF.

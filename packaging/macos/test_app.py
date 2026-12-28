@@ -3,6 +3,7 @@ import functools
 import hashlib
 import http.server
 import os
+import plistlib
 import shutil
 import socket
 import subprocess
@@ -43,6 +44,9 @@ def opened_then_closed():
         assert time.time() < end, 'l’application ne se ferme pas'
         time.sleep(0.5)
 
+
+info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
+assert not info.get('LSBackgroundOnly') and not info.get('LSUIElement'), 'programme d’arrière-plan : il ne recevrait pas le clavier'
 
 # ffmpeg : licence, aucune bibliothèque extérieure au système
 conf = run(tools / 'ffmpeg', '-version')

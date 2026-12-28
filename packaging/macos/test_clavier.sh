@@ -12,8 +12,8 @@ until curl -s -o /dev/null http://127.0.0.1:8124/pret; do sleep 0.3; done
 open -a "$app" "http://127.0.0.1:8124/page.html"
 for _ in $(seq 60); do grep -q "GET /page.html" web.log && break; sleep 0.5; done
 sleep 4
-osascript -e 'tell application "System Events" to get name of first process whose frontmost is true'
-key 'set frontmost of process "PrivateBrowser" to true'; sleep 1
+front=$(osascript -e 'tell application "System Events" to get name of first process whose frontmost is true')
+if [ "$front" = PrivateBrowser ]; then echo "OK au premier plan dès l'ouverture"; else echo "ECHEC au premier plan : $front"; bad=1; fi
 key 'keystroke "l" using command down'; sleep 0.5
 key 'keystroke "127.0.0.1:8124/adresse"'; sleep 0.5; key 'key code 36'
 seen 'GET /adresse' "frappe dans la barre d'adresse" adresse

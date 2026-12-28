@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## macOS, version d'essai 4 (0.9.1) — à venir
+
+- **Correction importante :** l'essai 3 ne recevait pas le clavier : aucun texte ne pouvait être tapé.
+- Mêmes nouveautés que la 0.9.1 : IA intégrée, analyse d'un livre entier, adresse des liens survolés.
+
 ## 0.9.1-beta — 2026-12-28
 - **Livres :** un bouton « Analyser avec l'IA », dans « Mes livres » et pendant la lecture. Tout le livre va dans son propre projet du Carnet IA ; un livre déjà préparé s'ouvre tout de suite. Les chapitres de l'auteur sont repris par l'Atelier.
 
