@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## À venir
+## 0.10.0-beta — 2026-12-28
 - **Étudier un livre ou un projet (Atelier) :** l'IA lit tout le texte et prépare un glossaire (termes, sigles, personnages, lieux, dates clés), un sommaire par thème, des questions dont les réponses se déplient, ou une enquête : vous cherchez la réponse vous-même, avec des extraits à lire. Les citations sont copiées du texte et se déplient pour montrer le passage. Tout s'ouvre aussi dans Tabler et Writer.
 - **Quiz :** deux façons de faire. « Apprendre » : on peut réessayer, tout est expliqué, les questions ratées reviennent. « Me tester » : une seule réponse, résultat et explications à la fin.
 - **Diagrammes :** les chronologies et les cartes d'idées contiennent un diagramme mermaid, affiché par Writer.
