@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## macOS, version d'essai 4 (0.9.1) — à venir
+## macOS, version d'essai 4 (0.9.1) — 28 décembre 2026
 
 - **Correction importante :** l'essai 3 ne recevait pas le clavier : aucun texte ne pouvait être tapé.
 - Mêmes nouveautés que la 0.9.1 : IA intégrée, analyse d'un livre entier, adresse des liens survolés.
