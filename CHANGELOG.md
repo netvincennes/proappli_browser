@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.10.1-beta — 2026-12-29
+- **Jeux :** JetDave rejoint `pb://play`. Un garçon et son jet pack font refleurir huit mondes : 32 niveaux, 8 boss, au clavier, à la manette ou au doigt.
+- **Classement :** avec un profil Nostr, JetDave et Flappy publient votre score signé et affichent les meilleurs joueurs, comme les autres jeux ProAppli. Sans profil ou sans Internet, on joue pareil.
+- **Pourboire zap :** l'encart de fin de partie apparaît maintenant aussi dans JetDave, Flappy et Heal Battle.
+
 ## 0.10.0-beta — 2026-12-28
 - **Étudier un livre ou un projet (Atelier) :** l'IA lit tout le texte et prépare un glossaire (termes, sigles, personnages, lieux, dates clés), un sommaire par thème, des questions dont les réponses se déplient, ou une enquête : vous cherchez la réponse vous-même, avec des extraits à lire. Les citations sont copiées du texte et se déplient pour montrer le passage. Tout s'ouvre aussi dans Tabler et Writer.
 - **Quiz :** deux façons de faire. « Apprendre » : on peut réessayer, tout est expliqué, les questions ratées reviennent. « Me tester » : une seule réponse, résultat et explications à la fin.

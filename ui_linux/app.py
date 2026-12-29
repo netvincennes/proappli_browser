@@ -9680,6 +9680,7 @@ canvas{display:block;width:min(100%, calc(100vh - 230px), 520px);max-width:100%;
 .controls button{flex:1;border:0;border-radius:11px;padding:11px 8px;background:#263c58;color:#fff;font-weight:700;font-size:14px;cursor:pointer;min-width:0}
 .controls button.primary{background:#e5a72c;color:#182334}
 .hint{font-size:12px;color:#aabbd0;margin-top:8px;text-align:center}
+body.vol ~ .pbgu,body.vol ~ .pbgs{display:none!important}
 @media (max-height:700px){.hint{display:none} canvas{width:min(100%, calc(100vh - 190px), 520px);}}
 </style></head><body>
 <div class='wrap'><div class='shell'>
@@ -9703,6 +9704,8 @@ canvas{display:block;width:min(100%, calc(100vh - 230px), 520px);max-width:100%;
   </div>
   <div class="hint">Espace / ↑ / clic / toucher pour voler.</div>
 </div></div>
+<!-- Classement commun et pourboire zap : facultatifs, Flappy reste jouable sans Internet. -->
+<script async id="pbg" src="https://proappli.com/_play/sdk/pbgames.js?v=1.9.0"></script>
 <script>
 (() => {
 "use strict";
@@ -9717,6 +9720,13 @@ let running = false, started = false, paused = false;
 let soundOn = true;
 let lastTime = 0, spawnTimer = 0;
 let audio;
+let ui = null;
+function initUi(){
+  if(ui || !window.PBGames || !PBGames.ui) return;
+  ui = PBGames.ui({ game: "flappy", best: 5 });
+  if(innerWidth<900 || innerHeight<600){ const e=document.querySelector(".pbgu-cta"); if(e) e.hidden=true; }
+}
+$("pbg").addEventListener("load", initUi); initUi();
 try { best = Number(localStorage.getItem("proappliFlappyBest") || 0); } catch(e) { best = 0; }
 $("best").textContent = best;
 function isFullscreen(){ return !!(document.fullscreenElement || document.webkitFullscreenElement); }
@@ -9756,6 +9766,7 @@ function reset(){
   pipes=[];score=0;level=1;frame=0;spawnTimer=0;
   $("score").textContent=0; $("level").textContent=1;
   started=true;running=true;paused=false;
+  document.body.classList.add("vol");
   $("start").textContent="RECOMMENCER"; $("pause").textContent="PAUSE";
   lastTime=0;
 }
@@ -9773,7 +9784,9 @@ function spawnPipe(){
   pipes.push({x:W+10,top,gap,passed:false});
 }
 function endGame(){
-  running=false; sound(140,.3,"sawtooth");
+  if(!running) return;
+  running=false; sound(140,.3,"sawtooth"); document.body.classList.remove("vol");
+  if(ui && score>0) Promise.resolve(ui.submit(score,{mode:"solo",level})).catch(()=>{});
   if(score>best){ best=score; try { localStorage.setItem("proappliFlappyBest",best); } catch(e) {} $("best").textContent=best; }
 }
 function update(dt){
@@ -9856,7 +9869,7 @@ $("pause").addEventListener("click",(e)=>{ e.preventDefault(); if(!started||!run
 $("sound").addEventListener("click",(e)=>{ e.preventDefault(); soundOn=!soundOn; $("sound").textContent="SON : "+(soundOn?"ON":"OFF"); });
 canvas.addEventListener("pointerdown",e=>{ e.preventDefault(); action(); });
 window.addEventListener("keydown",e=>{ if(["Space","ArrowUp"].includes(e.code)){ e.preventDefault(); action(); } });
-reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
+reset(); started=false; running=false; document.body.classList.remove("vol"); draw(); requestAnimationFrame(loop);
 })();
 </script>
 """ + self._local_footer(self._effective_lang()) + """
@@ -9895,6 +9908,14 @@ reset(); started=false; running=false; draw(); requestAnimationFrame(loop);
                 "icon": "👻",
                 "bg": "linear-gradient(135deg,#0b1040,#2746d8)",
                 "art": "ᗧ · · ·",
+            },
+            {
+                "name": "JetDave",
+                "url": "https://proappli.com/_play/jetdave/",
+                "desc": "Plateforme et jet pack : 32 niveaux, 8 boss. Clavier, manette ou doigt.",
+                "icon": "🧑‍🚀",
+                "bg": "linear-gradient(135deg,#2b1238,#e0662a)",
+                "art": "🌱 🔥 🌸",
             },
             {
                 "name": "Heal Battle",
