@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="fr" data-theme="jade">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#051512">
+<meta name="description" content="Mahjong Sakura — mahjong solitaire, Riichi et multijoueur dans Private Browser.">
+<title>Mahjong Sakura — Solitaire &amp; Riichi</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="bgCanvas" aria-hidden="true"></canvas>
+
+<div id="ui">
+  <header class="topbar" id="topbar">
+    <button class="icon-btn" id="btnBack" aria-label="Retour" title="Retour" hidden>←</button>
+    <button class="brand" id="btnHome" aria-label="Retour à l'accueil">
+      <span class="brand-mark" aria-hidden="true">🀄</span>
+      <span class="brand-name">Mahjong <em>Sakura</em></span>
+    </button>
+    <div class="top-actions">
+      <button class="icon-btn" id="btnLeaderboard" aria-label="Classement" title="Classement">🏆</button>
+      <button class="icon-btn" id="btnSound" aria-label="Activer ou couper le son" title="Son">🔊</button>
+      <button class="icon-btn" id="btnSettings" aria-label="Réglages" title="Réglages">⚙️</button>
+    </div>
+  </header>
+
+  <main id="screens">
+    <!-- ============================ ACCUEIL ============================ -->
+    <section class="screen active" id="screen-home" aria-label="Accueil">
+      <div class="home-hero">
+        <div class="hero-tiles" aria-hidden="true">
+          <canvas class="hero-tile t1" data-kind="33"></canvas>
+          <canvas class="hero-tile t2" data-kind="32"></canvas>
+          <canvas class="hero-tile t3" data-kind="31"></canvas>
+        </div>
+        <p class="eyebrow">Jeu de tuiles · Solitaire &amp; Riichi</p>
+        <h1 class="hero-title">Mahjong <span>Sakura</span></h1>
+        <p class="hero-sub">Le puzzle solitaire et le Riichi japonais dans une ambiance de soie et de jade. <br>Campagne solo, tutoriel et multijoueur à 4 sur NOSTR.</p>
+        <div class="home-actions">
+          <button class="btn btn-primary btn-xl" id="btnPlay">🀄 Jouer au solitaire</button>
+          <button class="btn btn-gold-outline" id="btnDaily">📅 Défi du jour</button>
+          <button class="btn" id="btnTutorial">🎓 Tutoriel</button>
+        </div>
+        <div class="home-cards">
+          <button class="mode-card" id="btnRiichi">
+            <span class="mode-icon" aria-hidden="true">🎴</span>
+            <span class="mode-text"><b>Solo Riichi</b><small>3 IA · 3 difficultés · campagne</small></span>
+            <span class="badge-new">3 niveaux</span>
+          </button>
+          <button class="mode-card" id="btnMulti">
+            <span class="mode-icon" aria-hidden="true">🌐</span>
+            <span class="mode-text"><b>Multijoueur</b><small>4 joueurs · NOSTR via PB Games SDK</small></span>
+            <span class="badge-new">4 joueurs</span>
+          </button>
+        </div>
+        <div class="home-stats" id="homeStats"></div>
+      </div>
+    </section>
+
+    <!-- ============================ PLATEAUX ============================ -->
+    <section class="screen" id="screen-levels" aria-label="Plateaux">
+      <div class="screen-inner">
+        <div class="screen-head">
+          <div>
+            <p class="eyebrow">Mahjong solitaire</p>
+            <h2>Choisis ton plateau</h2>
+          </div>
+          <div class="head-stars" id="levelsStars"></div>
+        </div>
+        <button class="daily-banner" id="dailyBanner">
+          <span class="daily-icon" aria-hidden="true">📅</span>
+          <span class="daily-text"><b>Défi du jour</b><small id="dailySub">Une donne identique pour tout le monde</small></span>
+          <span class="daily-stars" id="dailyStars"></span>
+        </button>
+        <div class="level-grid" id="levelGrid"></div>
+        <div class="medals-section">
+          <h3>Médailles</h3>
+          <div class="medal-row" id="medalRow"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ SOLO RIICHI ============================ -->
+    <section class="screen" id="screen-riichi" aria-label="Solo Riichi">
+      <div class="screen-inner">
+        <div class="screen-head">
+          <div>
+            <p class="eyebrow">Mahjong japonais · 136 tuiles</p>
+            <h2>Solo Riichi</h2>
+          </div>
+          <div class="head-stars" id="riichiStars">🎴 0/9 étoiles</div>
+        </div>
+        <p class="riichi-intro">Affrontez trois IA en manche Est. Terminez en tête pour gagner des étoiles et débloquer les niveaux suivants. Objectif : 4 combinaisons + 1 paire, avec au moins un yaku.</p>
+        <div class="riichi-menu-actions"><button class="btn btn-gold-outline" id="btnRiichiTutorial">🎓 Tutoriel Riichi</button></div>
+        <div class="riichi-grid" id="riichiCards"></div>
+        <div class="riichi-basics">
+          <div class="basic-card"><b>🀄 Objectif</b><span>Former 4 combinaisons + 1 paire avec 14 tuiles (ou 7 paires, ou 13 orphelins).</span></div>
+          <div class="basic-card"><b>✨ Yaku</b><span>Un yaku est obligatoire pour gagner : riichi, tsumo, tanyao, yakuhai, pinfu…</span></div>
+          <div class="basic-card"><b>🔥 Riichi</b><span>Main fermée + en attente : annoncez riichi pour +1 han et le droit à l’ura dora.</span></div>
+          <div class="basic-card"><b>🎯 Furiten</b><span>Si vous avez jeté une tuile qui complète votre main, vous ne pouvez plus gagner dessus.</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ MULTIJOUEUR ============================ -->
+    <section class="screen" id="screen-multi" aria-label="Multijoueur">
+      <div class="screen-inner multi-inner">
+        <div class="screen-head">
+          <div>
+            <p class="eyebrow">4 joueurs · NOSTR · PB Games SDK</p>
+            <h2>Multijoueur</h2>
+          </div>
+          <div class="head-stars" id="multiIdBadge">👤 Invité</div>
+        </div>
+        <p class="riichi-intro">Jouez au Riichi à 4 entre amis via un salon privé (relais PHP du PB Games SDK, sans WebSocket). L’hôte lance la partie quand les 4 joueurs sont dans le salon. Les scores signés alimentent le classement Multijoueur.</p>
+        <div id="multiLobby">
+          <div class="multi-card" id="multiEntry">
+            <div class="multi-row">
+              <button class="btn btn-primary" id="btnCreateRoom" type="button">➕ Créer un salon</button>
+              <input id="multiCodeInput" maxlength="6" placeholder="Code à 6 caractères" autocomplete="off" spellcheck="false" aria-label="Code du salon">
+              <button class="btn" id="btnJoinRoom" type="button">Rejoindre</button>
+            </div>
+            <div class="multi-rooms-head"><span class="multi-label">Salons ouverts</span><button class="btn small" id="btnRefreshRooms" type="button">🔄 Actualiser</button></div>
+            <div id="multiRoomsList" class="multi-rooms"><div class="lb-loading">Recherche des salons…</div></div>
+          </div>
+          <div class="multi-card hidden" id="multiRoom">
+            <div class="multi-room-head">
+              <div>
+                <span class="multi-label">Code du salon à partager</span>
+                <div class="code multi-code" id="multiCode">------</div>
+              </div>
+              <button class="btn btn-danger-ghost" id="btnLeaveRoom" type="button">Quitter le salon</button>
+            </div>
+            <div class="multi-players" id="multiPlayers"></div>
+            <div class="multi-status" id="multiStatus">En attente de joueurs…</div>
+            <div class="multi-actions">
+              <button class="btn btn-primary" id="btnStartOnline" type="button" disabled>▶️ Lancer la partie</button>
+              <span class="muted" id="multiWait">Il faut 4 joueurs pour lancer la partie.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ TUTORIEL RIICHI ============================ -->
+    <section class="screen" id="screen-riichi-tutorial" aria-label="Tutoriel Riichi">
+      <div class="screen-inner riichi-tuto-inner">
+        <div class="hud tutorial-hud">
+          <div class="hud-left">
+            <button class="icon-btn small" id="btnRiichiTutoExit" title="Quitter le tutoriel" aria-label="Quitter le tutoriel">←</button>
+            <div class="hud-title"><b>Tutoriel Riichi</b><span id="riichiTutoStep">Étape 1 sur 5</span></div>
+          </div>
+          <div class="tuto-dots" id="riichiTutoDots" aria-hidden="true"></div>
+        </div>
+        <div class="coach coach-tuto-static">
+          <div class="coach-avatar" aria-hidden="true">🐉</div>
+          <div class="coach-body"><b>Sakura, ton guide</b><p id="riichiTutoCoach"></p></div>
+        </div>
+        <div class="riichi-tuto-card" id="riichiTutoContent"></div>
+        <div class="riichi-tuto-actions">
+          <button class="btn" id="btnRiichiTutoSkip">Passer le tutoriel</button>
+          <button class="btn btn-primary" id="btnRiichiTutoNext" disabled>Suivant →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ PARTIE RIICHI ============================ -->
+    <section class="screen" id="screen-riichi-game" aria-label="Partie de Riichi">
+      <div class="game-layout riichi-layout">
+        <div class="hud riichi-hud">
+          <div class="hud-left">
+            <button class="icon-btn small" id="btnRiichiQuit" title="Quitter la partie" aria-label="Quitter la partie">←</button>
+            <div class="hud-title"><b id="riichiRound">Est 1</b><span id="riichiSub">—</span></div>
+          </div>
+          <div class="hud-stats">
+            <div class="stat"><span class="stat-label">Mur</span><b id="riichiWall">69</b></div>
+            <div class="stat"><span class="stat-label">Honba</span><b id="riichiHonba">0</b></div>
+            <div class="stat"><span class="stat-label">Bâtons</span><b id="riichiSticks">0</b></div>
+            <div class="stat"><span class="stat-label">Tour</span><b id="riichiTurn">Vous</b></div>
+          </div>
+        </div>
+        <div class="riichi-scoreboard" id="riichiScores" aria-label="Scores des joueurs"></div>
+        <div class="board-wrap riichi-wrap" id="riichiWrap">
+          <canvas id="riichiCanvas" aria-label="Table de Riichi"></canvas>
+          <div class="riichi-banner hidden" id="riichiBanner" role="status"></div>
+          <div class="tooltip hidden" id="riichiTooltip" role="tooltip"></div>
+        </div>
+        <div class="riichi-status" id="riichiStatus" role="status" aria-live="polite"></div>
+        <div class="actionbar riichi-actions" id="riichiActions"></div>
+      </div>
+    </section>
+
+    <!-- ============================ PARTIE ============================ -->
+    <section class="screen" id="screen-game" aria-label="Partie de mahjong solitaire">
+      <div class="game-layout">
+        <div class="hud">
+          <div class="hud-left">
+            <button class="icon-btn small" id="btnPause" title="Pause (Échap)" aria-label="Pause">⏸</button>
+            <div class="hud-title"><b id="gameTitle">—</b><span id="gameSub">—</span></div>
+          </div>
+          <div class="hud-stats">
+            <div class="stat"><span class="stat-label">Temps</span><b id="hudTime">0:00</b></div>
+            <div class="stat"><span class="stat-label">Score</span><b id="hudScore">0</b></div>
+            <div class="stat"><span class="stat-label">Paires</span><b id="hudPairs">0/0</b></div>
+            <div class="stat combo-stat" id="comboStat"><span class="stat-label">Combo</span><b id="hudCombo">×1</b></div>
+          </div>
+        </div>
+        <div class="board-wrap" id="boardWrap">
+          <canvas id="boardCanvas" aria-label="Plateau de mahjong solitaire"></canvas>
+          <div class="coach hidden" id="coach" role="status" aria-live="polite">
+            <div class="coach-avatar" aria-hidden="true">🐉</div>
+            <div class="coach-body"><b>Sakura</b><p id="coachText"></p></div>
+          </div>
+          <div class="tooltip hidden" id="tooltip" role="tooltip"></div>
+        </div>
+        <div class="actionbar">
+          <button class="btn action-btn" id="btnHint" title="Indice (H)">💡 <span>Indice</span><kbd>H</kbd></button>
+          <button class="btn action-btn" id="btnUndo" title="Annuler (U)">↩️ <span>Annuler</span><kbd>U</kbd></button>
+          <button class="btn action-btn" id="btnShuffle" title="Mélanger (S)">🔀 <span>Mélanger</span><b class="count" id="shuffleCount">3</b></button>
+          <button class="btn action-btn" id="btnNew" title="Recommencer">🔄 <span>Recommencer</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ TUTORIEL ============================ -->
+    <section class="screen" id="screen-tutorial" aria-label="Tutoriel">
+      <div class="game-layout">
+        <div class="hud tutorial-hud">
+          <div class="hud-left">
+            <button class="icon-btn small" id="btnTutoExit" title="Quitter le tutoriel" aria-label="Quitter le tutoriel">←</button>
+            <div class="hud-title"><b>Tutoriel</b><span id="tutoStepLabel">Étape 1 sur 5</span></div>
+          </div>
+          <div class="tuto-dots" id="tutoDots" aria-hidden="true"></div>
+        </div>
+        <div class="board-wrap" id="tutoWrap">
+          <canvas id="tutorialCanvas" aria-label="Plateau du tutoriel"></canvas>
+          <div class="tooltip hidden" id="tutoTooltip" role="tooltip"></div>
+        </div>
+        <div class="coach coach-tutorial" id="tutoCoach" role="status" aria-live="polite">
+          <div class="coach-avatar" aria-hidden="true">🐉</div>
+          <div class="coach-body">
+            <b>Sakura, ton guide</b>
+            <p id="tutoText"></p>
+            <div class="tuto-actions"><button class="btn small" id="btnTutoHint" title="Indice">💡 Indice</button><button class="btn small" id="btnTutoSkip">Passer le tutoriel</button></div>
+          </div>
+        </div>
+        <div class="actionbar tutorial-bar">
+          <button class="btn action-btn" id="btnTutoHintBar" title="Indice (H)">💡 <span>Indice</span><kbd>H</kbd></button>
+          <button class="btn action-btn" id="btnTutoUndoBar" title="Annuler (U)">↩️ <span>Annuler</span><kbd>U</kbd></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ BIENTÔT ============================ -->
+    <section class="screen" id="screen-coming" aria-label="Bientôt disponible">
+      <div class="coming-card">
+        <div class="coming-icon" id="comingIcon" aria-hidden="true">🎴</div>
+        <p class="eyebrow" id="comingEyebrow">En préparation</p>
+        <h2 id="comingTitle">Solo Riichi</h2>
+        <p class="coming-text" id="comingText"></p>
+        <ul class="coming-list" id="comingList"></ul>
+        <div class="coming-actions">
+          <button class="btn btn-primary" id="btnComingBack">Retour</button>
+          <button class="btn" id="btnComingPlay">Jouer au solitaire</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============================ RÉGLAGES ============================ -->
+  <div class="modal-backdrop hidden" id="modalSettings" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="settingsTitle">Réglages</h3>
+        <button class="icon-btn small" id="btnCloseSettings" aria-label="Fermer">✕</button>
+      </div>
+      <div class="setting-group">
+        <span class="setting-label">Thème</span>
+        <div class="theme-choices" id="themeChoices">
+          <button class="theme-choice" data-theme-choice="jade"><span class="swatch sw-jade"></span>Jade</button>
+          <button class="theme-choice" data-theme-choice="night"><span class="swatch sw-night"></span>Nuit</button>
+          <button class="theme-choice" data-theme-choice="sakura"><span class="swatch sw-sakura"></span>Sakura</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <label for="setMusic">🎵 Musique</label>
+        <input type="checkbox" id="setMusic">
+      </div>
+      <div class="setting-row slider-row">
+        <label for="setMusicVol">Volume musique</label>
+        <input type="range" id="setMusicVol" min="0" max="100" step="1">
+      </div>
+      <div class="setting-row">
+        <label for="setSfx">🔔 Effets sonores</label>
+        <input type="checkbox" id="setSfx">
+      </div>
+      <div class="setting-row slider-row">
+        <label for="setSfxVol">Volume effets</label>
+        <input type="range" id="setSfxVol" min="0" max="100" step="1">
+      </div>
+      <div class="setting-row">
+        <label for="setReducedMotion">🍃 Réduire les animations</label>
+        <input type="checkbox" id="setReducedMotion">
+      </div>
+      <div class="setting-row">
+        <label for="setAssistant">🐉 Assistant et conseils</label>
+        <input type="checkbox" id="setAssistant">
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-danger-ghost" id="btnResetProgress">Réinitialiser la progression</button>
+        <button class="btn btn-primary" id="btnSettingsDone">Terminé</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================ PAUSE ============================ -->
+  <div class="modal-backdrop hidden" id="modalPause" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+    <div class="modal-card modal-small">
+      <div class="modal-head"><h3 id="pauseTitle">Pause</h3></div>
+      <p class="modal-text" id="pauseInfo">La partie est en pause.</p>
+      <div class="modal-stack">
+        <button class="btn btn-primary" id="btnResume">▶️ Reprendre</button>
+        <button class="btn" id="btnRestartPause">🔄 Recommencer</button>
+        <button class="btn" id="btnTutoFromPause">🎓 Revoir le tutoriel</button>
+        <button class="btn" id="btnQuitPause">🗺️ Retour aux plateaux</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================ RÉSULTAT ============================ -->
+  <div class="modal-backdrop hidden" id="modalResult" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+    <div class="modal-card modal-result">
+      <div class="result-stars" id="resultStars" aria-hidden="true"></div>
+      <h3 id="resultTitle">Bravo !</h3>
+      <p class="result-sub" id="resultSub"></p>
+      <div class="result-details" id="resultDetails"></div>
+      <div class="result-actions">
+        <button class="btn btn-primary" id="btnResultNext">➡️ Plateau suivant</button>
+        <button class="btn" id="btnResultReplay">🔄 Rejouer</button>
+        <button class="btn" id="btnResultLevels">🗺️ Plateaux</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================ RÉSULTAT RIICHI ============================ -->
+  <div class="modal-backdrop hidden" id="modalRiichi" role="dialog" aria-modal="true" aria-labelledby="riichiResultTitle">
+    <div class="modal-card modal-riichi">
+      <h3 id="riichiResultTitle"></h3>
+      <p class="result-sub" id="riichiResultSub"></p>
+      <div id="riichiResultBody"></div>
+      <div class="riichi-result-actions" id="riichiResultActions"></div>
+    </div>
+  </div>
+
+  <!-- ============================ CLASSEMENT ============================ -->
+  <div class="modal-backdrop hidden" id="modalLeaderboard" role="dialog" aria-modal="true" aria-labelledby="lbTitle">
+    <div class="modal-card modal-leaderboard">
+      <div class="modal-head">
+        <h3 id="lbTitle">Classement</h3>
+        <button class="icon-btn small" id="btnCloseLeaderboard" aria-label="Fermer">✕</button>
+      </div>
+      <div class="lb-identity" id="lbIdentity"></div>
+      <div class="lb-tabs" id="lbTabs">
+        <button class="lb-tab active" type="button" data-board="mahjong-solitaire">🀄 Solitaire</button>
+        <button class="lb-tab" type="button" data-board="mahjong-riichi">🎴 Riichi solo</button>
+        <button class="lb-tab" type="button" data-board="mahjong-multi">🌐 Multijoueur</button>
+      </div>
+      <div class="lb-list" id="lbList" aria-live="polite"></div>
+      <div class="modal-foot">
+        <button class="btn" id="btnRefreshLeaderboard" type="button">🔄 Rafraîchir</button>
+        <button class="btn btn-primary" id="btnLeaderboardDone" type="button">Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script src="../sdk/pbgames.js?v=1.9.0"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

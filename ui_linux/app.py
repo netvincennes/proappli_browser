@@ -9902,6 +9902,14 @@ reset(); started=false; running=false; document.body.classList.remove("vol"); dr
                 "art": "♞ ♟ ♜",
             },
             {
+                "name": "Mahjong Sakura",
+                "url": "https://proappli.com/_play/mahjong/",
+                "desc": "Solitaire, Riichi contre IA, multijoueur Nostr à 4. Tutoriel et classement.",
+                "icon": "🀄",
+                "bg": "linear-gradient(135deg,#0d2c26,#1f6b58)",
+                "art": "🀄 🀄 🀄",
+            },
+            {
                 "name": "Glouton",
                 "url": "https://proappli.com/_play/pacman/",
                 "desc": "Labyrinthe dans l'esprit de Pac-Man : clavier, manette ou doigt.",
