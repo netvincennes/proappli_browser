@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b0d26">
+<title>Les jeux ProAppli</title>
+<meta name="description" content="Tous les jeux ProAppli : JetDave, Glouton, Heal Battle, H-Shoot, 1942, Mini Tanks, Quiz, Échecs, Mini-Bridge, Cartes, Pingouins et Bricks. Sans publicité ni pistage, au clavier ou au doigt.">
+<meta property="og:title" content="Les jeux ProAppli">
+<meta property="og:description" content="Des jeux faits maison, sans publicité, sans pistage et sans inscription.">
+<meta property="og:image" content="https://proappli.com/_play/images/jetdave.webp">
+<style>
+:root{color-scheme:dark;--fond:#1b0d26;--carte:#2a163a;--texte:#fff6e6;--doux:#d3bfe0;--orange:#ff6b4a;--or:#ffd34d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--fond);color:var(--texte);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--or);outline-offset:3px}
+.large{max-width:1240px;margin:0 auto;padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right))}
+.haut{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:14px}
+.haut b{font-size:19px;white-space:nowrap}
+.haut nav{display:flex;gap:4px}
+.haut nav a{padding:10px 12px;border-radius:10px;text-decoration:none;color:var(--doux);font-weight:600;font-size:15px;white-space:nowrap}
+.haut nav a:hover{background:var(--carte);color:var(--texte)}
+/* JetDave en vedette */
+.vedette{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);background:#2b1238;border-radius:22px;overflow:hidden;text-decoration:none}
+.vedette img{width:100%;height:100%;min-height:380px;object-fit:cover;object-position:50% 40%;display:block}
+.vedette div{padding:clamp(24px,4vw,56px);align-self:center}
+h1{margin:0;font-size:clamp(34px,5vw,52px);line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
+.vedette p{margin:14px 0 0;color:var(--doux);font-size:17px;max-width:38ch}
+.vedette .record{color:var(--or)}
+.bouton{display:inline-block;margin-top:22px;background:var(--orange);color:#2b0d08;font-weight:800;font-size:18px;padding:13px 26px;border-radius:14px}
+.vedette:hover .bouton{background:#ff8266}
+/* Filtres */
+.filtres{display:flex;flex-wrap:wrap;gap:8px;margin:30px 0 18px}
+.filtres button{font-family:inherit;font-size:16px;font-weight:600;color:var(--texte);background:var(--carte);border:0;border-radius:999px;padding:0 18px;min-height:44px;cursor:pointer}
+.filtres button:hover{background:#3b2150}
+.filtres [aria-pressed=true]{background:var(--texte);color:var(--fond)}
+/* Jeux */
+.grille{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px 20px}
+.jeu{position:relative;text-decoration:none;display:block}
+.jeu[hidden]{display:none}
+.jeu img{width:100%;height:auto;aspect-ratio:8/5;object-fit:cover;border-radius:16px;display:block;background:var(--carte);transition:transform .18s ease}
+.jeu:hover img{transform:translateY(-4px)}
+.jeu h2{margin:12px 0 2px;font-size:18px;line-height:1.25}
+.jeu:hover h2{text-decoration:underline;text-underline-offset:3px}
+.jeu p{margin:0;color:var(--doux);font-size:15px;line-height:1.4}
+.record:empty{display:none}
+.jeu .record{margin-top:6px;color:var(--or);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{position:absolute;top:10px;left:10px;background:var(--texte);color:var(--fond);font-size:13px;font-weight:700;line-height:1;padding:6px 10px;border-radius:999px}
+.bas{display:grid;grid-template-columns:1.3fr 1fr;gap:16px;margin-block:48px 40px}
+.bas section{background:var(--carte);border-radius:18px;padding:22px 24px}
+.bas h2{margin:0 0 6px;font-size:20px;line-height:1.25}
+.bas p{margin:0;color:var(--doux);max-width:62ch}
+.bas a{display:inline-block;margin-top:12px;padding-block:8px;color:var(--or);font-weight:700}
+.pbgi{display:none!important}
+@media(max-width:1000px){.grille{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){
+  .vedette{grid-template-columns:minmax(0,1fr)}.vedette img{order:-1;min-height:0;height:auto;aspect-ratio:16/10}.vedette div{padding:20px 20px 24px}
+  #pb{display:none}.filtres{margin-top:22px}.filtres button{padding:0 14px;font-size:15px}.grille{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 14px}
+  .jeu h2{font-size:16px;margin-top:9px}.jeu p{font-size:14px}.jeu .record{font-size:13px}.jeu img{border-radius:12px}.tag{top:7px;left:7px;padding:5px 8px}
+  .bas{grid-template-columns:minmax(0,1fr);margin-block:36px 28px}
+}
+@media(prefers-reduced-motion:reduce){.jeu img{transition:none}}
+</style>
+</head>
+<body>
+<header class="haut large">
+  <b>Les jeux ProAppli</b>
+  <nav><a href="https://proappli.com/appli/webpages/desktop.php" id="pb">Private Browser</a><a href="soutenir.html">Soutenir</a></nav>
+</header>
+
+<main class="large">
+  <a class="vedette" href="jetdave/">
+    <div>
+      <h1>JetDave fait refleurir le monde</h1>
+      <p>Un garçon, un jet pack, huit mondes rouillés. 32 niveaux et 8 boss, au clavier, à la manette ou au doigt.</p>
+      <p class="record" data-jeu="jetdave"></p>
+      <span class="bouton">Jouer à JetDave</span>
+    </div>
+    <img src="images/jetdave.webp" width="1000" height="650" alt="Dave, un garçon roux avec une cape violette, vole avec son jet pack">
+  </a>
+
+  <div class="filtres" role="group" aria-label="Choisir un genre de jeu">
+    <button type="button" data-f="" aria-pressed="true">Tous</button>
+    <button type="button" data-f="arcade" aria-pressed="false">Arcade</button>
+    <button type="button" data-f="reflexion" aria-pressed="false">Réflexion</button>
+    <button type="button" data-f="cartes" aria-pressed="false">Cartes</button>
+    <button type="button" data-f="plusieurs" aria-pressed="false">À plusieurs</button>
+  </div>
+
+  <div class="grille">
+    <a class="jeu" href="pacman/" data-f="arcade">
+      <img src="images/glouton.webp" width="640" height="400" alt="">
+      <span class="tag">Nouveau</span>
+      <h2>Glouton</h2>
+      <p>12 labyrinthes et quatre fantômes au régime.</p>
+      <p class="record" data-jeu="glouton"></p>
+    </a>
+    <a class="jeu" href="minitanks/" data-f="arcade plusieurs">
+      <img src="images/mini-tanks.webp" width="640" height="400" alt="">
+      <span class="tag">À plusieurs</span>
+      <h2>Mini Tanks</h2>
+      <p>Bataille en ligne, jusqu’à 6 joueurs.</p>
+      <p class="record" data-jeu="minitanks"></p>
+    </a>
+    <a class="jeu" href="quiz/" data-f="reflexion plusieurs">
+      <img src="images/quiz.webp" width="640" height="400" alt="">
+      <span class="tag">À plusieurs</span>
+      <h2>Quiz ProAppli</h2>
+      <p>Sciences, histoire, géographie… contre la montre.</p>
+      <p class="record" data-jeu="quiz"></p>
+    </a>
+    <a class="jeu" href="1942/" data-f="arcade plusieurs">
+      <img src="images/1942.webp" width="640" height="400" alt="">
+      <span class="tag">1 ou 2 joueurs</span>
+      <h2>1942 · Ailes du Pacifique</h2>
+      <p>4 missions et 4 boss, à un ou deux joueurs.</p>
+      <p class="record" data-jeu="1942"></p>
+    </a>
+    <a class="jeu" href="pingouins.html" data-f="arcade reflexion">
+      <img src="images/pingouins.webp" width="640" height="400" alt="" loading="lazy">
+      <h2>Pingouins</h2>
+      <p>Poussez la glace pour aligner trois étoiles d’or.</p>
+      <p class="record" data-jeu="pingouins"></p>
+    </a>
+    <a class="jeu" href="hshoot/index.php" data-f="arcade">
+      <img src="images/h-shoot.webp" width="640" height="400" alt="" loading="lazy">
+      <h2>H-Shoot</h2>
+      <p>Tir spatial : tir chargé, bombes et gros boss.</p>
+      <p class="record" data-jeu="hshoot"></p>
+    </a>
+    <a class="jeu" href="chess/" data-f="reflexion">
+      <img src="images/echecs.webp" width="640" height="400" alt="" loading="lazy">
+      <h2>Échecs</h2>
+      <p>Contre l’ordinateur, de débutant à expert.</p>
+      <p class="record" data-jeu="chess"></p>
+    </a>
+    <a class="jeu" href="bridge.html" data-f="cartes reflexion">
+      <img src="images/mini-bridge.webp" width="640" height="400" alt="" loading="lazy">
+      <h2>Mini-Bridge</h2>
+      <p>Le bridge en 5 leçons, puis de vraies donnes.</p>
+      <p class="record" data-jeu="bridge"></p>
+    </a>
+    <a class="jeu" href="cards.html" data-f="cartes">
+      <img src="images/cartes.webp" width="640" height="400" alt="" loading="lazy">
+      <h2>Cartes</h2>
+      <p>Solitaire Klondike et Spider.</p>
+      <p class="record" data-jeu="cards"></p>
+    </a>
+    <a class="jeu" href="bricks.html" data-f="arcade">
+      <img src="images/bricks.webp" width="640" height="400" alt="" loading="lazy">
+      <h2>Bricks</h2>
+      <p>Casse-briques : 18 niveaux, 3 boss, 8 bonus.</p>
+      <p class="record" data-jeu="bricks"></p>
+    </a>
+    <a class="jeu" href="minitanks/campaign.html" data-f="arcade">
+      <img src="images/campagne.webp" width="640" height="400" alt="" loading="lazy">
+      <h2>Mini Tanks, la campagne</h2>
+      <p>12 niveaux en solo, et beaucoup d’explosions.</p>
+    </a>
+    <a class="jeu" href="../healbattle/webpages/" data-f="cartes reflexion">
+      <img src="images/heal-battle.webp" width="640" height="400" alt="" loading="lazy">
+      <h2>Heal Battle</h2>
+      <p>Le bon remède contre chaque problème. Quelques problèmes offerts par jour, abonnement pour jouer sans limite.</p>
+    </a>
+  </div>
+
+  <div class="bas">
+    <section>
+      <h2>Votre nom au classement</h2>
+      <p>On joue sans inscription, sans publicité et sans pistage. Pour publier vos scores, il suffit d’un profil Nostr : il se crée dans Private Browser, sans e-mail ni mot de passe.</p>
+      <a href="https://proappli.com/appli/webpages/desktop.php" id="pb2">Installer Private Browser</a>
+    </section>
+    <section>
+      <h2>Un jeu vous a plu ?</h2>
+      <p>Un petit zap, ou un don par carte, aide à créer les prochains.</p>
+      <a href="soutenir.html">Soutenir ProAppli</a>
+    </section>
+  </div>
+</main>
+
+<script>
+{
+  const boutons = document.querySelectorAll('.filtres button'), jeux = document.querySelectorAll('.jeu');
+  for (const b of boutons) b.addEventListener('click', () => {
+    for (const x of boutons) x.setAttribute('aria-pressed', x === b);
+    for (const j of jeux) j.hidden = !!b.dataset.f && !j.dataset.f.split(' ').includes(b.dataset.f);
+  });
+}
+// Meilleur score de chaque jeu (signatures vérifiées par l'outil commun). Facultatif : sans lui, la page est complète.
+async function records() {
+  if (!window.PBGames) return;
+  if (PBGames.isInPrivateBrowser()) for (const id of ['pb', 'pb2']) document.getElementById(id).hidden = true;
+  await Promise.all([...document.querySelectorAll('[data-jeu]')].map(async el => {
+    try {
+      const [r] = await PBGames.Scores.top(el.dataset.jeu, { best: 1 });
+      el.textContent = r && r.score > 0 ? 'Record : ' + r.score.toLocaleString('fr-FR') + ' par ' + (r.name || 'un inconnu') : 'Pas encore de record';
+    } catch (e) { /* classement injoignable : ligne vide */ }
+  }));
+}
+</script>
+<script async src="sdk/pbgames.js?v=1.9.0" onload="records()"></script>
+</body>
+</html>
