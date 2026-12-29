@@ -23,7 +23,7 @@ FEED_CATALOG: List[Dict[str, str]] = [
     {"name": "RFI", "url": "https://www.rfi.fr/fr/rss", "category": "Actualité générale FR"},
     {"name": "Le Parisien", "url": "https://feeds.leparisien.fr/leparisien/rss", "category": "Actualité générale FR"},
     {"name": "20 Minutes", "url": "https://www.20minutes.fr/feeds/rss-une.xml", "category": "Actualité générale FR"},
-    {"name": "L'Humanité", "url": "https://www.humanite.fr/rss.xml", "category": "Actualité générale FR"},
+    {"name": "L'Humanité", "url": "https://www.humanite.fr/feed", "category": "Actualité générale FR"},
     {"name": "Mediapart", "url": "https://www.mediapart.fr/articles/feed", "category": "Actualité générale FR"},
     {"name": "Le Monde diplomatique", "url": "https://www.monde-diplomatique.fr/rss", "category": "Actualité générale FR"},
     {"name": "L'Express", "url": "https://www.lexpress.fr/rss/alaune.xml", "category": "Actualité générale FR"},
@@ -73,7 +73,7 @@ FEED_CATALOG: List[Dict[str, str]] = [
     {"name": "Korben", "url": "https://korben.info/feed", "category": "Tech FR"},
     {"name": "Next (ex-Next INpact)", "url": "https://next.ink/feed/", "category": "Tech FR"},
     {"name": "Frandroid", "url": "https://www.frandroid.com/feed", "category": "Tech FR"},
-    {"name": "Clubic", "url": "https://www.clubic.com/feed/", "category": "Tech FR"},
+    {"name": "Clubic", "url": "https://www.clubic.com/feed/rss", "category": "Tech FR"},
     {"name": "Les Numériques", "url": "https://www.lesnumeriques.com/rss.xml", "category": "Tech FR"},
     {"name": "ZATAZ", "url": "https://www.zataz.com/feed/", "category": "Tech FR"},
     {"name": "Framablog", "url": "https://framablog.org/feed/", "category": "Tech FR"},
@@ -120,7 +120,7 @@ FEED_CATALOG: List[Dict[str, str]] = [
     {"name": "Réserve fédérale", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "category": "Économie et finance"},
     {"name": "BCE (presse)", "url": "https://www.ecb.europa.eu/rss/press.html", "category": "Économie et finance"},
     {"name": "Wolf Street", "url": "https://wolfstreet.com/feed/", "category": "Économie et finance"},
-    {"name": "Capital", "url": "https://www.capital.fr/rss", "category": "Économie et finance"},
+    {"name": "Capital", "url": "https://feed.prismamediadigital.com/v1/cap/rss", "category": "Économie et finance"},
     {"name": "Les Échos", "url": "https://www.lesechos.fr/rss/rss_une.xml", "category": "Économie et finance"},
 
     # --- Sport, jeux et culture ---

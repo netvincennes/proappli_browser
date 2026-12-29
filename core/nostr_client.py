@@ -116,6 +116,10 @@ def normalize_pubkey(value: str) -> str:
     try:
         return pubhex_from_any(v)
     except Exception:
+        from core.nostr_nip import find_address
+        found = find_address(v)         # message entier collé : l'adresse est dedans
+        if found:
+            return pubhex_from_any(found)
         # backward-compatible fallback
         if v.lower().startswith("npub1"):
             return pubhex_from_npub(v)

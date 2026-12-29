@@ -331,6 +331,8 @@ class FilesMixin:
         elif suffix == '.epub':
             if not self.private_refused():
                 self.books_open_file(path)
+        elif self.is_study(path):
+            self.open_url_in_new_tab(self.study_url(rel))
         elif self.is_quiz(path):
             self.open_url_in_new_tab('pb://quiz?' + urlencode({'p': rel}))
         elif rel.startswith('images/') and suffix in IMAGE:

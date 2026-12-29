@@ -540,7 +540,7 @@ class Host(gtkapp.PrivateBrowser):
         if save:
             path, _ = QFileDialog.getSaveFileName(self._qt_window, title, start, 'CSV (*.csv)' if ext == 'csv' else 'Markdown (*.md);;Texte (*.txt)')
         else:
-            path, _ = QFileDialog.getOpenFileName(self._qt_window, title, start, 'CSV (*.csv *.CSV)')
+            path, _ = QFileDialog.getOpenFileName(self._qt_window, title, start, 'HTML, JSON (*.html *.htm *.json)' if ext == 'fav' else 'CSV (*.csv *.CSV)')
         return path or None
 
     def _ui_confirm(self, title: str, text: str) -> bool:
@@ -602,7 +602,8 @@ class Host(gtkapp.PrivateBrowser):
         elif head == 'about':
             html = self.render_about_page(lang='en' if query.get('lang', [''])[0] == 'en' else 'fr', credits='credits' in query, company='entreprise' in query)
         elif head == 'news':
-            html = self.render_news_page()
+            key = query.get('find', [''])[0]
+            html = self.render_news_find(lang, key) if key in self._news_finds() else self.render_news_page()
         elif head == 'weather':
             html = self.render_weather_page()
         elif head == 'music':
@@ -674,7 +675,7 @@ class PbSchemeHandler(QWebEngineUrlSchemeHandler):
             return
         try:
             html = self.pending.pop(url, None)
-            if html is None:
+            if html is None and not url.startswith('pb://news?find='):     # celle-ci change pendant la recherche
                 html = self.last.get(url)
             if html is None:
                 html = self.host.render_internal(url)
@@ -1175,7 +1176,13 @@ class MainWindow(QMainWindow):
         act('▶', 'Page suivante', lambda: self.view() and self.view().forward(), ['Alt+Right'])
         act('⟳', 'Recharger', lambda: self.current_qt_tab() and self.current_qt_tab().webview.reload(), ['F5', 'Ctrl+R'])
         act('⌂', 'Accueil', lambda: self.load_in_current('pb://home'), ['Alt+Home'])
+        self.stop_act = act('✕', 'Arrêter le chargement', lambda: self.view() and self.view().stop())
+        self.stop_act.setVisible(False)         # visible seulement pendant un chargement
+        self._stop_timer = QTimer(self)
+        self._stop_timer.setSingleShot(True)
+        self._stop_timer.timeout.connect(lambda: self.stop_act.setVisible(bool(self.view() and getattr(self.view(), '_pb_loading', False))))
         bar.addWidget(self.address)
+        self.tabs.currentChanged.connect(lambda _i: self._sync_stop())
         act('＋', 'Nouvel onglet', lambda: self.new_tab('pb://home'), ['Ctrl+T'])
         self.shield = QToolButton()
         self.shield.setText('🛡 0')
@@ -1666,6 +1673,8 @@ class MainWindow(QMainWindow):
         page.fullScreenRequested.connect(lambda req: (req.accept(), self.set_fullscreen(req.toggleOn())))
         view.loadStarted.connect(lambda v=view: self.interceptor.per_page.pop(v.url().host(), None))
         view.loadStarted.connect(lambda: self._refresh_nostr_scripts())
+        view.loadStarted.connect(lambda v=view: self._sync_stop(v, True))
+        view.loadFinished.connect(lambda _ok, v=view: self._sync_stop(v, False))
         view.loadFinished.connect(lambda ok, t=view._pb_tab: self._on_loaded(t, ok))
         view.loadFinished.connect(lambda ok, t=view._pb_tab: ok and self.host.text_check_loaded(t))
         view.titleChanged.connect(lambda t, v=view: self._set_title(v, t))
@@ -1702,6 +1711,18 @@ class MainWindow(QMainWindow):
             self.new_tab(url)
         else:
             tab.load(self.to_url(url))
+
+    def _sync_stop(self, view=None, loading: bool = False) -> None:
+        if view is not None:
+            view._pb_loading = loading
+        cur = self.view()
+        if view is not None and view is not cur:
+            return
+        if cur is not None and getattr(cur, '_pb_loading', False):
+            self._stop_timer.start(250)         # une page rapide ne fait pas clignoter le bouton
+        else:
+            self._stop_timer.stop()
+            self.stop_act.setVisible(False)
 
     def _on_loaded(self, tab: 'QtTab', ok: bool) -> None:
         u = tab.view.url()

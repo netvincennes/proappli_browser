@@ -3,6 +3,7 @@ from __future__ import annotations
 import html as _html
 import json
 import re
+import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -235,13 +236,46 @@ def discover_feed(url: str, timeout: float = 8.0) -> str:
     return ""
 
 
+def xml_root(data: bytes) -> ET.Element:
+    """Racine d'un flux. S'il est mal formé (« & » ou « < » non échappé, entité HTML, caractère interdit), il est réparé puis relu."""
+    try:
+        return ET.fromstring(data)
+    except (ET.ParseError, ValueError, LookupError) as e:
+        first = e
+    m = re.match(rb"\s*<\?xml[^>]*?encoding\s*=\s*[\"']([A-Za-z0-9._-]+)", data.removeprefix(b"\xef\xbb\xbf")[:200])
+    try:
+        text = data.decode(m.group(1).decode() if m else "utf-8", errors="replace")
+    except LookupError:
+        text = data.decode("utf-8", errors="replace")
+    text = re.sub(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", "", text).lstrip("\ufeff \t\r\n")
+    text = re.sub(r"^<\?xml.*?\?>", "", text, flags=re.S)
+    end = list(re.finditer(r"</(?:rss|feed|rdf:RDF)\s*>", text, flags=re.I))
+    if end:
+        text = text[:end[-1].end()]         # certains sites ajoutent du texte après la fin du flux
+
+    def entity(m: re.Match) -> str:
+        if m.group(1) in ("amp;", "lt;", "gt;", "quot;", "apos;"):
+            return m.group(0)
+        char = _html.unescape(m.group(0)) if m.group(1) else "&"
+        return _html.escape(char)
+
+    parts = re.split(r"(<!\[CDATA\[.*?\]\]>)", text, flags=re.S)
+    for i in range(0, len(parts), 2):       # le contenu des CDATA est déjà du texte libre
+        s = re.sub(r"&(#\d{1,7};|#[xX][0-9a-fA-F]{1,6};|[A-Za-z][A-Za-z0-9]{1,31};)?", entity, parts[i])
+        parts[i] = re.sub(r"<(?![A-Za-z_/!?])", "&lt;", s)
+    try:
+        return ET.fromstring("".join(parts))
+    except ET.ParseError:
+        raise first from None
+
+
 def fetch_feed(url: str, limit: int = 8, timeout: float = 10.0) -> List[Dict[str, str]]:
     if is_telegram_source(url):
         return fetch_telegram_channel(url, limit=limit, timeout=timeout)
     req = urllib.request.Request(url, headers={"User-Agent": "PrivateBrowser/0.1"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = resp.read()
-    root = ET.fromstring(data)
+    root = xml_root(data)
     items: List[Dict[str, str]] = []
 
     # RSS 2.0

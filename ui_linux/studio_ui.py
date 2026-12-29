@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 
 from gi.repository import GLib
 
-from core import ai, outline as OL, studio as ST, tomd, userfiles as UF
+from core import ai, outline as OL, studio as ST, study as SY, tomd, userfiles as UF
 from core.memory import chunks
 from ui_linux.books_ui import esc
 
@@ -31,11 +31,11 @@ function sync(){if(!F)return;var E=F.elements,g=E.goal.value,src=E.src.value,o=E
  document.getElementById('two').classList.toggle('off',!(an||(g==='comprendre'&&E.form.value!=='recit')));
  if(an)o=F.querySelector('#f-form option[value=debat]');
  E.v1.placeholder=g==='presentation'?T.speaker:o.dataset.a;E.v2.placeholder=o.dataset.b;
- document.getElementById('avant').classList.toggle('off',me&&g==='dissertation');var B=document.getElementById('b-go'),L=me?T.start:T.make;if(B.textContent!==L)B.textContent=L;
+ document.getElementById('avant').classList.toggle('off',(me&&g==='dissertation')||T.study.indexOf(g)>=0);var B=document.getElementById('b-go'),L=me?T.start:T.make;if(B.textContent!==L)B.textContent=L;
  document.getElementById('paste').classList.toggle('off',src!=='texte');E.text.required=src==='texte';est()}
 function est(){var E=F.elements,g=E.goal.value,n=E.src.value==='texte'?E.text.value.length:+E.src.selectedOptions[0].dataset.size||0,m='';
  if(n>200){var w=Math.max(100,Math.round(n/600)*100).toLocaleString(T.lang);
-  m=n>T.long&&g!=='analyse'?T.big:g==='analyse'||g==='fiche'||g==='dissertation'?T.any:T.some;m=m.replace('%w',w).replace('%p',parts(n,Len.value))}
+  m=T.study.indexOf(g)>=0?T.whole:n>T.long&&g!=='analyse'?T.big:g==='analyse'||g==='fiche'||g==='dissertation'?T.any:T.some;m=m.replace('%w',w).replace('%p',parts(n,Len.value))}
  var x=document.getElementById('est');if(x.textContent!==m)x.textContent=m}
 var Len=document.getElementById('f-length');if(F){F.addEventListener('change',sync);sync();
  var tm;F.elements.text.addEventListener('input',function(){clearTimeout(tm);tm=setTimeout(est,700)});
@@ -195,25 +195,33 @@ class StudioMixin:
             else:
                 texts = [('', title, chunks(page[1] if src == 'page' else pasted))]
             tell = lambda f, e: self._studio_tell(tr(f, e))  # noqa: E731
-            long = OL.is_long(texts, model, opts)
+            study = opts['goal'] in ST.STUDY
+            long = not study and OL.is_long(texts, model, opts)
             plan = OL.build(texts, model, opts, stop, tell, OL.Kept(self.base_dir)) if long else None
             if guided and not long:         # d'abord la question : l'utilisateur choisit son camp
                 q = ST.question(texts, model, opts, stop, tell, find=self._studio_find(project))
                 st['essay'] = {**q, 'texts': texts, 'notes': '', 'opts': opts, 'project': project, 'dest': dest, 'folder': '', 'web': page[2] if src == 'page' and page[2].startswith('http') else ''}
                 return tr('Voici la question. À vous de prendre position.', 'Here is the question. Your turn to take a position.'), 'h-essay'
-            if not long:
+            if study:
+                kind, info, data = SY.build(texts, model, opts, stop, tell, OL.Kept(self.base_dir))
+            elif not long:
                 title_, md, info, quizzes = ST.make(texts, model, opts, stop, tell, find=self._studio_find(project), before=before)
                 if src == 'page' and page[2].startswith('http'):
                     info['source'] = page[2]
             if dest not in UF.projects(self.base_dir):
                 UF.new_project(self.base_dir, dest)
             folder = UF.resolve(self.base_dir, 'documents/' + dest)
+            origin = 'projet:' + project
+            if (long or study) and not project:     # le texte est gardé : pour écrire les chapitres plus tard, ou retrouver les citations
+                web = {'source': page[2]} if src == 'page' and page[2].startswith('http') else {}
+                origin = f"documents/{dest}/sources/{self._studio_keep(folder / 'sources', title, page[1] if src == 'page' else pasted, web)}"
+            if study:
+                made, extra = SY.save(folder / 'ia', kind, project or title, data, info, opts['lang'], name, origin)
+                base = f'documents/{dest}/ia/'
+                st['done'] = {'title': made.name.rsplit('.', 2)[0], 'doc': base + made.name, 'quiz': [], 'project': dest, 'lu': '100 %', 'study': True, 'extra': [base + f.name for f in extra]}
+                self.files_refresh_index()
+                return tr('Votre étude est prête.', 'Your study is ready.'), 'h-done'
             if long:
-                origin = 'projet:' + project
-                if not project:             # le texte est gardé avec le plan : les chapitres pourront être écrits plus tard
-                    web = {'source': page[2]} if src == 'page' and page[2].startswith('http') else {}
-                    f = tomd.save(folder / 'sources', title, 'doc', page[1] if src == 'page' else pasted, **web)
-                    origin = f'documents/{dest}/sources/{f.name}'
                 made = OL.save(folder / 'ia', plan, opts, origin, name, before)
                 st['plan'] = f'documents/{dest}/ia/{made.parent.name}'
                 self.files_refresh_index()
@@ -224,6 +232,15 @@ class StudioMixin:
             self.files_refresh_index()
             return tr('Votre document est prêt.', 'Your document is ready.'), 'h-done'
         self._studio_job(work)
+
+    @staticmethod
+    def _studio_keep(folder, title: str, text: str, web: dict) -> str:
+        """Range le texte dans les sources du projet, une seule fois ; renvoie le nom du fichier."""
+        name, text = UF.clean_name(title, 'document', 100), text.replace('\r\n', '\n')      # un formulaire envoie des \r\n
+        for f in sorted(folder.glob('*.doc.md')) if folder.is_dir() else []:
+            if f.name.startswith(name) and tomd.split_front(f.read_text('utf-8', 'replace'))[1].strip() == text.strip():
+                return f.name
+        return tomd.save(folder, title, 'doc', text, **web).name
 
     def _studio_job(self, work) -> None:
         """Lance work(stop) -> (message, focus) ; l'atelier montre la fin, bonne ou mauvaise."""
@@ -299,7 +316,7 @@ class StudioMixin:
         tr, st, rel = self._tf, self._studio(), get('d')
         folder = UF.resolve(self.base_dir, rel)
         plan = OL.read(folder / OL.PLAN_NAME)
-        opts = ST.clean({**(ST.load(self.base_dir)['last'] or {}), 'goal': get('goal'), 'who': get('who')})
+        opts = ST.clean({**(ST.load(self.base_dir)['last'] or {}), 'goal': get('goal') if get('goal') not in ST.STUDY else 'fiche', 'who': get('who')})
         st['who'] = opts['who']
         whole = bool(get('all'))
         picked = [n for n in range(1, len(plan['parties']) + 1) if str(n) in (qs.get('n') or [])]
@@ -402,6 +419,8 @@ class StudioMixin:
             opened = lambda rel, label, title='', cls='': self._book_btn('nb-open?' + urlencode({'p': rel}), label, title, cls)  # noqa: E731
             quiz = ''.join(opened(q, tr(f'Quiz {i}', f'Quiz {i}') if len(d['quiz']) > 1 else 'Quiz') for i, q in enumerate(d['quiz'], 1))
             less = '' if d['lu'] == '100 %' else f"<p class='note'>{esc(tr(f'Vos textes sont longs : l’IA en a lu {read}, répartis partout.', f'Your texts are long: the AI read {read} of them, spread throughout.'))}</p>"
+            for x in d.get('extra') or []:
+                quiz += opened(x, tr('Chronologie, pour Writer', 'Timeline, for Writer'))
             if d.get('syntheses'):
                 quiz += opened(d['syntheses'], tr('Comparer avec les synthèses de l’IA', 'Compare with the AI’s syntheses'))
             more = ''
@@ -410,8 +429,8 @@ class StudioMixin:
                         f"<p>{esc(tr('Lisez les deux positions, puis écrivez votre réponse. L’IA montrera les siennes ensuite.', 'Read both positions, then write your answer. The AI will show its own afterwards.'))}</p>"
                         f"<label for='f-mine'>{esc(tr('Votre synthèse, en quelques phrases (facultatif)', 'Your synthesis, in a few sentences (optional)'))}</label><textarea id='f-mine' name='mine' rows='6' maxlength='6000'>{esc(st['essay'].get('mine', ''))}</textarea>"
                         f"<p><button type='submit' id='b-mine' class='btn'>{esc(tr('Voir les synthèses de l’IA', 'Show the AI’s syntheses'))}</button></p></form>")
-            return page(f"<section class='box'><h2 id='h-done' tabindex='-1'>{esc(d['title'])}</h2><p>{esc(tr('Le plan et les questions sont prêts : ouvrez-le et écrivez votre texte.', 'The outline and the questions are ready: open it and write your text.') if d.get('aide') else tr('Relisez-le et corrigez-le : l’IA peut se tromper.', 'Read and correct it: the AI can be wrong.'))}</p>"
-                        f"<div class='acts'>{opened(d['doc'], tr('Ouvrir et écrire', 'Open and write') if d.get('aide') else tr('Lire et corriger', 'Read and correct'), d['title'], 'main')}{quiz}{self._book_btn('studio-new', tr('Créer un autre document', 'Create another document'))}</div>{less}"
+            return page(f"<section class='box'><h2 id='h-done' tabindex='-1'>{esc(d['title'])}</h2><p>{esc(tr('Le plan et les questions sont prêts : ouvrez-le et écrivez votre texte.', 'The outline and the questions are ready: open it and write your text.') if d.get('aide') else tr('Dépliez une citation pour voir le passage du texte.', 'Unfold a quote to see the passage in the text.') if d.get('study') else tr('Relisez-le et corrigez-le : l’IA peut se tromper.', 'Read and correct it: the AI can be wrong.'))}</p>"
+                        f"<div class='acts'>{opened(d['doc'], tr('Ouvrir et écrire', 'Open and write') if d.get('aide') else tr('Ouvrir', 'Open') if d.get('study') else tr('Lire et corriger', 'Read and correct'), d['title'], 'main')}{quiz}{self._book_btn('studio-new', tr('Créer un autre document', 'Create another document'))}</div>{less}"
                         f"<p class='note'>{esc(tr(f'Rangé dans le projet « {where} ». Il s’ouvre aussi dans ProAppli Writer.', f'Stored in the project “{where}”. It also opens in ProAppli Writer.'))}</p></section>{more}")
         if st['essay']:
             return page(self._studio_camp_html(st['essay']))
@@ -456,10 +475,11 @@ class StudioMixin:
         plans = ''.join(f"<li>{self._book_btn('studio-plan?' + urlencode({'d': rel}), p['titre'])}</li>" for rel, p in OL.found(self.base_dir)[:20])
         if plans:
             body.append(f"<details class='box'><summary>{esc(tr('Mes sommaires : continuer un long texte', 'My outlines: continue a long text'))}</summary><ul class='books'>{plans}</ul></details>")
-        words = {'start': tr('Commencer', 'Start'), 'make': tr('Créer le document', 'Create the document'), 'guided': list(ST.GUIDED), 'long': OL.LONG, 'lang': lang, 'speaker': tr('Présentateur', 'Speaker'), 'some': tr('Environ %w mots : %p parties.', 'About %w words: %p parts.'), 'any': tr('Environ %w mots.', 'About %w words.'),
+        words = {'start': tr('Commencer', 'Start'), 'make': tr('Créer le document', 'Create the document'), 'guided': list(ST.GUIDED), 'study': list(ST.STUDY), 'whole': tr('Environ %w mots : l’IA lira tout le texte. Vous pouvez arrêter et reprendre plus tard.', 'About %w words: the AI will read the whole text. You can stop and continue later.'), 'long': OL.LONG, 'lang': lang, 'speaker': tr('Présentateur', 'Speaker'), 'some': tr('Environ %w mots : %p parties.', 'About %w words: %p parts.'), 'any': tr('Environ %w mots.', 'About %w words.'),
                  'big': tr('Texte long, environ %w mots : l’IA fera d’abord un sommaire détaillé, puis vous choisirez les chapitres à écrire.', 'Long text, about %w words: the AI will first write a detailed outline, then you will choose the chapters to write.')}
         body.append(
-            f"<script>var T={json.dumps(words).replace('</', '<')}</script><form id='st' class='st box' action='pb://action/studio-go' method='get'><fieldset><legend>{esc(tr('Que voulez-vous créer ?', 'What do you want to create?'))}</legend>{radio('goal', ST.GOALS)}</fieldset>"
+            f"<script>var T={json.dumps(words).replace('</', '<')}</script><form id='st' class='st box' action='pb://action/studio-go' method='get'><fieldset><legend>{esc(tr('Que voulez-vous créer ?', 'What do you want to create?'))}</legend>{radio('goal', {k: v for k, v in ST.GOALS.items() if k not in ST.STUDY})}</fieldset>"
+            f"<fieldset><legend>{esc(tr('Ou étudier un livre, un projet', 'Or study a book, a project'))}</legend>{radio('goal', {k: ST.GOALS[k] for k in ST.STUDY})}</fieldset>"
             f"<fieldset data-for='{' '.join(ST.GUIDED)}' data-guide='1'><legend>{esc(tr('Qui écrit ?', 'Who writes?'))}</legend>{radio('who', ST.WHO)}</fieldset>"
             f"<div class='fields'><div class='big'><label for='f-src'>{esc(tr('À partir de', 'From'))}</label><select id='f-src' name='src'>{option(sources, src)}</select></div></div>"
             f"<div id='paste'><label for='f-text'>{esc(tr('Votre texte', 'Your text'))}</label><textarea id='f-text' name='text' rows='6' maxlength='{MAX_PASTE}'>{esc(st['text'])}</textarea></div>"
@@ -506,7 +526,7 @@ class StudioMixin:
             head = f"{head} ✓ {opened(file, tr('Lire', 'Read'), p['titre'])}" if file else f"<label class='opt'><input type='checkbox' name='n' value='{n}' checked>{head}</label>"
             rows.append(f"<li>{head}<p>{esc(p['resume'])}</p>{points}</li>")
         goal = plan['goal'] if plan['goal'] in ST.GOALS else 'article'
-        goals = ''.join(f"<option value='{k}'{' selected' if k == goal else ''}>{esc(v[en])}</option>" for k, v in ST.GOALS.items())
+        goals = ''.join(f"<option value='{k}'{' selected' if k == goal else ''}>{esc(v[en])}</option>" for k, v in ST.GOALS.items() if k not in ST.STUDY)
         writers = ''.join(f"<label class='opt'><input type='radio' name='who' value='{k}'{' checked' if self._studio()['who'] == k else ''}>{esc(v[en])}</label>" for k, v in ST.WHO.items())
         return (f"<section class='box'><h2 id='h-plan' tabindex='-1'>{esc(plan['titre'])}</h2><p>{esc(plan['resume'])}</p><div class='acts'>{opened(OL.PLAN_NAME, tr('Lire et corriger le sommaire', 'Read and correct the outline'))}"
                 f"{self._book_btn('studio-new', tr('Retour à l’atelier', 'Back to the studio'))}</div></section>"

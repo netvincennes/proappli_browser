@@ -39,23 +39,40 @@ var L=document.getElementById('live');if(L)L.scrollIntoView({block:'end'});
 window.__pbNb=function(d){var o=document.getElementById('live');if(o&&d.text!==undefined){o.textContent=d.text;o.scrollIntoView({block:'end'})}if(d.msg)say(d.msg)};
 """
 QUIZ_JS = """
-var i=0,score=0,box=document.getElementById('play');
+var mode='',L=[],N=0,i=0,score=0,bad=[],back={},box=document.getElementById('play'),all=Q.map(function(q,n){return n});
 function el(t,x,c){var e=document.createElement(t);if(x!==undefined)e.textContent=x;if(c)e.className=c;return e}
-function btn(x,f){var b=el('button',x,'btn');b.type='button';b.onclick=f;return b}
-function show(){box.textContent='';if(i>=Q.length){var h=el('h2',W.end.replace('{s}',score).replace('{n}',Q.length));h.tabIndex=-1;box.append(h,btn(W.again,function(){i=score=0;show()}));h.focus();return}
- var q=Q[i],h=el('h2',W.q.replace('{i}',i+1).replace('{n}',Q.length)),p=el('p',q.q,'big');h.tabIndex=-1;box.append(h);
+function btn(x,f,c){var b=el('button',x,c||'btn');b.type='button';b.onclick=f;return b}
+function head(x){var h=el('h2',x);h.tabIndex=-1;box.append(h);return h}
+function menu(){box.textContent='';var h=head(W.how);[['learn',W.learn,W.learnTip],['test',W.test,W.testTip]].forEach(function(m){
+  var d=el('div',undefined,'acts');d.append(btn(m[1],function(){run(m[0],all)},'btn main'),el('span',m[2]));box.append(d)});return h}
+function run(m,list){mode=m;L=list.slice();N=L.length;i=score=0;bad=[];back={};show()}
+function again(n){if(mode==='learn'&&!back[n]){back[n]=1;L.push(n)}}     // une question ratée revient à la fin
+function end(){box.textContent='';var h=head(W.end.replace('{s}',score).replace('{n}',N));
+ if(mode==='learn')box.append(el('p',W.first));
+ else if(bad.length){box.append(el('h3',W.mistakes));var u=el('ul');bad.forEach(function(b){var q=Q[b[0]],l=el('li');l.append(el('strong',q.q));
+   if(b[1])l.append(el('p',W.yours+' '+b[1]));l.append(el('p',W.right+' '+(q.good||q.why)));if(q.why&&q.why!==q.good)l.append(el('p',q.why));u.append(l)});box.append(u)}
+ var a=el('div',undefined,'acts');if(mode==='test'&&bad.length)a.append(btn(W.redo,function(){run('learn',bad.map(function(b){return b[0]}))},'btn main'));a.append(btn(W.again,function(){menu().focus()}));box.append(a);h.focus()}
+function show(){box.textContent='';if(i>=L.length)return end();
+ var n=L[i],q=Q[n],old=i>=N,h=head(old?W.back:W.q.replace('{i}',i+1).replace('{n}',N)),tries=0;
  var out=el('div');out.setAttribute('role','status');
- function next(){var a=el('div',undefined,'acts');a.append(btn(i+1<Q.length?W.next:W.finish,function(){i++;show()}));box.append(a);a.firstChild.focus()}
- if(q.type==='qcm_simple'&&q.options.length){var f=el('form'),s=el('fieldset'),l=el('legend',q.q,'big');s.append(l);
-  q.options.forEach(function(o,n){var b=el('label',undefined,'opt'),r=el('input');r.type='radio';r.name='o';r.value=n;r.required=true;b.append(r,' '+o);s.append(b)});
-  var v=el('button',W.check);v.type='submit';f.append(s,v);box.append(f,out);
-  f.onsubmit=function(e){e.preventDefault();var c=f.querySelector('input:checked');if(!c)return;var ok=q.options[c.value]===q.good;if(ok)score++;
-   s.disabled=true;v.remove();s.querySelectorAll('label').forEach(function(b,n){if(q.options[n]===q.good)b.classList.add('ok');else if(n==c.value)b.classList.add('ko')});
-   out.append(el('p',(ok?W.ok:W.ko+' '+q.good)),el('p',q.why));next()}}
- else{box.append(p);var a=el('div',undefined,'acts');a.append(btn(W.reveal,function(){a.remove();out.append(el('p',q.good||q.why,'big'));if(q.good&&q.why&&q.why!==q.good)out.append(el('p',q.why));
-   var c=el('div',undefined,'acts');c.append(btn(W.knew,function(){score++;i++;show()}),btn(W.no,function(){i++;show()}));box.append(c);c.firstChild.focus()}));box.append(a,out)}
+ function go(){i++;show()}
+ function next(){var a=el('div',undefined,'acts');a.append(btn(i+1<L.length?W.next:W.finish,go));box.append(a);a.firstChild.focus()}
+ if(q.type==='qcm_simple'&&q.options.length){var f=el('form'),s=el('fieldset');s.append(el('legend',q.q,'big'));
+  q.options.forEach(function(o,k){var b=el('label',undefined,'opt'),r=el('input');r.type='radio';r.name='o';r.value=k;r.required=true;b.append(r,' '+o);s.append(b)});
+  var v=el('button',mode==='learn'?W.check:i+1<L.length?W.next:W.finish);v.type='submit';f.append(s,v);box.append(f,out);
+  var close=function(ok){s.disabled=true;v.remove();s.querySelectorAll('label').forEach(function(b,k){if(q.options[k]===q.good)b.classList.add('ok')});
+   out.textContent='';out.append(el('p',ok?W.ok:W.answer+' '+q.good),el('p',q.why));next()};
+  f.onsubmit=function(e){e.preventDefault();var c=f.querySelector('input:checked');if(!c)return;var ok=q.options[c.value]===q.good;
+   if(ok&&!tries&&!old)score++;
+   if(mode==='test'){if(!ok)bad.push([n,q.options[c.value]]);return go()}
+   if(ok)return close(true);
+   tries++;again(n);c.checked=false;c.disabled=true;c.parentNode.classList.add('ko');
+   out.textContent='';out.append(el('p',W.retry));var a=el('div',undefined,'acts');a.append(btn(W.see,function(){close(false)}));out.append(a);
+   var r=s.querySelector('input:not(:disabled)');if(r)r.focus()}}
+ else{box.append(el('p',q.q,'big'));var a=el('div',undefined,'acts');a.append(btn(W.reveal,function(){a.remove();out.append(el('p',q.good||q.why,'big'));if(q.good&&q.why&&q.why!==q.good)out.append(el('p',q.why));
+   var c=el('div',undefined,'acts');c.append(btn(W.knew,function(){if(!old)score++;go()}),btn(W.no,function(){again(n);if(mode==='test')bad.push([n,'']);go()}));box.append(c);c.firstChild.focus()}));box.append(a,out)}
  h.focus()}
-show();
+menu();
 """
 QUIZ_CSS = '.big{font-size:1.25em;font-weight:700}fieldset{border:0;padding:0;margin:0}.opt{display:block;border:2px solid #94a3b8;border-radius:10px;padding:10px;margin:8px 0;cursor:pointer}.opt.ok{border-color:#15803d;outline:2px solid #15803d}.opt.ok::after{content:" ✓"}.opt.ko{border-color:#b91c1c;border-style:dashed}.opt.ko::after{content:" ✗"}'
 
@@ -885,7 +902,12 @@ class AskMixin:
         title = meta.get('title') or tr('Quiz', 'Quiz')
         if not qs:
             return self._books_html(lang, title, f"{self._local_nav(lang, 'files')}<h1>{esc(title)}</h1><p id='status' role='status'></p><p>{esc(tr('Ce fichier n’est pas un quiz.', 'This file is not a quiz.'))}</p>", '')
-        words = {'q': tr('Question {i} sur {n}', 'Question {i} of {n}'), 'check': tr('Vérifier', 'Check'), 'ok': tr('✓ Bravo, c’est juste.', '✓ Correct!'), 'ko': tr('✗ Non. La bonne réponse :', '✗ No. The right answer:'),
+        words = {'q': tr('Question {i} sur {n}', 'Question {i} of {n}'), 'check': tr('Vérifier', 'Check'), 'ok': tr('✓ Bravo, c’est juste.', '✓ Correct!'), 'answer': tr('La bonne réponse :', 'The right answer:'), 'retry': tr('✗ Pas encore. Réessayez, ou regardez la réponse.', '✗ Not yet. Try again, or look at the answer.'),
+                 'see': tr('Voir la réponse', 'Show the answer'), 'back': tr('À revoir', 'Once more'), 'how': tr('Que voulez-vous faire ?', 'What do you want to do?'),
+                 'learn': tr('Apprendre', 'Learn'), 'learnTip': tr('Vous pouvez réessayer, tout est expliqué, et les questions ratées reviennent à la fin.', 'You can try again, everything is explained, and missed questions come back at the end.'),
+                 'test': tr('Me tester', 'Test myself'), 'testTip': tr('Une seule réponse par question. Le résultat et les explications sont donnés à la fin.', 'One answer per question. The result and explanations come at the end.'),
+                 'first': tr('Réponses justes du premier coup.', 'Right answers on the first try.'), 'mistakes': tr('À revoir', 'To review'), 'yours': tr('Votre réponse :', 'Your answer:'), 'right': tr('Bonne réponse :', 'Right answer:'),
+                 'redo': tr('Apprendre avec mes erreurs', 'Learn from my mistakes'),
                  'next': tr('Suivante', 'Next'), 'finish': tr('Voir mon résultat', 'See my result'), 'end': tr('Résultat : {s} sur {n}', 'Result: {s} of {n}'), 'again': tr('Recommencer', 'Start again'),
                  'reveal': tr('Voir la réponse', 'Show the answer'), 'knew': tr('Je savais', 'I knew it'), 'no': tr('À revoir', 'To review')}
         data = lambda v: json.dumps(v).replace('<', '\\u003c').replace('pb://', 'pb:\\/\\/')  # noqa: E731

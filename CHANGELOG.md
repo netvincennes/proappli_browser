@@ -2,6 +2,26 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## À venir
+
+- **Actualités :** les flux mal formés, comme celui de L'Équipe, sont maintenant lus, sur la page et dans la recherche.
+- **Catalogue :** nouvelles adresses pour L'Humanité, Clubic et Capital. Si vous y étiez déjà abonné, retirez la source puis ajoutez-la de nouveau.
+
+## 0.10.1-beta — 2026-12-29
+- **Jeux :** JetDave rejoint `pb://play`. Un garçon et son jet pack font refleurir huit mondes : 32 niveaux, 8 boss, au clavier, à la manette ou au doigt.
+- **Classement :** avec un profil Nostr, JetDave et Flappy publient votre score signé et affichent les meilleurs joueurs, comme les autres jeux ProAppli. Sans profil ou sans Internet, on joue pareil.
+- **Pourboire zap :** l'encart de fin de partie apparaît maintenant aussi dans JetDave, Flappy et Heal Battle.
+
+## 0.10.0-beta — 2026-12-28
+- **Étudier un livre ou un projet (Atelier) :** l'IA lit tout le texte et prépare un glossaire (termes, sigles, personnages, lieux, dates clés), un sommaire par thème, des questions dont les réponses se déplient, ou une enquête : vous cherchez la réponse vous-même, avec des extraits à lire. Les citations sont copiées du texte et se déplient pour montrer le passage. Tout s'ouvre aussi dans Tabler et Writer.
+- **Quiz :** deux façons de faire. « Apprendre » : on peut réessayer, tout est expliqué, les questions ratées reviennent. « Me tester » : une seule réponse, résultat et explications à la fin.
+- **Diagrammes :** les chronologies et les cartes d'idées contiennent un diagramme mermaid, affiché par Writer.
+- **Messages privés :** donner son adresse devient simple. QR code, copie, message tout prêt, e-mail ; et « Coller une adresse » la retrouve dans un message entier.
+- **Contacts :** vos propres comptes y sont, avec un nom ou pseudo facultatif, leur adresse et leur QR code.
+- **Importer (menu Marque-pages) :** favoris de Firefox, Chrome, Chromium, Edge, Brave et Vivaldi trouvés sur l'ordinateur, ou d'un fichier HTML ; mots de passe par le fichier exporté.
+- **Barre d'outils :** le bouton « Arrêter » n'apparaît que pendant le chargement d'une page.
+- **Actualités :** la recherche se fait dans vos propres sources. Cochez vos abonnements, ou des sources du catalogue sans vous y abonner ; les articles s'affichent du plus pertinent au plus récent. En option, l'IA locale ajoute des mots proches et leur traduction, et la recherche peut remonter plus loin sur les sites qui le permettent.
+
 ## macOS, version d'essai 4 (0.9.1) — 28 décembre 2026
 
 - **Correction importante :** l'essai 3 ne recevait pas le clavier : aucun texte ne pouvait être tapé.
