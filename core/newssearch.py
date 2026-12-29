@@ -53,7 +53,7 @@ def _when(s: str) -> float:
 
 def parse(data: bytes) -> tuple[list[dict], bool]:
     """(articles, le site est fait avec WordPress). Lit RSS et Atom : title, url, text, when."""
-    root = ET.fromstring(data)
+    root = rss.xml_root(data)
     name = lambda e: e.tag.rsplit('}', 1)[-1].lower() if isinstance(e.tag, str) else ''  # noqa: E731
     wp, rows = False, []
     for e in root.iter():

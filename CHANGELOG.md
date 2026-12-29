@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## À venir
+
+- **Actualités :** les flux mal formés, comme celui de L'Équipe, sont maintenant lus, sur la page et dans la recherche.
+- **Catalogue :** nouvelles adresses pour L'Humanité, Clubic et Capital. Si vous y étiez déjà abonné, retirez la source puis ajoutez-la de nouveau.
+
 ## 0.10.1-beta — 2026-12-29
 - **Jeux :** JetDave rejoint `pb://play`. Un garçon et son jet pack font refleurir huit mondes : 32 niveaux, 8 boss, au clavier, à la manette ou au doigt.
 - **Classement :** avec un profil Nostr, JetDave et Flappy publient votre score signé et affichent les meilleurs joueurs, comme les autres jeux ProAppli. Sans profil ou sans Internet, on joue pareil.
