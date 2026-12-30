@@ -2,7 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## Non publié
+## macOS, version d'essai 8 (0.10.5) — 30 décembre 2026
+
+- Même code que Linux et Windows : fichiers `.epub` ouverts depuis le Finder, au choix.
+- Pas encore essayé à la main sur un vrai Mac.
+
+## 0.10.5-beta — 2026-12-30
 
 - **Livres EPUB :** Private Browser peut ouvrir les fichiers `.epub` par un double-clic. Rien ne change sans votre accord : Paramètres › « Lire les livres EPUB avec Private Browser », ou le bouton de `pb://books`.
 - **YouTube (`pb://videos`, Linux) :** quand le yt-dlp du système est trop ancien, YouTube refuse les vidéos et le cadre restait blanc. Un bouton propose maintenant de mettre yt-dlp à jour pour le navigateur seul (fichier officiel, somme SHA-256 contrôlée).
