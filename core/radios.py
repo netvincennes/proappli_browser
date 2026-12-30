@@ -53,6 +53,7 @@ def preset_radios() -> List[Dict[str, str]]:
         {"country": "FR", "name": "Contact FM", "url": "https://radio-contact.ice.infomaniak.ch/radio-contact-high.mp3"},
         {"country": "FR", "name": "Virgin Radio FR", "url": "https://streaming.radio.virginradio.fr/virgin-1-44-128"},
         {"country": "FR", "name": "Sud Radio", "url": "https://start-sud.ice.infomaniak.ch/start-sud-high.mp3"},
+        {"country": "FR", "name": "Radio Courtoisie", "url": "https://ice.creacast.com/radio-courtoisie"},
         {"country": "FR", "name": "Radio FG", "url": "https://radiofg.impek.com/fg"},
         {"country": "FR", "name": "Latina", "url": "https://start-latina.ice.infomaniak.ch/start-latina-high.mp3"},
 
