@@ -2,8 +2,14 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## À venir
+## macOS, version d'essai 5 (0.10.2) — 30 décembre 2026
 
+- Même code que Linux et Windows : étude d'un livre ou d'un projet, échange de son adresse Nostr, import des favoris, recherche dans ses sources d'actualités, JetDave et Mahjong Sakura.
+- Pas encore essayé à la main sur un vrai Mac ; les essais automatiques passent sur Mac M1 et Intel.
+
+## 0.10.2-beta — 2026-12-30
+
+- **Jeux :** Mahjong Sakura rejoint `pb://play` : solitaire, Riichi seul ou à plusieurs, tutoriels et classement.
 - **Actualités :** les flux mal formés, comme celui de L'Équipe, sont maintenant lus, sur la page et dans la recherche.
 - **Catalogue :** nouvelles adresses pour L'Humanité, Clubic et Capital. Si vous y étiez déjà abonné, retirez la source puis ajoutez-la de nouveau.
 
