@@ -5,6 +5,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## À venir
 
 - **Carnet IA, regard extérieur :** pour une question sur un livre, un projet ou une page, choisissez « Seulement d'après le texte », « Avec un regard extérieur » ou « Regard extérieur + recherche Web ». L'IA distingue ce que dit l'auteur, ce qui est admis et ce qui est discuté, avec des liens vers les pages lues.
+- **Carnet IA, esprit critique :** une case à cocher, avec chacune des trois façons de répondre. L'IA sépare faits et opinions, nomme les procédés qui trompent (omission, demi-vérité, fausse urgence, autorité vague…) avec la phrase exacte, demande à qui cela profite et où vérifier, et vous laisse conclure. Une citation introuvable dans le texte est signalée. Bouton « Analyse critique… » pour un document complet dans l'Atelier.
 
 ## macOS, version d'essai 8 (0.10.5) — 30 décembre 2026
 

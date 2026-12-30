@@ -121,7 +121,7 @@ class StudioMixin:
         if self.private_refused():
             return
         if action == 'open':                    # depuis le Carnet IA : la page affichée, ou le projet choisi
-            src = get('s')
+            src, st['goal'] = get('s'), get('g') if get('g') in ST.GOALS else ''
             url = str(getattr(self.current_tab(), 'uri', '') or '')
             if src != 'page':
                 self._studio_open(src)
@@ -443,6 +443,8 @@ class StudioMixin:
             return page(f"<p>{esc(tr('Choisissez d’abord le dossier où ranger vos documents :', 'First choose the folder for your documents:'))} <a href='pb://files'>{esc(tr('Mes fichiers', 'My files'))}</a></p>")
         kept = ST.load(self.base_dir)
         o = {**(kept['last'] or ST.clean({'lang': lang})), 'who': st['who']}
+        if st.get('goal'):                      # demandé depuis le Carnet IA, pour cette fois
+            o['goal'] = st['goal']
         projects, src = UF.projects(self.base_dir), st['src']
         def sel(key, label, table, goals=''):
             rows = []

@@ -13,7 +13,7 @@ from urllib.parse import urlencode, urlsplit
 
 from gi.repository import GLib
 
-from core import ai, ai_choice as AC, ai_server as SV, books as B, engine, notebook as NB, outside as OUT, tomd, userfiles as UF, videotext as VT
+from core import ai, ai_choice as AC, ai_server as SV, books as B, critique as CR, engine, notebook as NB, outside as OUT, tomd, userfiles as UF, videotext as VT
 from core.memory import chunks
 from ui_linux.books_ui import esc
 
@@ -100,7 +100,7 @@ class AskMixin:
                 saved = json.loads(self._nb_file().read_text('utf-8'))
             except (OSError, ValueError):
                 saved = {}
-            self._nb_state = {'scope': 'page', 'model': str(saved.get('model') or ''), 'talks': saved.get('talks') if isinstance(saved.get('talks'), dict) else {},
+            self._nb_state = {'scope': 'page', 'model': str(saved.get('model') or ''), 'critical': saved.get('critical') is True, 'talks': saved.get('talks') if isinstance(saved.get('talks'), dict) else {},
                               'page': [], 'busy': '', 'stop': threading.Event(), 'flash': '', 'focus': ''}
         return self._nb_state
 
@@ -112,7 +112,7 @@ class AskMixin:
         talks = {k: v[-30:] for k, v in st['talks'].items() if v}
         try:
             self._nb_file().parent.mkdir(parents=True, exist_ok=True)
-            UF.write_json(self._nb_file(), {'model': st['model'], 'talks': talks})
+            UF.write_json(self._nb_file(), {'model': st['model'], 'critical': st['critical'], 'talks': talks})
         except OSError as e:
             print('discussion not saved:', e)
 
@@ -246,6 +246,7 @@ class AskMixin:
             self._nb_say(tr('Choix enregistré.', 'Choice saved.'), 'nq')
         elif action == 'ask':
             st['angle'] = get('w') if get('w') in OUT.MODES else 'livre'
+            st['critical'] = get('c') == '1'
             self._ask_question(get('q').strip()[:1000])
         elif action == 'clear':
             self._nb_talk().clear()
@@ -544,7 +545,7 @@ class AskMixin:
         entry, far = {'q': q, 'a': '', 'src': []}, isinstance(model, dict)
         if far and scope == 'page' and getattr(self.current_tab(), 'private', False):
             raise OSError(tr('Onglet privé : cette page ne sera pas envoyée sur Internet. Choisissez une IA de cet ordinateur.', 'Private tab: this page will not be sent over the Internet. Choose an AI on this computer.'))
-        angle = st.get('angle') or 'livre'
+        angle, critical = st.get('angle') or 'livre', st['critical']
         if angle == 'web' and scope == 'page' and getattr(self.current_tab(), 'private', False):
             raise OSError(tr('Onglet privé : aucune recherche ne sera faite sur le Web à partir de cette page. Choisissez une autre façon de répondre.', 'Private tab: no Web search will be made from this page. Choose another way to answer.'))
         room = 12000 if far else ai.PASSAGE
@@ -577,7 +578,10 @@ class AskMixin:
                             web = OUT.look(entry['find'], q, lang, room, stop)
                             entry['src'] += [{'rel': '', 'n': 0, 'title': f"{w['title']} ({w['site']})", 'text': w['text'], 'url': w['url']} for w in web]
                         msgs = OUT.messages(q, rows, web, history, lang, angle == 'web')
-                    text = ai.chat(model, msgs, None, stop, lambda t: self._nb_push(text=t), 900 if angle == 'livre' else 1500)
+                    if critical:
+                        entry['critical'] = True
+                        msgs[0]['content'] += CR.ask_rules(far, angle != 'livre')
+                    text = ai.chat(model, msgs, None, stop, lambda t: self._nb_push(text=t), 2200 if critical and far else 1500 if critical or angle != 'livre' else 900)
                     if stop.is_set():
                         raise InterruptedError
                     entry['a'] = text.strip()
@@ -824,6 +828,10 @@ class AskMixin:
         tr, rows = self._tf, m.get('src') or []
         used = NB.cited(m['a'], len(rows))
         out = f"<p class='q'>{esc(m['q'])}</p><div class='a' id='a{i}' tabindex='-1'>{self._ask_text(m['a'], len(rows), i)}</div>"
+        if m.get('critical'):
+            out += f"<p class='note'>🔎 {esc(tr('Esprit critique : un procédé ne prouve pas que l’idée est fausse. Il montre où demander une preuve.', 'Critical thinking: a technique does not prove the idea wrong. It shows where to ask for evidence.'))}</p>"
+            for bad in CR.unquoted(m['a'], [r['text'] for r in rows])[:4]:
+                out += f"<p class='note'>⚠ {esc(tr('Citation introuvable dans les textes lus, à ne pas croire : ', 'Quote not found in the texts read, do not trust it: '))}« {esc(bad[:160])} »</p>"
         if m.get('find'):
             out += f"<p class='note'>🌐 {esc(tr('Recherches faites : ', 'Searches made: ') + ' ; '.join(m['find']))}</p>"
         if m.get('angle') and not any(rows[n - 1].get('url') for n in used):
@@ -881,6 +889,7 @@ class AskMixin:
                 ('web', tr('Regard extérieur + recherche Web', 'Wider view + Web search'))))
             body.append(f"<form action='pb://action/nb-ask' method='get'><label for='nq' class='vh'>{esc(hint)}</label><textarea id='nq' name='q' rows='2' maxlength='1000' required placeholder='{esc(hint)}'></textarea>"
                         f"<label for='nw'>{esc(tr('Répondre', 'Answer'))}</label><div class='row'><select id='nw' name='w'>{ways}</select></div>"
+                        f"<p><label><input type='checkbox' name='c' value='1'{' checked' if st['critical'] else ''}> {esc(tr('🔎 Avec esprit critique', '🔎 With critical thinking'))}</label></p>"
                         f"<div class='row'><button type='submit' class='btn main'>{esc(tr('Demander', 'Ask'))}</button>"
                         + (self._book_btn('nb-clear', tr('Effacer la discussion', 'Clear the conversation')) if talk else '')
                         + (self._book_btn('nb-save', tr('Garder dans le projet', 'Keep in the project')) if talk and project else '') + '</div></form>')
@@ -889,7 +898,8 @@ class AskMixin:
                         f"{self._book_btn('nb-files', tr('Des documents…', 'Documents…'))}</div>"
                         f"<p class='note'>{esc(tr('Word, Excel, PowerPoint, PDF, pages web : tout est converti en Markdown, lisible dans ProAppli Office.', 'Word, Excel, PowerPoint, PDF, web pages: everything is converted to Markdown, readable in ProAppli Office.'))}</p>")
             if known:
-                body.append(f"<h2>{esc(tr('Créer avec l’IA', 'Create with the AI'))}</h2><div class='row'>" + ''.join(self._book_btn('nb-make?k=' + k, v[lang == 'en']) for k, v in NB.KINDS.items()) + '</div>')
+                body.append(f"<h2>{esc(tr('Créer avec l’IA', 'Create with the AI'))}</h2><div class='row'>" + ''.join(self._book_btn('nb-make?k=' + k, v[lang == 'en']) for k, v in NB.KINDS.items())
+                            + self._book_btn('studio-open?' + urlencode({'s': st['scope'], 'g': 'analyse'}), tr('🔎 Analyse critique…', '🔎 Critical analysis…')) + '</div>')
         if project:
             try:
                 made = sorted((f for f in (UF.resolve(self.base_dir, 'documents/' + project) / 'ia').iterdir() if f.is_file() and not f.name.startswith('.')), key=lambda f: -f.stat().st_mtime)[:12]

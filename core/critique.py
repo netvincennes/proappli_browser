@@ -72,6 +72,30 @@ def is_quoted(phrase: str, text: str) -> bool:
     return bool(bits) and len(' '.join(bits).split()) >= 3 and all(f' {b} ' in whole for b in bits)
 
 
+def ask_rules(full: bool, free: bool) -> str:
+    """Consignes ajoutées à une question du Carnet IA. full : les procédés avec leur explication (une IA locale lit peu). free : l'IA peut sortir du texte."""
+    signs = ' ; '.join(f'{v[0]} ({v[2]})' if full else v[0] for v in SIGNS.values())
+    beyond = ('« L’autre point de vue » : les meilleurs arguments de ceux qui ne sont pas d’accord, jamais en caricature. ' if free else
+              '« Ce qui manque » : ce qu’il faudrait savoir pour juger, et que le texte ne dit pas. Ne donne pas de fait qui n’est pas dans le texte. ')
+    return ('\n\nLe lecteur demande une réponse avec esprit critique. ' + FAIR + 'Réponds d’abord à la question, puis écris ces parties courtes, chacune avec son titre en gras :\n'
+            '« Ce que dit l’auteur » : sa thèse dans sa version la plus solide, en séparant les faits vérifiables des opinions et des suppositions.\n'
+            '« Procédés à repérer » : au plus 4, les plus nets. Pour chacun : son nom, la phrase recopiée mot pour mot du texte entre « et », son numéro, et la question que le lecteur doit se poser. '
+            f'S’il n’y en a pas de net, dis-le : c’est une bonne réponse. Procédés possibles : {signs}.\n{beyond}\n'
+            '« À qui cela profite ? » : qui y gagne, qui paie, qui contrôle, pour cette idée et pour l’idée contraire, seulement sous forme de questions.\n'
+            '« Où vérifier » : documents d’origine, données, sources indépendantes et de camps opposés. N’invente aucune référence.\n'
+            'Ne conclus pas à la place du lecteur : termine par une question qui l’aide à se faire son avis.')
+
+
+def unquoted(answer: str, texts: list[str]) -> list[str]:
+    """Phrases que l'IA met entre guillemets, mais qui ne sont dans aucun texte lu. Moins de cinq mots : un titre ou une expression, pas une citation."""
+    out = []
+    for q in re.findall(r'«\s*([^«»]{15,600}?)\s*»|“([^“”]{15,600}?)”|"([^"\n]{15,600})"', answer):
+        q = q[0] or q[1] or q[2]
+        if len(_plain(q).split()) >= 5 and not q.rstrip().endswith('?') and q not in out and not any(is_quoted(q, t) for t in texts):
+            out.append(q)
+    return out
+
+
 def build(ask, pieces: list[str], source: str, voices: tuple[str, str], en: bool, stop, tell, line, slide, items) -> tuple[str, list[str]]:
     """(titre, blocs markdown). ask(texte, consigne, forme, longueur, libre) interroge l'IA ; libre : elle peut sortir du texte."""
     w = (lambda f, e: e if en else f)
