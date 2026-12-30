@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -68,22 +69,37 @@ def _thumb(item: Dict[str, Any]) -> str:
     return ""
 
 
+_FLAGS = getattr(subprocess, 'CREATE_NO_WINDOW', 0)      # Windows : pas de fenêtre noire
+
+
 def _which(cmd: str) -> str:
-    import shutil, os
-    # Prefer user-installed yt-dlp (often newer than distro package).
-    if cmd in ('yt-dlp', 'yt_dlp'):
-        for cand in [os.path.expanduser('~/.local/bin/yt-dlp'), os.path.expanduser('~/.local/bin/yt_dlp')]:
-            if os.path.isfile(cand) and os.access(cand, os.X_OK):
-                return cand
+    import shutil
     return shutil.which(cmd) or ""
 
 
+def ytdlp_path() -> str:
+    """yt-dlp : celui de l'utilisateur (souvent plus récent), puis celui livré avec l'application (Windows, Mac), puis celui du système."""
+    import os
+    own = [os.path.expanduser('~/.local/bin/yt-dlp'), os.path.expanduser('~/.local/bin/yt_dlp')]
+    if getattr(sys, 'frozen', False):
+        own.append(str(Path(sys.executable).parent / ('yt-dlp.exe' if os.name == 'nt' else 'yt-dlp')))
+    for cand in own:
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return _which('yt-dlp') or _which('yt_dlp')
+
+
+def _no_ytdlp() -> str:
+    if sys.platform.startswith('linux'):
+        return "Il manque yt-dlp, le programme qui enregistre les vidéos. Dans un terminal : sudo apt install yt-dlp"
+    return "Il manque yt-dlp, le programme qui enregistre les vidéos. Installez la dernière version de Private Browser : elle le contient."
+
+
 def _run_yt_dlp(args: List[str], timeout: float = 20.0) -> str:
-    import subprocess
-    exe = _which("yt-dlp") or _which("yt_dlp")
+    exe = ytdlp_path()
     if not exe:
-        raise RuntimeError("yt-dlp non installé (nécessaire pour YouTube/CrowdBunker)")
-    p = subprocess.run([exe] + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, text=True)
+        raise RuntimeError(_no_ytdlp())
+    p = subprocess.run([exe, "--encoding", "utf-8"] + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, encoding="utf-8", errors="replace", creationflags=_FLAGS)
     if p.returncode != 0:
         err = (p.stderr or p.stdout or "").strip()
         raise RuntimeError(err[-400:] or "yt-dlp error")
@@ -461,14 +477,14 @@ def download_media(url: str, fmt: str = "mp4", out_dir: str = "", timeout: float
     fmt = (_norm_text(fmt) or "mp4").lower()
     if not url:
         raise ValueError("URL vide.")
-    exe = _which("yt-dlp") or _which("yt_dlp")
+    exe = ytdlp_path()
     if not exe:
-        raise RuntimeError("yt-dlp n'est pas installé.")
+        raise RuntimeError(_no_ytdlp())
     import os
     from pathlib import Path as _P
     out_dir = _norm_text(out_dir) or os.path.expanduser("~/Videos")
     _P(out_dir).mkdir(parents=True, exist_ok=True)
-    args = [exe, "--no-playlist", "--no-warnings", "--print", "after_move:filepath",
+    args = [exe, "--encoding", "utf-8", "--no-playlist", "--no-warnings", "--print", "after_move:filepath",
             "-o", str(_P(out_dir) / "%(title)s.%(ext)s")]
     ff = ffmpeg_path()
     if ff:
@@ -485,7 +501,7 @@ def download_media(url: str, fmt: str = "mp4", out_dir: str = "", timeout: float
             # No ffmpeg: only a progressive MP4 can be saved without merging.
             args += ["-f", "b[ext=mp4]/b"]
     args.append(url)
-    p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+    p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", timeout=timeout, creationflags=_FLAGS)
     out = (p.stdout or "").strip()
     err = (p.stderr or "").strip()
     if p.returncode != 0:

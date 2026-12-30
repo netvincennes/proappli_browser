@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 import tempfile
 import urllib.request
@@ -14,6 +13,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from html import unescape
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
+
+from core import videos
 
 UA = 'Mozilla/5.0'
 PIPED = ['https://api.piped.private.coffee', 'https://pipedapi.kavin.rocks', 'https://pipedapi.adminforge.de']
@@ -180,8 +181,7 @@ def _peertube(url: str, lang: str) -> dict:
 
 
 def ytdlp() -> str:
-    home = Path.home() / '.local/bin/yt-dlp'
-    return str(home) if home.is_file() else shutil.which('yt-dlp') or ''
+    return videos.ytdlp_path()
 
 
 def _run(args: list[str], timeout: int) -> str:

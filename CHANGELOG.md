@@ -2,6 +2,13 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## Non publié
+
+- **Podcasts dans `pb://music` :** une centaine de podcasts connus classés par thème, recherche dans l'annuaire Apple Podcasts, ajout d'un flux RSS ou d'une page Apple Podcasts, liste des épisodes et lecture, avec ou sans abonnement. Les compteurs d'écoute placés devant l'adresse des épisodes sont retirés.
+- **Radios :** Radio Courtoisie (direct) rejoint la liste ; ses six rubriques sont dans les podcasts.
+- **Windows :** `yt-dlp` est maintenant installé avec le navigateur ; télécharger une vidéo n'affiche plus « yt-dlp n'est pas installé ».
+- **Linux :** le paquet recommande `gstreamer1.0-libav` et `gstreamer1.0-plugins-bad` (vidéos H.264 et son AAC, par exemple sur CrowdBunker), ainsi que `yt-dlp`.
+
 ## macOS, version d'essai 6 (0.10.3) — 30 décembre 2026
 
 - Même code que Linux et Windows : le jeu bébé s'ouvre depuis proappli.com.

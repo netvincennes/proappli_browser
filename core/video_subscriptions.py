@@ -12,9 +12,12 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit, quote
 import json
 import re
+import subprocess
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
+
+from core.videos import _FLAGS, _no_ytdlp, ytdlp_path
 
 USER_AGENT = "PrivateBrowser/0.1 (+local-first; privacy)"
 TIMEOUT = 10.0
@@ -521,19 +524,12 @@ def parse_feed(xml_text: str, platform: str = "", source_name: str = "") -> List
 
 
 def _yt_dlp_channel_items(channel_url: str, platform: str, source_name: str, limit: int = 10) -> List[Dict[str, Any]]:
-    import subprocess, shutil, os
-    exe = ''
-    for cand in [os.path.expanduser('~/.local/bin/yt-dlp'), os.path.expanduser('~/.local/bin/yt_dlp')]:
-        if os.path.isfile(cand) and os.access(cand, os.X_OK):
-            exe = cand
-            break
+    exe = ytdlp_path()
     if not exe:
-        exe = shutil.which('yt-dlp') or shutil.which('yt_dlp') or ''
-    if not exe:
-        raise RuntimeError('yt-dlp non installé (nécessaire pour ce canal)')
+        raise RuntimeError(_no_ytdlp())
     # --flat-playlist avoids downloading; -J gives JSON
-    p = subprocess.run([exe, '--dump-single-json', '--flat-playlist', '--no-warnings', '--skip-download', channel_url],
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35, text=True)
+    p = subprocess.run([exe, '--encoding', 'utf-8', '--dump-single-json', '--flat-playlist', '--no-warnings', '--skip-download', channel_url],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35, encoding='utf-8', errors='replace', creationflags=_FLAGS)
     if p.returncode != 0:
         err = (p.stderr or p.stdout or '').strip()
         raise RuntimeError(err[-400:] or 'yt-dlp error')

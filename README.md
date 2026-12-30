@@ -45,6 +45,7 @@ Ou depuis les sources :
 
 ```bash
 sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-bad yt-dlp   # vidéos des sites, téléchargement
 # facultatif, pour certaines fonctions audio et vidéo :
 sudo apt install ffmpeg
 python3 -m ui_linux.app

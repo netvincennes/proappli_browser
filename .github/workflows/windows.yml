@@ -30,7 +30,7 @@ jobs:
       - name: Dépendances
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-qt.txt pyinstaller
+          pip install -r requirements-qt.txt pyinstaller "yt-dlp[default]"
       - name: Test depuis les sources
         env:
           PB_QT_SELFTEST: "1"
@@ -58,6 +58,15 @@ jobs:
           Copy-Item "$($dir.FullName)\bin\ffmpeg.exe" bin\ffmpeg.exe
           Copy-Item "$($dir.FullName)\LICENSE.txt" bin\FFMPEG-LICENSE.txt
           bin\ffmpeg.exe -hide_banner -version | Select-Object -First 1
+      - name: qjs (quickjs-ng, demandé par yt-dlp pour YouTube ; somme SHA-256 vérifiée)
+        shell: pwsh
+        run: |
+          $base = "https://github.com/quickjs-ng/quickjs"
+          Invoke-WebRequest "$base/releases/download/v0.19.0/qjs-windows-x86_64.exe" -OutFile bin\qjs.exe
+          $got = (Get-FileHash bin\qjs.exe -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne "b1315b129faab4fd7fa466946289f33446917476e86cbb5ad523124318e6628c") { throw "somme qjs incorrecte ($got)" }
+          Invoke-WebRequest "https://raw.githubusercontent.com/quickjs-ng/quickjs/v0.19.0/LICENSE" -OutFile bin\QUICKJS-LICENSE.txt
+          if ((bin\qjs.exe -e "print(6*7)").Trim() -ne "42") { throw "qjs ne fonctionne pas" }
       - name: Exécutable (PyInstaller)
         run: pyinstaller --noconfirm --distpath dist --workpath build\pyi packaging\windows\private-browser-qt.spec
       - name: Test de l'exécutable
@@ -69,6 +78,8 @@ jobs:
           $p = Start-Process -FilePath dist\PrivateBrowser\PrivateBrowser.exe -PassThru -Wait -NoNewWindow
           if ($p.ExitCode -ne 0) { throw "selftest exe: code $($p.ExitCode)" }
           if (-not (Test-Path "$env:PRIVATE_BROWSER_HOME")) { throw "dossier utilisateur non créé" }
+      - name: Test de yt-dlp livré (vidéo locale enregistrée en MP4 et en MP3)
+        run: python packaging\windows\test_ytdlp.py dist\PrivateBrowser
       - name: Test instance unique (liens et fichiers transmis à la fenêtre ouverte)
         shell: pwsh
         run: |
@@ -121,6 +132,8 @@ jobs:
           $loc = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PrivateBrowser').InstallLocation
           if ($loc -ne $dir) { throw "InstallLocation inattendu : $loc" }
           Write-Host "Installé dans $loc"
+          Write-Host "yt-dlp installé : $(& "$dir\yt-dlp.exe" --version)"
+          if ($LASTEXITCODE -ne 0) { throw "yt-dlp.exe absent ou en panne après installation" }
           # Déclaration comme navigateur (Paramètres > Applications par défaut).
           $reg = Get-ItemProperty 'HKCU:\Software\RegisteredApplications' -ErrorAction SilentlyContinue
           if ($reg.'Private Browser' -ne 'Software\Clients\StartMenuInternet\PrivateBrowser\Capabilities') { throw "RegisteredApplications absent" }
