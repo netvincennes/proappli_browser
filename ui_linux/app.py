@@ -10058,7 +10058,7 @@ reset(); started=false; running=false; document.body.classList.remove("vol"); dr
             },
             {
                 "name": "Jeu bébé (2 ans)",
-                "url": "https://legrandreveil.org/apps/jeuxbebe/draganddropbaby/index.html",
+                "url": "https://proappli.com/_play/babydrag/",
                 "desc": "Glisser-déposer pour les tout-petits.",
                 "icon": "🧸",
                 "bg": "linear-gradient(135deg,#2f6b4f,#7fcf9a)",

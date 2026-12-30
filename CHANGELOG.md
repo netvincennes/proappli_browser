@@ -2,6 +2,14 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## macOS, version d'essai 6 (0.10.3) — 30 décembre 2026
+
+- Même code que Linux et Windows : le jeu bébé s'ouvre depuis proappli.com.
+
+## 0.10.3-beta — 2026-12-30
+
+- **Jeux :** le jeu bébé (dès 2 ans) de `pb://play` s'ouvre maintenant depuis proappli.com, comme les autres jeux ProAppli.
+
 ## macOS, version d'essai 5 (0.10.2) — 30 décembre 2026
 
 - Même code que Linux et Windows : étude d'un livre ou d'un projet, échange de son adresse Nostr, import des favoris, recherche dans ses sources d'actualités, JetDave et Mahjong Sakura.
