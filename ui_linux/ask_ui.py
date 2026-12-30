@@ -13,7 +13,7 @@ from urllib.parse import urlencode, urlsplit
 
 from gi.repository import GLib
 
-from core import ai, ai_choice as AC, ai_server as SV, books as B, engine, notebook as NB, tomd, userfiles as UF, videotext as VT
+from core import ai, ai_choice as AC, ai_server as SV, books as B, engine, notebook as NB, outside as OUT, tomd, userfiles as UF, videotext as VT
 from core.memory import chunks
 from ui_linux.books_ui import esc
 
@@ -245,6 +245,7 @@ class AskMixin:
             st['view'] = ''
             self._nb_say(tr('Choix enregistré.', 'Choice saved.'), 'nq')
         elif action == 'ask':
+            st['angle'] = get('w') if get('w') in OUT.MODES else 'livre'
             self._ask_question(get('q').strip()[:1000])
         elif action == 'clear':
             self._nb_talk().clear()
@@ -326,7 +327,7 @@ class AskMixin:
             elif action == 'save':
                 talk = [m for m in self._nb_talk() if m.get('a')]
                 if talk:
-                    md = '\n\n'.join(f"## {m['q']}\n\n{m['a']}\n\n" + '\n'.join(f"- [{n}] {m['src'][n - 1]['title']} : « {m['src'][n - 1]['text'][:300].strip()}… »" for n in NB.cited(m['a'], len(m['src']))) for m in talk)
+                    md = '\n\n'.join(f"## {m['q']}\n\n{m['a']}\n\n" + '\n'.join(f"- [{n}] {m['src'][n - 1]['title']} : « {m['src'][n - 1]['text'][:300].strip()}… »" + (f" <{m['src'][n - 1]['url']}>" if m['src'][n - 1].get('url') else '') for n in NB.cited(m['a'], len(m['src']))) for m in talk)
                     tomd.save(folder / 'ia', 'Discussion - ' + project, 'doc', md, auteur='IA locale')
                     self._nb_say(tr('Discussion enregistrée dans le projet.', 'Conversation saved in the project.'))
 
@@ -543,7 +544,12 @@ class AskMixin:
         entry, far = {'q': q, 'a': '', 'src': []}, isinstance(model, dict)
         if far and scope == 'page' and getattr(self.current_tab(), 'private', False):
             raise OSError(tr('Onglet privé : cette page ne sera pas envoyée sur Internet. Choisissez une IA de cet ordinateur.', 'Private tab: this page will not be sent over the Internet. Choose an AI on this computer.'))
+        angle = st.get('angle') or 'livre'
+        if angle == 'web' and scope == 'page' and getattr(self.current_tab(), 'private', False):
+            raise OSError(tr('Onglet privé : aucune recherche ne sera faite sur le Web à partir de cette page. Choisissez une autre façon de répondre.', 'Private tab: no Web search will be made from this page. Choose another way to answer.'))
         room = 12000 if far else ai.PASSAGE
+        if angle == 'web' and not far:          # une IA locale lit peu : la moitié pour le livre, la moitié pour le Web
+            room //= 2
 
         def start(page=None):
             talk.append(entry)
@@ -555,10 +561,23 @@ class AskMixin:
                         rows = pick(chunks(page[1]), q + ' ' + (history[-1][0] if history and len(q) < 40 else ''), page[0], room)
                     else:
                         rows = mem.passages(q, scope if scope != 'tout' else '', ai.embed_model(), room, before=history[-1][0] if history else '')
-                    if not rows:
+                    if not rows and angle == 'livre':
                         raise OSError(tr('Rien trouvé sur ce sujet dans ces documents.', 'Nothing found on this subject in these documents.'))
                     entry['src'] = [{k: r[k] for k in ('rel', 'n', 'title', 'text')} for r in rows]
-                    text = ai.chat(model, NB.chat_messages(q, rows, history, lang), None, stop, lambda t: self._nb_push(text=t))
+                    if angle == 'livre':
+                        msgs = NB.chat_messages(q, rows, history, lang)
+                    else:
+                        web, entry['angle'] = [], angle
+                        if angle == 'web':
+                            about = page[0] if page is not None else scope[7:] if scope.startswith('projet:') else ''
+                            entry['find'] = OUT.queries(model, q, about, rows, lang, stop)
+                            if stop.is_set():
+                                raise InterruptedError
+                            self._nb_push(msg=tr('Recherche sur le Web : ', 'Searching the Web: ') + ' ; '.join(entry['find']))
+                            web = OUT.look(entry['find'], q, lang, room, stop)
+                            entry['src'] += [{'rel': '', 'n': 0, 'title': f"{w['title']} ({w['site']})", 'text': w['text'], 'url': w['url']} for w in web]
+                        msgs = OUT.messages(q, rows, web, history, lang, angle == 'web')
+                    text = ai.chat(model, msgs, None, stop, lambda t: self._nb_push(text=t), 900 if angle == 'livre' else 1500)
                     if stop.is_set():
                         raise InterruptedError
                     entry['a'] = text.strip()
@@ -805,7 +824,11 @@ class AskMixin:
         tr, rows = self._tf, m.get('src') or []
         used = NB.cited(m['a'], len(rows))
         out = f"<p class='q'>{esc(m['q'])}</p><div class='a' id='a{i}' tabindex='-1'>{self._ask_text(m['a'], len(rows), i)}</div>"
-        if not used:
+        if m.get('find'):
+            out += f"<p class='note'>🌐 {esc(tr('Recherches faites : ', 'Searches made: ') + ' ; '.join(m['find']))}</p>"
+        if m.get('angle') and not any(rows[n - 1].get('url') for n in used):
+            out += f"<p class='note'>⚠ {esc(tr('Ce qui ne vient pas du livre vient de la mémoire de l’IA, sans source : vérifiez.', 'What does not come from the book comes from the AI’s memory, with no source: please check.'))}</p>"
+        elif not used:
             out += f"<p class='note'>⚠ {esc(tr('L’IA n’a cité aucun passage : vérifiez sa réponse.', 'The AI cited no passage: check its answer.'))}</p>"
         for n in used or range(1, min(3, len(rows)) + 1):
             r = rows[n - 1]
@@ -814,8 +837,8 @@ class AskMixin:
             except Exception:
                 near = ['', '', '']
             near = near if near[1] == r['text'] else ['', r['text'], '']        # fichier modifié depuis : seulement ce que l'IA a lu
-            link = f"<p>{self._book_btn('nb-open?' + urlencode({'p': r['rel']}), tr('Ouvrir le document', 'Open the document'), r['title'])}</p>" if r['rel'] else ''
-            out += (f"<details id='p{i}-{n}'><summary>{n}. {esc(r['title'])}</summary>" + (f"<p class='near'>…{esc(near[0][-250:])}</p>" if near[0] else '')
+            link = f"<p>{self._book_btn('nb-open?' + urlencode({'p': r['rel']}), tr('Ouvrir le document', 'Open the document'), r['title'])}</p>" if r['rel'] else f"<p><a href='{esc(r['url'])}'>{esc(tr('Ouvrir la page', 'Open the page'))}</a></p>" if r.get('url') else ''
+            out += (f"<details id='p{i}-{n}'><summary>{n}. {'🌐 ' if r.get('url') else ''}{esc(r['title'])}</summary>" + (f"<p class='near'>…{esc(near[0][-250:])}</p>" if near[0] else '')
                     + f"<p><mark>{esc(near[1])}</mark></p>" + (f"<p class='near'>{esc(near[2][:250])}…</p>" if near[2] else '') + link + '</details>')
         return out
 
@@ -853,7 +876,11 @@ class AskMixin:
         elif known:
             body.append(f"<div class='row'>{self._book_btn('studio-open?' + urlencode({'s': st['scope']}), tr('🎙 Créer un cours, un podcast, un plan…', '🎙 Create a lesson, a podcast, an outline…'))}</div>")
             hint = tr('Votre question sur ce projet', 'Your question about this project') if project else tr('Votre question', 'Your question')
+            ways = ''.join(f"<option value='{k}'{' selected' if k == (st.get('angle') or 'livre') else ''}>{esc(v)}</option>" for k, v in (
+                ('livre', tr('Seulement d’après le texte', 'Only from the text')), ('large', tr('Avec un regard extérieur', 'With a wider view')),
+                ('web', tr('Regard extérieur + recherche Web', 'Wider view + Web search'))))
             body.append(f"<form action='pb://action/nb-ask' method='get'><label for='nq' class='vh'>{esc(hint)}</label><textarea id='nq' name='q' rows='2' maxlength='1000' required placeholder='{esc(hint)}'></textarea>"
+                        f"<label for='nw'>{esc(tr('Répondre', 'Answer'))}</label><div class='row'><select id='nw' name='w'>{ways}</select></div>"
                         f"<div class='row'><button type='submit' class='btn main'>{esc(tr('Demander', 'Ask'))}</button>"
                         + (self._book_btn('nb-clear', tr('Effacer la discussion', 'Clear the conversation')) if talk else '')
                         + (self._book_btn('nb-save', tr('Garder dans le projet', 'Keep in the project')) if talk and project else '') + '</div></form>')
@@ -879,6 +906,8 @@ class AskMixin:
                             f"<button type='submit' class='btn'>{esc(tr('Créer', 'Create'))}</button></div></form>")
         note = tr('🌐 Vos questions et les passages utiles sont envoyés à OpenRouter. L’IA peut se tromper : touchez les numéros pour voir le passage exact.', '🌐 Your questions and the useful passages are sent to OpenRouter. The AI can be wrong: press the numbers to see the exact passage.') if far == 'openrouter' else tr('🖥 Vos questions et les passages utiles ne vont que sur votre serveur. L’IA peut se tromper : touchez les numéros pour voir le passage exact.', '🖥 Your questions and the useful passages only go to your server. The AI can be wrong: press the numbers to see the exact passage.') if far else tr('L’IA travaille sur cet ordinateur : rien n’est envoyé sur Internet. Elle peut se tromper : touchez les numéros pour voir le passage exact.', 'The AI works on this computer: nothing is sent to the Internet. It can be wrong: press the numbers to see the exact passage.')
         body.append(f"<p class='note'>{esc(note)}</p>")
+        if known:
+            body.append(f"<p class='note'>{esc(tr('Avec la recherche sur le Web, des mots-clés tirés de votre question et du texte sont envoyés à proappli.com, puis quelques pages trouvées sont lues sur leur site.', 'With the Web search, keywords taken from your question and the text are sent to proappli.com, then a few of the pages found are read on their sites.'))}</p>")
         self._books()
         self._book_flash, self._book_focus = st['flash'], st['focus']
         st['flash'] = st['focus'] = ''

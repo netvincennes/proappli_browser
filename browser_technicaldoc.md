@@ -342,6 +342,7 @@ python3 -m ui_linux.app
 - `ui_linux/ask_ui.py` : panneau partagé (GTK : mode « IA » de la barre latérale ; Qt : `QDockWidget`) et `pb://quiz?p=<fichier>`.
 - Sources : `documents/<projet>/sources/`. Créations : `documents/<projet>/ia/`, jamais relues comme sources.
 - « Analyser avec l'IA » (`nb-book?id=`, `_ask_book`) : `books.book_markdown` écrit le livre entier dans `sources/`, en plusieurs fichiers au-delà de 2,5 millions de caractères. L'en-tête `livre:` (début du SHA-256) retrouve le projet au clic suivant.
+- Regard extérieur (`core/outside.py`, choix « Répondre » de `nb-ask`, paramètre `w` : `livre`, `large`, `web`) : l'IA peut sortir du texte. Avec `web`, elle écrit deux recherches, envoyées à `websearch.php`, puis quatre pages au plus sont lues sur leur site (jamais une adresse locale, jamais depuis un onglet privé). Les pages suivent les passages dans la numérotation des sources. Le choix revient à `livre` au démarrage.
 - Discussions : `profiles/default/index/discussions.json`. Celle de « Cette page » n'est pas enregistrée ; rien n'est ajouté depuis un onglet privé.
 - Réponses de quiz : jamais de virgule dans une réponse, car Tabler coupe à chaque virgule.
 - `core/ai_choice.py` : modèles conseillés selon la mémoire, compte OpenRouter. Clé chiffrée par `secret_box` dans `profiles/default/openrouter.json`. `provider.data_collection=deny`, sauf pour les modèles gratuits (avertissement affiché). La recherche par le sens et les pages Livres, Texte et Mes fichiers restent locales.

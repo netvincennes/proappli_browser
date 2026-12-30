@@ -2,6 +2,10 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## À venir
+
+- **Carnet IA, regard extérieur :** pour une question sur un livre, un projet ou une page, choisissez « Seulement d'après le texte », « Avec un regard extérieur » ou « Regard extérieur + recherche Web ». L'IA distingue ce que dit l'auteur, ce qui est admis et ce qui est discuté, avec des liens vers les pages lues.
+
 ## macOS, version d'essai 8 (0.10.5) — 30 décembre 2026
 
 - Même code que Linux et Windows : fichiers `.epub` ouverts depuis le Finder, au choix.
