@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import urllib.parse
@@ -350,7 +351,7 @@ def _resolve_crowdbunker(ref: Dict[str, Any]) -> Dict[str, Any]:
         "version": 1,
         "ref": {"provider": "crowdbunker", "id": uid, "url": f"https://crowdbunker.com/v/{uid}"},
         "variants": variants,
-        "embedUrl": f"https://crowdbunker.com/v/{uid}?embed=1",
+        "embedUrl": f"https://crowdbunker.com/embed/{uid}?autoplay=1",     # /v/… refuse d’être affiché dans une autre page
         "thumbnail": thumb,
         "title": _norm_text(v.get("title")) or "CrowdBunker",
         "expiresAt": None,
@@ -471,6 +472,20 @@ def ffmpeg_available() -> bool:
     return bool(ffmpeg_path())
 
 
+def _crowdbunker_download(url: str) -> tuple[str, str]:
+    """(flux, titre) : le site refuse yt-dlp (403), qui sait en revanche enregistrer le flux DASH. ('', '') pour un autre site."""
+    u = urllib.parse.urlsplit(url)
+    if (u.hostname or '').removeprefix('www.') != 'crowdbunker.com' or not u.path.startswith('/v/'):
+        return '', ''
+    r = _resolve_crowdbunker({'id': u.path.split('/')[2]})
+    found = {v['mime']: v['url'] for v in r['variants']}
+    stream = found.get('application/dash+xml') or found.get('application/vnd.apple.mpegurl') or ''
+    if not stream.startswith('https://'):
+        raise RuntimeError("CrowdBunker ne donne pas de flux pour cette vidéo.")
+    title = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', ' ', r['title']).strip(' .')[:120] or 'CrowdBunker'
+    return stream, title
+
+
 def download_media(url: str, fmt: str = "mp4", out_dir: str = "", timeout: float = 1800.0) -> Dict[str, Any]:
     """Download a video/audio with yt-dlp. Returns {ok, path, message}."""
     url = _norm_text(url)
@@ -484,8 +499,9 @@ def download_media(url: str, fmt: str = "mp4", out_dir: str = "", timeout: float
     from pathlib import Path as _P
     out_dir = _norm_text(out_dir) or os.path.expanduser("~/Videos")
     _P(out_dir).mkdir(parents=True, exist_ok=True)
+    stream, title = _crowdbunker_download(url)
     args = [exe, "--encoding", "utf-8", "--no-playlist", "--no-warnings", "--print", "after_move:filepath",
-            "-o", str(_P(out_dir) / "%(title)s.%(ext)s")]
+            "-o", str(_P(out_dir) / ((title.replace("%", "%%") if stream else "%(title)s") + ".%(ext)s"))]
     ff = ffmpeg_path()
     if ff:
         args += ["--ffmpeg-location", str(_P(ff).parent)]
@@ -500,7 +516,7 @@ def download_media(url: str, fmt: str = "mp4", out_dir: str = "", timeout: float
         else:
             # No ffmpeg: only a progressive MP4 can be saved without merging.
             args += ["-f", "b[ext=mp4]/b"]
-    args.append(url)
+    args.append(stream or url)
     p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", timeout=timeout, creationflags=_FLAGS)
     out = (p.stdout or "").strip()
     err = (p.stderr or "").strip()

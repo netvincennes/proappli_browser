@@ -5,6 +5,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## Non publié
 
 - **Podcasts dans `pb://music` :** une centaine de podcasts connus classés par thème, recherche dans l'annuaire Apple Podcasts, ajout d'un flux RSS ou d'une page Apple Podcasts, liste des épisodes et lecture, avec ou sans abonnement. Les compteurs d'écoute placés devant l'adresse des épisodes sont retirés.
+- **Vidéos (`pb://videos`) :** l'image et le titre lisent maintenant tous les deux la vidéo dans le navigateur. Deux boutons clairs, « ▶ Lire ici » et « ↗ Ouvrir sur YouTube, CrowdBunker… » ; une vidéo illisible n'ouvre plus un onglet toute seule.
+- **CrowdBunker (`pb://videos`) :** sous Linux, la vidéo se lit maintenant dans la page (relais local) ; avant, le cadre restait noir. Sous Windows et Mac, le moteur ne lit pas ce format : un message propose de télécharger la vidéo. Le téléchargement MP4 ou MP3 depuis CrowdBunker, refusé à yt-dlp par le site, fonctionne de nouveau.
 - **Radios :** Radio Courtoisie (direct) rejoint la liste ; ses six rubriques sont dans les podcasts.
 - **Windows :** `yt-dlp` est maintenant installé avec le navigateur ; télécharger une vidéo n'affiche plus « yt-dlp n'est pas installé ».
 - **Linux :** le paquet recommande `gstreamer1.0-libav` et `gstreamer1.0-plugins-bad` (vidéos H.264 et son AAC, par exemple sur CrowdBunker), ainsi que `yt-dlp`.

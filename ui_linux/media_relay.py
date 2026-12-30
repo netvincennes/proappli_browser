@@ -1,9 +1,10 @@
-"""Relais pb-media:// (version Linux) : donne à hls.js les flux vidéo de YouTube, que YouTube réserve à ses propres pages.
+"""Relais pb-media:// (version Linux) : donne à hls.js les flux vidéo que YouTube et CrowdBunker réservent à leurs propres pages.
 
-Seules les pages vidéo du navigateur peuvent s'en servir (jeton secret), et seulement vers *.googlevideo.com.
+Seules les pages vidéo du navigateur peuvent s'en servir (jeton secret), et seulement vers les serveurs de HOSTS.
 """
 from __future__ import annotations
 
+import re
 import secrets
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +14,7 @@ from gi.repository import Gio, GLib, WebKit2
 
 SCHEME = 'pb-media'
 PAGE = 'pb://videos'
+HOSTS = ('.googlevideo.com', '.video-cdn.divulg.org')      # YouTube, CrowdBunker
 MAX = 64_000_000
 AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
 
@@ -20,7 +22,7 @@ AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) 
 def allowed(url: str) -> bool:
     try:
         p = urlsplit(url)
-        return p.scheme == 'https' and p.port in (None, 443) and (p.hostname or '').endswith('.googlevideo.com')
+        return p.scheme == 'https' and p.port in (None, 443) and (p.hostname or '').endswith(HOSTS)
     except ValueError:
         return False
 
@@ -54,11 +56,15 @@ class MediaRelay:
         if not secrets.compare_digest((q.get('k') or [''])[0].encode(), self.token.encode()) or not allowed(url):
             self._fail(request, 'refusé')
             return
-        self._pool.submit(self._fetch, request, url)
+        part = (q.get('r') or [''])[0]
+        self._pool.submit(self._fetch, request, url, part if re.fullmatch(r'bytes=\d+-\d+', part) else '')
 
-    def _fetch(self, request, url: str) -> None:
+    def _fetch(self, request, url: str, part: str = '') -> None:
         try:
-            with self._open(urllib.request.Request(url, headers={'User-Agent': AGENT}), timeout=20) as r:
+            head = {'User-Agent': AGENT, **({'Range': part} if part else {})}
+            with self._open(urllib.request.Request(url, headers=head), timeout=20) as r:
+                if part and r.status != 206:
+                    raise OSError('morceau refusé')
                 data, kind = r.read(MAX), r.headers.get('Content-Type') or 'application/octet-stream'
             GLib.idle_add(self._send, request, data, kind)
         except Exception as e:

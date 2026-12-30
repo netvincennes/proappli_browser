@@ -6437,7 +6437,14 @@ function pbDonateCopy(id){
         lbl_resolving = "Résolution du flux…" if lang != "en" else "Resolving stream…"
         lbl_no_stream = "Aucun flux exploitable retourné." if lang != "en" else "No playable stream returned."
         lbl_embed = "Pas de flux direct lisible. Ouvrir l’embed" if lang != "en" else "No direct playable stream. Open embed"
-        lbl_open_source = "Source" if lang != "en" else "Source"
+        lbl_no_decoder = ("Cette vidéo ne peut pas être lue ici. S’il manque un décodeur (Ubuntu, Debian), tapez dans un terminal : sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-bad, puis relancez le navigateur." if lang != "en"
+                          else "This video cannot play here. If a decoder is missing (Ubuntu, Debian), type in a terminal: sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-bad, then restart the browser.")
+        lbl_save_first = "Les vidéos CrowdBunker ne peuvent pas être lues dans cette version (Windows, Mac). Cliquez sur « ⬇ MP4 » ci-dessus pour enregistrer la vidéo et la regarder." if lang != "en" else "CrowdBunker videos cannot play in this version (Windows, Mac). Click “⬇ MP4” above to save the video and watch it."
+        lbl_play_here = "Lire ici" if lang != "en" else "Play here"
+        lbl_open_on = "Ouvrir sur " if lang != "en" else "Open on "
+        lbl_open_site = "Ouvrir le site de la vidéo" if lang != "en" else "Open the video’s website"
+        lbl_how = ("Cliquez sur l’image ou le titre d’une vidéo pour la lire ici. « ↗ Ouvrir sur… » ouvre son site dans un nouvel onglet." if lang != "en"
+                   else "Click a video’s picture or title to play it here. “↗ Open on…” opens its website in a new tab.")
         lbl_playing = "Lecture en cours (flux localement résolu)." if lang != "en" else "Playing (stream resolved locally)."
 
         # Subscriptions HTML
@@ -6524,7 +6531,10 @@ function pbDonateCopy(id){
             dl_links = ''
             if raw_u:
                 q_u = quote(raw_u, safe='')
+                site = {'youtube': 'YouTube', 'crowdbunker': 'CrowdBunker', 'odysee': 'Odysee', 'peertube': 'PeerTube'}.get(str(it.get('platform') or '').lower()) or urlsplit(raw_u).hostname or ''
                 dl_links = (
+                    f"<div class='v-row v-main'><button class='v-btn small primary' type='button' data-sub-url='{u}' data-sub-platform='{plat}' data-sub-title='{t}' aria-label='{html.escape(lbl_play_here)} : {t}'>▶ {html.escape(lbl_play_here)}</button>"
+                    f"<a class='v-btn small' href='{u}' target='_blank' rel='noopener noreferrer'>↗ {html.escape(lbl_open_on + site)}</a></div>"
                     f"<div class='v-row' style='margin-top:6px'>"
                     f"<a class='v-btn small' href='pb://action/videos-download?fmt=mp4&url={q_u}'>⬇ MP4</a>"
                     f"<a class='v-btn small' href='pb://action/videos-download?fmt=mp3&url={q_u}'>🎵 MP3</a>"
@@ -6532,8 +6542,8 @@ function pbDonateCopy(id){
                 )
             latest_html_items.append(f"""
             <div class='v-card sub-card'>
-              <button class='v-thumb-btn' type='button' data-sub-url='{u}' data-sub-platform='{plat}' data-sub-title='{t}'>{thumb_html}</button>
-              <div class='v-title'><a href='{u}' target='_blank' rel='noopener noreferrer'>{t}</a></div>
+              <button class='v-thumb-btn' type='button' data-sub-url='{u}' data-sub-platform='{plat}' data-sub-title='{t}' tabindex='-1' aria-hidden='true'>{thumb_html}</button>
+              <div class='v-title'><button class='v-name' type='button' data-sub-url='{u}' data-sub-platform='{plat}' data-sub-title='{t}' title='{t}'><span>{t}</span></button></div>
               <div class='v-meta'>{meta}</div>
               {dl_links}
             </div>""")
@@ -6578,9 +6588,13 @@ function pbDonateCopy(id){
 .v-thumb-btn{{display:block;padding:0;margin:0;border:0;background:none;width:100%;cursor:pointer;text-align:left}}
 .v-thumb{{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#0002;border:1px solid var(--border);display:block}}
 .v-thumb-placeholder{{display:flex;align-items:center;justify-content:center;color:#888;font-size:12px;aspect-ratio:16/9;border-radius:10px;background:#0002;border:1px solid var(--border)}}
-.v-title{{font-weight:700;margin:8px 0 4px 0;font-size:14px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.7em}}
-.v-title a{{color:inherit;text-decoration:none}}
-.v-title a:hover{{text-decoration:underline}}
+.v-title{{font-weight:700;margin:8px 0 4px 0;font-size:14px;line-height:1.35;min-height:2.7em}}
+.v-name span{{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}}
+.v-name{{border:0;background:none;padding:0;margin:0;color:inherit;font:inherit;text-align:left;cursor:pointer}}
+.v-name:hover{{text-decoration:underline}}
+.v-main{{margin-top:8px}}
+.v-thumb-btn{{position:relative}}
+.v-thumb-btn::after{{content:'▶';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:46px;height:46px;line-height:46px;text-align:center;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:20px}}
 .v-meta{{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 .v-search-row{{gap:10px}}
 .v-search-row .v-input{{flex:1;min-width:220px}}
@@ -6665,6 +6679,7 @@ pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:
     <div class='v-row' style='justify-content:space-between;margin-bottom:8px'>
       <h2 style='margin:0' id='player-title-wrap'><span id='player-title'>{html.escape(lbl_player)}</span></h2>
       <div class='v-row'>
+        <a class='v-btn small' id='btn-open-site' target='_blank' rel='noopener noreferrer' hidden></a>
         <button class='v-btn small' id='btn-fullscreen' type='button'>{html.escape(lbl_fullscreen)}</button>
         <button class='v-btn small' type='button' onclick="pbDownload('mp4')">⬇ MP4</button>
         <button class='v-btn small' type='button' onclick="pbDownload('mp3')">🎵 MP3</button>
@@ -6679,6 +6694,7 @@ pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:
     <p class='v-muted' id='player-meta'></p>
   </div>
   <h2 id='results-title'>{html.escape(lbl_results)}</h2>
+  <p class='v-muted'>{html.escape(lbl_how)}</p>
   <div id='results' class='v-results'></div>
 </div>
 
@@ -6742,7 +6758,19 @@ const qEl = document.getElementById('q');
 const playerWrap = document.getElementById('player-wrap');
 const player = document.getElementById('player');
 const playerTitle = document.getElementById('player-title');
-const playerTitleWrap = document.getElementById('player-title-wrap');
+const playerBox = document.getElementById('player-box');
+const siteLink = document.getElementById('btn-open-site');
+function siteName(url, provider) {{
+  const known = {{youtube:'YouTube', crowdbunker:'CrowdBunker', odysee:'Odysee', peertube:'PeerTube'}}[String(provider||'').toLowerCase()];
+  if (known) return known;
+  try {{ return new URL(url).hostname.replace(/^www[.]/, ''); }} catch (e) {{ return ''; }}
+}}
+function showSite(url, provider) {{
+  siteLink.hidden = !/^https?:/i.test(url || '');
+  if (siteLink.hidden) {{ siteLink.removeAttribute('href'); return; }}
+  siteLink.href = url;
+  siteLink.textContent = '↗ ' + {json.dumps(lbl_open_on)} + siteName(url, provider);
+}}
 const playerMeta = document.getElementById('player-meta');
 let currentSourceUrl = '';
 function pbDownload(fmt) {{
@@ -6808,8 +6836,7 @@ function closePlayer() {{
   hideEmbed();
   playerWrap.classList.remove('active');
   playerTitle.textContent = {json.dumps(lbl_player)};
-  playerTitleWrap.onclick = null;
-  playerTitleWrap.style.cursor = '';
+  showSite('');
   playerMeta.textContent = '';
 }}
 function syncFullscreenUi() {{
@@ -6885,18 +6912,19 @@ function renderResults(items) {{
     const refJson = esc(JSON.stringify(it.ref || {{}}));
     const subUrl = subscribeUrlForItem(it);
     const subBtn = subUrl ? `<a class="v-btn small" href="${{esc(subUrl)}}">{'S’abonner' if lang!='en' else 'Subscribe'}</a>` : '';
-    const sourceLink = it.url ? `<a class="v-btn small" href="${{esc(it.url)}}" target="_blank" rel="noopener noreferrer">{html.escape(lbl_open_source)}</a>` : '';
+    const play = `data-play-ref="${{refJson}}" data-title="${{esc(it.title||'')}}" data-source-url="${{esc(it.url||'')}}"`;
+    const sourceLink = it.url ? `<a class="v-btn small" href="${{esc(it.url)}}" target="_blank" rel="noopener noreferrer">↗ {html.escape(lbl_open_on)}${{esc(siteName(it.url, it.provider))}}</a>` : '';
     const dlLinks = it.url ? `<a class="v-btn small" href="pb://action/videos-download?fmt=mp4&url=${{encodeURIComponent(it.url)}}">⬇ MP4</a><a class="v-btn small" href="pb://action/videos-download?fmt=mp3&url=${{encodeURIComponent(it.url)}}">🎵 MP3</a>` : '';
     card.innerHTML = `
-      <button class="v-thumb-btn" type="button" data-play-ref="${{refJson}}" data-title="${{esc(it.title||'')}}" data-source-url="${{esc(it.url||'')}}">
+      <button class="v-thumb-btn" type="button" ${{play}} tabindex="-1" aria-hidden="true">
         ${{it.thumbnail ? `<img class="v-thumb" src="${{esc(it.thumbnail)}}" loading="lazy" alt="">` : `<div class="v-thumb-placeholder">PeerTube</div>`}}
       </button>
-      <div class="v-title"><a href="${{esc(it.url||'#')}}" target="_blank" rel="noopener noreferrer">${{esc(it.title||'(sans titre)')}}</a></div>
+      <div class="v-title"><button class="v-name" type="button" ${{play}} title="${{esc(it.title||'')}}"><span>${{esc(it.title||'(sans titre)')}}</span></button></div>
       <div class="v-meta">${{esc(meta)}}</div>
-      <div class="v-row" style="margin-top:8px">${{subBtn}}${{sourceLink}}${{dlLinks}}</div>
+      <div class="v-row v-main"><button class="v-btn small primary" type="button" ${{play}} aria-label="{html.escape(lbl_play_here)} : ${{esc(it.title||'')}}">▶ {html.escape(lbl_play_here)}</button>${{sourceLink}}</div>
+      <div class="v-row" style="margin-top:6px">${{subBtn}}${{dlLinks}}</div>
     `;
-    const playBtn = card.querySelector('[data-play-ref]');
-    if (playBtn) {{
+    for (const playBtn of card.querySelectorAll('[data-play-ref]')) {{
       playBtn.addEventListener('click', async () => {{
         const ref = JSON.parse(playBtn.getAttribute('data-play-ref') || '{{}}');
         await playRef(ref, playBtn.getAttribute('data-title') || '', playBtn.getAttribute('data-source-url') || '');
@@ -6904,6 +6932,13 @@ function renderResults(items) {{
     }}
     resultsEl.appendChild(card);
   }}
+}}
+
+function noDecoder(src) {{
+  const why = {json.dumps(lbl_no_decoder)};
+  playerMeta.innerHTML = esc(why) + (src ? ' <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + {json.dumps(lbl_open_site)} + '</a>' : '');
+  setStatus(why);
+  playerWrap.scrollIntoView({{behavior:'smooth', block:'start'}});
 }}
 
 async function playRef(ref, title, sourceUrl) {{
@@ -6917,22 +6952,24 @@ async function playRef(ref, title, sourceUrl) {{
     dropHls();
     player.removeAttribute('src');
     player.load();
-    if (sourceUrl) {{
-      playerTitleWrap.style.cursor = 'pointer';
-      playerTitleWrap.title = sourceUrl;
-      playerTitleWrap.onclick = () => window.open(sourceUrl, '_blank', 'noopener');
-    }} else {{
-      playerTitleWrap.onclick = null;
-      playerTitleWrap.style.cursor = '';
-      playerTitleWrap.title = '';
-    }}
+    showSite(sourceUrl, ref && ref.provider);
+    playerBox.hidden = false;
     const res = await PBV.send('resolve_stream', {{ ref, quality: 'best' }});
-    if (res && res.sourceUrl) currentSourceUrl = res.sourceUrl;
+    if (res && res.sourceUrl) {{ currentSourceUrl = res.sourceUrl; showSite(res.sourceUrl, ref && ref.provider); }}
     const variants = (res.variants || []).filter(v => v && v.url);
     const relay = {json.dumps(relay)};
-    const hls = !!(relay && ref && ref.provider === 'youtube' && window.Hls && Hls.isSupported());
+    const hls = !!(relay && ref && (ref.provider === 'youtube' || ref.provider === 'crowdbunker') && window.Hls && Hls.isSupported());
+    // Sous Linux, le lecteur /embed de CrowdBunker arrête la page (WebKitGTK) : lecture par le relais, sinon un message.
+    if (relay && ref && ref.provider === 'crowdbunker') res.embedUrl = '';
     const playable = variants.filter(v => /mp4|webm|ogg/i.test(String(v.mime||'')) || (hls && /mpegurl/i.test(String(v.mime||''))));
     if (hls) playable.sort((a, b) => /mpegurl/i.test(b.mime) - /mpegurl/i.test(a.mime));
+    if ({json.dumps(type(self)._ui_tv_play is not TvMixin._ui_tv_play)} && ref && ref.provider === 'crowdbunker' && !player.canPlayType('video/mp4; codecs="avc1.640015"')) {{
+      playerMeta.textContent = {json.dumps(lbl_save_first)};
+      setStatus({json.dumps(lbl_save_first)});
+      playerBox.hidden = true;
+      playerWrap.scrollIntoView({{behavior:'smooth', block:'start'}});
+      return;
+    }}
     if (!playable.length) {{
       // Prefer an embedded player (YouTube, Odysee, CrowdBunker) over a failed HLS attempt.
       if (res.embedUrl) {{
@@ -6943,37 +6980,34 @@ async function playRef(ref, title, sourceUrl) {{
         return;
       }}
       const src = res.sourceUrl || sourceUrl || '';
-      const provider = String((ref && ref.provider) || '');
-      if (provider === 'youtube' || /youtube[.]com|youtu[.]be/.test(src)) {{
-        if (src) window.open(src, '_blank', 'noopener');
-        playerWrap.classList.remove('active');
-        hideEmbed();
-        playerMeta.textContent = '';
-        setStatus({json.dumps('Ouvert dans un nouvel onglet.' if lang!='en' else 'Opened in a new tab.')});
-        return;
-      }}
+      if (relay && ref && ref.provider === 'crowdbunker' && variants.length) {{ noDecoder(src); return; }}
       playerMeta.innerHTML = {json.dumps(lbl_no_stream)}
-        + (src ? ' <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + {json.dumps('Ouvrir la source' if lang!='en' else 'Open source')} + '</a>' : '');
+        + (src ? ' <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + {json.dumps(lbl_open_site)} + '</a>' : '');
       setStatus({json.dumps(lbl_no_stream)});
       return;
     }}
     hideEmbed();
-    const chosen = (ref && ref.provider === 'youtube') ? playable[0] : playable.find(v => /mp4/i.test(String(v.mime||''))) || playable[0];
+    const chosen = hls ? playable[0] : playable.find(v => /mp4/i.test(String(v.mime||''))) || playable[0];
     player.onerror = () => {{
       if (!player.getAttribute('src')) return;
       if (res.embedUrl) {{ showEmbed(res.embedUrl); return; }}
       const src = res.sourceUrl || sourceUrl || '';
       playerMeta.innerHTML = {json.dumps('Lecture impossible dans l’aperçu.' if lang!='en' else 'Cannot play in the preview.')}
-        + (src ? ' <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + {json.dumps('Ouvrir la source' if lang!='en' else 'Open source')} + '</a>' : '');
+        + (src ? ' <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + {json.dumps(lbl_open_site)} + '</a>' : '');
       setStatus({json.dumps('Lecture impossible dans l’aperçu.' if lang!='en' else 'Cannot play in the preview.')});
     }};
     if (hls && /mpegurl/i.test(chosen.mime)) {{
-      const h = hlsPlayer = new Hls({{ xhrSetup: (x, u) => x.open('GET', relay + encodeURIComponent(u), true) }});
+      const h = hlsPlayer = new Hls({{ xhrSetup: (x, u) => {{
+        const at = relay + encodeURIComponent(u), set = x.setRequestHeader.bind(x);
+        x.open('GET', at, true);
+        x.setRequestHeader = (k, v) => k === 'Range' ? x.open('GET', at + '&r=' + encodeURIComponent(v), true) : set(k, v);
+      }} }});
       let again = 1;
       h.on(Hls.Events.ERROR, (e, d) => {{
         if (h !== hlsPlayer || !d.fatal) return;
         if (d.type === Hls.ErrorTypes.MEDIA_ERROR && again--) h.recoverMediaError();
         else if (res.embedUrl) showEmbed(res.embedUrl);
+        else {{ dropHls(); noDecoder(res.sourceUrl || sourceUrl || ''); }}
       }});
       h.loadSource(chosen.url);
       h.attachMedia(player);

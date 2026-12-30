@@ -41,6 +41,14 @@ class YtDlp(unittest.TestCase):
             with mock.patch.object(videos, '_which', lambda cmd: ''), mock.patch.object(sys, 'platform', system), self.assertRaisesRegex(RuntimeError, text):
                 videos.download_media('https://x.fr/v', 'mp4', str(self.dir))
 
+    def test_crowdbunker(self):
+        got = {'title': 'A/B : 100 % « é » ?', 'variants': [{'mime': 'application/vnd.apple.mpegurl', 'url': 'https://m/x.m3u8'}, {'mime': 'application/dash+xml', 'url': 'https://m/x.mpd'}]}
+        with mock.patch.object(videos, '_resolve_crowdbunker', return_value=got) as ask:
+            self.assertEqual(videos._crowdbunker_download('https://crowdbunker.com/v/abc?t=1'), ('https://m/x.mpd', 'A B   100 % « é »'))
+            ask.assert_called_once_with({'id': 'abc'})
+            for other in ('https://www.youtube.com/watch?v=x', 'https://crowdbunker.com/@Nom', 'https://crowdbunker.com.evil.fr/v/abc'):
+                self.assertEqual(videos._crowdbunker_download(other), ('', ''))
+
 
 if __name__ == '__main__':
     unittest.main()
