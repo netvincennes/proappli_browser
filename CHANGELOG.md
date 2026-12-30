@@ -2,7 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## Non publié
+## macOS, version d'essai 7 (0.10.4) — 30 décembre 2026
+
+- Même code que Linux et Windows : podcasts, boutons clairs des vidéos, téléchargement depuis CrowdBunker.
+- Pas encore essayé à la main sur un vrai Mac.
+
+## 0.10.4-beta — 2026-12-30
 
 - **Podcasts dans `pb://music` :** une centaine de podcasts connus classés par thème, recherche dans l'annuaire Apple Podcasts, ajout d'un flux RSS ou d'une page Apple Podcasts, liste des épisodes et lecture, avec ou sans abonnement. Les compteurs d'écoute placés devant l'adresse des épisodes sont retirés.
 - **Vidéos (`pb://videos`) :** l'image et le titre lisent maintenant tous les deux la vidéo dans le navigateur. Deux boutons clairs, « ▶ Lire ici » et « ↗ Ouvrir sur YouTube, CrowdBunker… » ; une vidéo illisible n'ouvre plus un onglet toute seule.
