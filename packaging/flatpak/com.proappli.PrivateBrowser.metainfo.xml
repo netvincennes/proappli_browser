@@ -19,6 +19,7 @@
   <provides>
     <mediatype>text/html</mediatype>
     <mediatype>application/pdf</mediatype>
+    <mediatype>application/epub+zip</mediatype>
   </provides>
   <releases>
     <release version="0.4.1" date="2026-12-21"/>

@@ -7,8 +7,8 @@ Windows : l'installeur déclare le navigateur dans le registre de l'utilisateur 
 RegisteredApplications). Depuis Windows 10, un programme n'a pas le droit de se choisir lui-même :
 on ouvre la page « Applications par défaut » sur Private Browser et c'est l'utilisateur qui valide.
 
-Les PDF sont un choix séparé (make_pdf_default) : choisir le navigateur par défaut ne change pas
-le lecteur PDF.
+Les PDF et les livres EPUB sont des choix séparés (make_pdf_default, make_epub_default) : choisir le
+navigateur par défaut ne change ni l'un ni l'autre.
 """
 from __future__ import annotations
 
@@ -26,7 +26,10 @@ WIN_APP_NAME = 'Private Browser'          # nom sous HKCU\Software\RegisteredApp
 WIN_PROGID_URL = 'PrivateBrowserURL'
 WIN_PROGID_HTML = 'PrivateBrowserHTML'
 WIN_PROGID_PDF = 'PrivateBrowserPDF'
+WIN_PROGID_EPUB = 'PrivateBrowserEPUB'
 PDF_TYPE = 'application/pdf'
+EPUB_TYPE = 'application/epub+zip'
+MAC_EPUB = 'org.idpf.epub-container'
 
 
 def _run(cmd: List[str], timeout: float = 10.0) -> Tuple[int, str]:
@@ -66,28 +69,34 @@ def linux_status() -> dict:
         if rc == 0:
             st['html'] = out.strip()
     st['is_default'] = st['browser'] == DESKTOP_ID and st['html'] in ('', DESKTOP_ID)
-    st['pdf'] = ''
-    if shutil.which('xdg-mime'):
-        rc, out = _run(['xdg-mime', 'query', 'default', PDF_TYPE])
-        if rc == 0:
-            st['pdf'] = out.strip()
-    st['pdf_default'] = st['pdf'] == DESKTOP_ID
+    for key, mime in (('pdf', PDF_TYPE), ('epub', EPUB_TYPE)):
+        rc, out = _run(['xdg-mime', 'query', 'default', mime]) if shutil.which('xdg-mime') else (1, '')
+        st[key] = out.strip() if rc == 0 else ''
+        st[key + '_default'] = st[key] == DESKTOP_ID
     return st
 
 
-def linux_set_pdf_default() -> Tuple[bool, str]:
-    """Choisit Private Browser pour ouvrir les fichiers PDF."""
+def _linux_set_type(mime: str, key: str, reader: str, files: str) -> Tuple[bool, str]:
     if in_flatpak():
         return False, FLATPAK_HINT
     if linux_desktop_file() is None:
         return False, ("Private Browser n'est pas installé par un paquet (.deb ou .rpm) : "
-                       "le système ne le connaît pas encore comme lecteur PDF.")
+                       f"le système ne le connaît pas encore comme {reader}.")
     if not shutil.which('xdg-mime'):
         return False, "Les outils xdg-utils sont absents : installez le paquet xdg-utils."
-    rc, out = _run(['xdg-mime', 'default', DESKTOP_ID, PDF_TYPE])
-    if linux_status().get('pdf_default'):
-        return True, "Private Browser ouvre maintenant les fichiers PDF."
+    rc, out = _run(['xdg-mime', 'default', DESKTOP_ID, mime])
+    if linux_status().get(key):
+        return True, f"Private Browser ouvre maintenant les {files}."
     return False, "Le choix n'a pas pu être enregistré." + (f'\nxdg-mime : {out}' if rc != 0 and out else '')
+
+
+def linux_set_pdf_default() -> Tuple[bool, str]:
+    """Choisit Private Browser pour ouvrir les fichiers PDF."""
+    return _linux_set_type(PDF_TYPE, 'pdf_default', 'lecteur PDF', 'fichiers PDF')
+
+
+def linux_set_epub_default() -> Tuple[bool, str]:
+    return _linux_set_type(EPUB_TYPE, 'epub_default', 'lecteur de livres EPUB', 'livres EPUB')
 
 
 def in_flatpak() -> bool:
@@ -145,7 +154,8 @@ def windows_status() -> dict:
     https = _win_read(r'Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice', 'ProgId')
     html = _win_read(r'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.html\UserChoice', 'ProgId')
     pdf = _win_read(r'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\UserChoice', 'ProgId')
-    return {'installed': registered, 'https': https or '', 'html': html or '', 'pdf': pdf or '',
+    epub = _win_read(r'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.epub\UserChoice', 'ProgId')
+    return {'epub': epub or '', 'epub_default': epub == WIN_PROGID_EPUB, 'installed': registered, 'https': https or '', 'html': html or '', 'pdf': pdf or '',
             'is_default': https == WIN_PROGID_URL, 'pdf_default': pdf == WIN_PROGID_PDF}
 
 
@@ -179,7 +189,8 @@ def mac_status() -> dict:
     from core import macos
     me = macos.BUNDLE_ID.lower()
     https, pdf = macos.default_app('https'), macos.default_app('com.adobe.pdf')
-    return {'installed': _mac_installed(), 'https': https, 'pdf': pdf,
+    epub = macos.default_app(MAC_EPUB)
+    return {'epub': epub, 'epub_default': epub.lower() == me, 'installed': _mac_installed(), 'https': https, 'pdf': pdf,
             'is_default': https.lower() == me, 'pdf_default': pdf.lower() == me}
 
 
@@ -197,6 +208,14 @@ def mac_set_pdf_default() -> Tuple[bool, str]:
     if _mac_installed() and macos.ask_default('com.adobe.pdf') and mac_status()['pdf_default']:
         return True, "Private Browser ouvre maintenant vos fichiers PDF."
     return False, ("Dans le Finder : clic droit sur un PDF › Lire les informations › Ouvrir avec › Private Browser, "
+                   "puis « Tout modifier ».")
+
+
+def mac_set_epub_default() -> Tuple[bool, str]:
+    from core import macos
+    if _mac_installed() and macos.ask_default(MAC_EPUB) and mac_status()['epub_default']:
+        return True, "Private Browser ouvre maintenant vos livres EPUB."
+    return False, ("Dans le Finder : clic droit sur un fichier .epub › Lire les informations › Ouvrir avec › Private Browser, "
                    "puis « Tout modifier ».")
 
 
@@ -222,3 +241,13 @@ def make_pdf_default() -> Tuple[bool, str]:
     if sys.platform == 'darwin':
         return mac_set_pdf_default()
     return linux_set_pdf_default()
+
+
+def make_epub_default() -> Tuple[bool, str]:
+    """Livres EPUB : même principe que les PDF."""
+    if os.name == 'nt':
+        ok, msg = windows_open_settings()
+        return ok, ("Dans la fenêtre de Windows, choisissez Private Browser pour .epub." if ok else msg)
+    if sys.platform == 'darwin':
+        return mac_set_epub_default()
+    return linux_set_epub_default()

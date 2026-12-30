@@ -141,6 +141,7 @@ jobs:
           if ((Get-ItemProperty "$caps\URLAssociations").https -ne 'PrivateBrowserURL') { throw "URLAssociations https absent" }
           if ((Get-ItemProperty "$caps\FileAssociations").'.html' -ne 'PrivateBrowserHTML') { throw "FileAssociations .html absent" }
           if ((Get-ItemProperty "$caps\FileAssociations").'.pdf' -ne 'PrivateBrowserPDF') { throw "FileAssociations .pdf absent" }
+          if ((Get-ItemProperty "$caps\FileAssociations").'.epub' -ne 'PrivateBrowserEPUB') { throw "FileAssociations .epub absent" }
           python -c "from core import default_browser as d; s = d.windows_status(); print(s); assert s['installed'], s"
           if ($LASTEXITCODE -ne 0) { throw "core.default_browser ne voit pas la déclaration" }
           # La commande enregistrée pour les liens doit lancer le navigateur avec l'adresse.
@@ -176,6 +177,7 @@ jobs:
           if (Test-Path 'HKCU:\Software\Clients\StartMenuInternet\PrivateBrowser') { throw "déclaration du navigateur non retirée" }
           if (Test-Path 'HKCU:\Software\Classes\PrivateBrowserURL') { throw "type PrivateBrowserURL non retiré" }
           if (Test-Path 'HKCU:\Software\Classes\PrivateBrowserPDF') { throw "type PrivateBrowserPDF non retiré" }
+          if (Test-Path 'HKCU:\Software\Classes\PrivateBrowserEPUB') { throw "type PrivateBrowserEPUB non retiré" }
           Write-Host "Désinstallation OK"
           # « Pour tous les utilisateurs » : Program Files, puis mise à jour au même endroit et désinstallation.
           $all = "$env:ProgramFiles\PrivateBrowser"

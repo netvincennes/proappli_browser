@@ -79,9 +79,11 @@ def _which(cmd: str) -> str:
 
 
 def ytdlp_path() -> str:
-    """yt-dlp : celui de l'utilisateur (souvent plus récent), puis celui livré avec l'application (Windows, Mac), puis celui du système."""
+    """yt-dlp : celui mis à jour par le navigateur, celui de l'utilisateur (souvent plus récent), puis celui livré avec l'application (Windows, Mac), puis celui du système."""
     import os
-    own = [os.path.expanduser('~/.local/bin/yt-dlp'), os.path.expanduser('~/.local/bin/yt_dlp')]
+    from core import ytdlp_update
+    own = [str(ytdlp_update.own_path())] if ytdlp_update.possible() else []     # mis à jour depuis pb://videos
+    own += [os.path.expanduser('~/.local/bin/yt-dlp'), os.path.expanduser('~/.local/bin/yt_dlp')]
     if getattr(sys, 'frozen', False):
         own.append(str(Path(sys.executable).parent / ('yt-dlp.exe' if os.name == 'nt' else 'yt-dlp')))
     for cand in own:
@@ -630,7 +632,11 @@ def _resolve_youtube(ref: Dict[str, Any]) -> Dict[str, Any]:
             variants.append({"url": master, "mime": "application/vnd.apple.mpegurl", "quality": ""})
     except Exception as e:
         note = f"Résolution yt-dlp indisponible: {e}"
+    # Un yt-dlp ancien ne reçoit plus le flux HLS de YouTube : la page propose alors de le mettre à jour.
+    from core import ytdlp_update
+    outdated = ytdlp_update.possible() and not any('mpegurl' in v['mime'] for v in variants) and ytdlp_update.is_old(ytdlp_update.version(ytdlp_path() or 'yt-dlp'))
     return {
+        "ytdlpOld": outdated,
         "version": 1,
         "ref": {"provider": "youtube", "id": vid, "url": url},
         "variants": variants,

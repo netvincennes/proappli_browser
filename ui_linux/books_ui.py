@@ -12,6 +12,7 @@ import tempfile
 import threading
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import url2pathname
 
 from gi.repository import GLib
 
@@ -430,6 +431,21 @@ class BooksMixin:
         GLib.idle_add(lambda: self.new_tab(self._book_link(it)) and False)      # s'ouvre comme un PDF
         return True
 
+    def books_open_target(self, url) -> bool:
+        """Livre ouvert depuis le système (double-clic sur un .epub) : ajouté à la bibliothèque, puis affiché."""
+        u = urlsplit(str(url or ''))
+        if u.scheme.lower() != 'file' or u.netloc not in ('', 'localhost') or not u.path.lower().endswith('.epub'):
+            return False
+        try:
+            link = self._book_link(self._books().add_file(url2pathname(u.path)))
+            self.files_refresh_index()
+        except (BookError, OSError) as e:
+            why = str(e)
+            GLib.idle_add(lambda: self._message(_t(self._effective_lang(), 'Livres', 'Books'), why) and False)
+            link = 'pb://books'
+        self.new_tab(link)
+        return True
+
     def books_open_file(self, path) -> None:
         try:
             self.new_tab(self._book_link(self._books().add_file(path)))
@@ -631,6 +647,8 @@ class BooksMixin:
         elif action == 'book-auto':
             lib.set_prefs({'auto_epub': not lib.prefs['auto_epub']})
             self._books_reload(tr('Réglage enregistré.', 'Setting saved.'), 'b-auto')
+        elif action == 'book-default':
+            self._default_epub_dialog()
         elif action == 'book-print':
             self._print_page()
         elif action == 'book-stop':
@@ -852,6 +870,8 @@ class BooksMixin:
             f"<p>{esc(tr('Quand je clique sur un fichier EPUB, l’ajouter ici et l’ouvrir :', 'When I click an EPUB file, add it here and open it:'))} "
             f"<strong>{esc(tr('oui', 'yes') if lib.prefs['auto_epub'] else tr('non', 'no'))}</strong> "
             f"{self._book_btn('book-auto', tr('Changer', 'Change'), tr('ajout automatique', 'automatic adding'), ident='b-auto')}</p>"
+            f"<p>{esc(tr('Vos fichiers .epub peuvent aussi s’ouvrir ici par un double-clic :', 'Your .epub files can also open here with a double-click:'))} "
+            f"{self._book_btn('book-default', tr('Lire les EPUB avec Private Browser', 'Read EPUB files with Private Browser'), '', ident='b-default')}</p>"
             f"<p class='note'>{esc(tr('Vos livres restent sur cet ordinateur. Un fichier protégé par un verrou numérique (DRM) ne peut pas être lu ici.', 'Your books stay on this computer. DRM-protected files cannot be read here.'))}</p></section>")
         sites = 'Sci-Hub, Library Genesis, Anna’s Archive, UbuWeb'
         body.append(f"<p class='note' id='not-related' style='text-align:center'>{esc(tr(f'Sans lien avec {sites} ou The Pirate Bay.', f'Not related to {sites}, or The Pirate Bay.'))}</p>")

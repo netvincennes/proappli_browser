@@ -1274,7 +1274,7 @@ class MainWindow(QMainWindow):
         if start_urls:
             # Lancé avec des liens ou des fichiers (navigateur par défaut, double-clic sur un .html…).
             for u in start_urls:
-                self.new_tab(u)
+                self.host.books_open_target(u) or self.new_tab(u)
         else:
             self.new_tab(self.host.settings.home_url or 'pb://home')
             if self.host.files_first_run():
@@ -1283,7 +1283,7 @@ class MainWindow(QMainWindow):
     def open_from_launcher(self, targets: list[str]) -> None:
         """Adresses transmises par une autre copie du programme : nouveaux onglets dans cette fenêtre."""
         for u in (targets or [self.host.settings.home_url or 'pb://home']):
-            self.new_tab(u)
+            self.host.books_open_target(u) or self.new_tab(u)
         if self.isMinimized():
             self.showNormal()
         self.raise_()

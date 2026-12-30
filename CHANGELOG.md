@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## Non publié
+
+- **Livres EPUB :** Private Browser peut ouvrir les fichiers `.epub` par un double-clic. Rien ne change sans votre accord : Paramètres › « Lire les livres EPUB avec Private Browser », ou le bouton de `pb://books`.
+- **YouTube (`pb://videos`, Linux) :** quand le yt-dlp du système est trop ancien, YouTube refuse les vidéos et le cadre restait blanc. Un bouton propose maintenant de mettre yt-dlp à jour pour le navigateur seul (fichier officiel, somme SHA-256 contrôlée).
+
 ## macOS, version d'essai 7 (0.10.4) — 30 décembre 2026
 
 - Même code que Linux et Windows : podcasts, boutons clairs des vidéos, téléchargement depuis CrowdBunker.

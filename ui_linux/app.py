@@ -3110,7 +3110,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, ImagesMixin, NewsSearch
         if start_urls:
             # Lancé avec des liens ou des fichiers (navigateur par défaut, double-clic sur un .html…).
             for u in start_urls:
-                self.new_tab(u)
+                self.books_open_target(u) or self.new_tab(u)
         else:
             self.new_tab(start_url)
             if start_url != "pb://welcome" and self.files_first_run():
@@ -3121,7 +3121,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, ImagesMixin, NewsSearch
     def open_from_launcher(self, targets):
         """Adresses transmises par une autre copie du programme : nouveaux onglets dans cette fenêtre."""
         for u in (targets or [self.settings.home_url]):
-            self.new_tab(u)
+            self.books_open_target(u) or self.new_tab(u)
         try:
             self.deiconify()
         except Exception:
@@ -3165,6 +3165,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, ImagesMixin, NewsSearch
             'search_videos': 'video.search',
             'resolve_stream': 'video.stream',
             'video_detail': 'video.detail',
+            'update_ytdlp': 'video.update_ytdlp',
             'media_support': 'video.media_support',
             'save_sources': 'video.set_sources',
             'get_sources': 'video.get_sources',
@@ -3183,6 +3184,9 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, ImagesMixin, NewsSearch
         if method == 'video.stream':
             ref = params.get('ref') or {}
             return pv.resolve_stream(ref)
+        if method == 'video.update_ytdlp':
+            from core import ytdlp_update
+            return {"version": version, "ok": True, "ytdlp": ytdlp_update.install()}
         if method in ('video.get_sources', 'video.set_sources'):
             allowed = ['youtube', 'crowdbunker', 'odysee', 'peertube']
             current = [s for s in (getattr(self.settings, 'video_sources', None) or []) if s in allowed]
@@ -4756,6 +4760,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, ImagesMixin, NewsSearch
         add_item(m_settings, "Choisir le moteur de recherche", self._choose_search_engine)
         add_item(m_settings, "Navigateur par défaut (liens et fichiers HTML)...", self._default_browser_dialog)
         add_item(m_settings, "Lire les PDF avec Private Browser...", self._default_pdf_dialog)
+        add_item(m_settings, "Lire les livres EPUB avec Private Browser...", self._default_epub_dialog)
         add_item(m_settings, "Choisir le résolveur DNS (DoH)", self._choose_dns_resolver)
         add_item(m_settings, "Nettoyer les données à la fermeture (on/off)", self._toggle_clean_on_exit)
         # Expérimental, GTK seulement : absent de la version Qt (Windows, macOS).
@@ -4937,6 +4942,19 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, ImagesMixin, NewsSearch
                 self._message(title, "Private Browser ouvre déjà vos fichiers PDF.")
                 return
             ok, msg = dfb.make_pdf_default()
+        except Exception as e:
+            ok, msg = False, f"Erreur : {e}"
+        self._message(title, msg)
+
+    def _default_epub_dialog(self):
+        """Paramètres › Lire les livres EPUB avec Private Browser (choix séparé, jamais imposé)."""
+        from core import default_browser as dfb
+        title = self._tf("Livres EPUB", "EPUB books")
+        try:
+            if dfb.status().get('epub_default'):
+                self._message(title, self._tf("Private Browser ouvre déjà vos livres EPUB.", "Private Browser already opens your EPUB books."))
+                return
+            ok, msg = dfb.make_epub_default()
         except Exception as e:
             ok, msg = False, f"Erreur : {e}"
         self._message(title, msg)
@@ -6440,6 +6458,10 @@ function pbDonateCopy(id){
         lbl_no_decoder = ("Cette vidéo ne peut pas être lue ici. S’il manque un décodeur (Ubuntu, Debian), tapez dans un terminal : sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-bad, puis relancez le navigateur." if lang != "en"
                           else "This video cannot play here. If a decoder is missing (Ubuntu, Debian), type in a terminal: sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-bad, then restart the browser.")
         lbl_save_first = "Les vidéos CrowdBunker ne peuvent pas être lues dans cette version (Windows, Mac). Cliquez sur « ⬇ MP4 » ci-dessus pour enregistrer la vidéo et la regarder." if lang != "en" else "CrowdBunker videos cannot play in this version (Windows, Mac). Click “⬇ MP4” above to save the video and watch it."
+        lbl_yt_old = ("YouTube refuse cette vidéo : le programme yt-dlp de cet ordinateur est trop ancien." if lang != "en"
+                      else "YouTube refuses this video: yt-dlp on this computer is too old.")
+        lbl_yt_update = "Mettre à jour yt-dlp (3 Mo) et relire" if lang != "en" else "Update yt-dlp (3 MB) and play again"
+        lbl_yt_busy = "Mise à jour de yt-dlp…" if lang != "en" else "Updating yt-dlp…"
         lbl_play_here = "Lire ici" if lang != "en" else "Play here"
         lbl_open_on = "Ouvrir sur " if lang != "en" else "Open on "
         lbl_open_site = "Ouvrir le site de la vidéo" if lang != "en" else "Open the video’s website"
@@ -6941,6 +6963,24 @@ function noDecoder(src) {{
   playerWrap.scrollIntoView({{behavior:'smooth', block:'start'}});
 }}
 
+function offerUpdate(ref, title, sourceUrl) {{
+  hideEmbed(); dropHls();
+  player.removeAttribute('src'); player.load();
+  playerBox.hidden = true;
+  setStatus({json.dumps(lbl_yt_old)});
+  playerMeta.textContent = {json.dumps(lbl_yt_old)} + ' ';
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'v-btn small primary'; b.id = 'btn-ytdlp';
+  b.textContent = {json.dumps(lbl_yt_update)};
+  b.addEventListener('click', async () => {{
+    b.disabled = true; setStatus({json.dumps(lbl_yt_busy)}); b.textContent = {json.dumps(lbl_yt_busy)};
+    try {{ await PBV.send('update_ytdlp', {{}}); await playRef(ref, title, sourceUrl); }}
+    catch (e) {{ b.disabled = false; b.textContent = {json.dumps(lbl_yt_update)}; setStatus((e && e.message) || String(e)); playerMeta.firstChild.textContent = ((e && e.message) || String(e)) + ' '; }}
+  }});
+  playerMeta.appendChild(b);
+  playerWrap.scrollIntoView({{behavior:'smooth', block:'start'}});
+}}
+
 async function playRef(ref, title, sourceUrl) {{
   try {{
     setStatus({json.dumps(lbl_resolving)});
@@ -6971,6 +7011,7 @@ async function playRef(ref, title, sourceUrl) {{
       return;
     }}
     if (!playable.length) {{
+      if (res.ytdlpOld) {{ offerUpdate(ref, title, sourceUrl); return; }}
       // Prefer an embedded player (YouTube, Odysee, CrowdBunker) over a failed HLS attempt.
       if (res.embedUrl) {{
         showEmbed(res.embedUrl);
@@ -6990,6 +7031,7 @@ async function playRef(ref, title, sourceUrl) {{
     const chosen = hls ? playable[0] : playable.find(v => /mp4/i.test(String(v.mime||''))) || playable[0];
     player.onerror = () => {{
       if (!player.getAttribute('src')) return;
+      if (res.ytdlpOld) {{ offerUpdate(ref, title, sourceUrl); return; }}
       if (res.embedUrl) {{ showEmbed(res.embedUrl); return; }}
       const src = res.sourceUrl || sourceUrl || '';
       playerMeta.innerHTML = {json.dumps('Lecture impossible dans l’aperçu.' if lang!='en' else 'Cannot play in the preview.')}

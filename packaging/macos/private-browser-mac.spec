@@ -57,11 +57,12 @@ app = BUNDLE(
         'LSBackgroundOnly': False,
         'LSApplicationCategoryType': 'public.app-category.productivity',
         'NSHighResolutionCapable': True,
-        # Proposé par macOS comme navigateur et comme lecteur PDF.
+        # Proposé par macOS comme navigateur et comme lecteur de PDF et de livres EPUB.
         'CFBundleURLTypes': [{'CFBundleURLName': 'Page web', 'CFBundleTypeRole': 'Viewer', 'CFBundleURLSchemes': ['http', 'https']}],
         'CFBundleDocumentTypes': [
             {'CFBundleTypeName': 'Page web', 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'Alternate', 'LSItemContentTypes': ['public.html', 'public.xhtml']},
             {'CFBundleTypeName': 'Document PDF', 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'Alternate', 'LSItemContentTypes': ['com.adobe.pdf']},
+            {'CFBundleTypeName': 'Livre EPUB', 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'Alternate', 'LSItemContentTypes': ['org.idpf.epub-container']},
         ],
         'NSMicrophoneUsageDescription': 'Un site ou une fonction que vous utilisez demande le microphone.',
         'NSLocalNetworkUsageDescription': 'Pour ouvrir un appareil de votre réseau ou utiliser votre propre serveur d’IA.',

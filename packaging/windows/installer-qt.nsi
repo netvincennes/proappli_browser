@@ -13,6 +13,7 @@ Unicode true
 !define PROGID_URL "PrivateBrowserURL"
 !define PROGID_HTML "PrivateBrowserHTML"
 !define PROGID_PDF "PrivateBrowserPDF"
+!define PROGID_EPUB "PrivateBrowserEPUB"
 
 Name "${APPNAME} ${VERSION}"
 Icon "${SRC}\_internal\ui_linux\icons\private-browser.ico"
@@ -182,10 +183,14 @@ Function RegisterBrowser
   WriteRegStr SHCTX "Software\Classes\${PROGID_HTML}\DefaultIcon" "" "$INSTDIR\PrivateBrowser.exe,0"
   WriteRegStr SHCTX "Software\Classes\${PROGID_HTML}\shell\open\command" "" '"$INSTDIR\PrivateBrowser.exe" -- "%1"'
   WriteRegStr SHCTX "Software\Classes\${PROGID_PDF}" "" "Document PDF (Private Browser)"
+  WriteRegStr SHCTX "Software\Classes\${PROGID_EPUB}" "" "Livre EPUB (Private Browser)"
   WriteRegStr SHCTX "Software\Classes\${PROGID_PDF}\DefaultIcon" "" "$INSTDIR\PrivateBrowser.exe,0"
+  WriteRegStr SHCTX "Software\Classes\${PROGID_EPUB}\DefaultIcon" "" "$INSTDIR\PrivateBrowser.exe,0"
   WriteRegStr SHCTX "Software\Classes\${PROGID_PDF}\shell\open\command" "" '"$INSTDIR\PrivateBrowser.exe" -- "%1"'
+  WriteRegStr SHCTX "Software\Classes\${PROGID_EPUB}\shell\open\command" "" '"$INSTDIR\PrivateBrowser.exe" -- "%1"'
   ; « Ouvrir avec » propose Private Browser pour ces fichiers, sans changer le choix actuel.
   WriteRegStr SHCTX "Software\Classes\.pdf\OpenWithProgids" "${PROGID_PDF}" ""
+  WriteRegStr SHCTX "Software\Classes\.epub\OpenWithProgids" "${PROGID_EPUB}" ""
   WriteRegStr SHCTX "Software\Classes\.html\OpenWithProgids" "${PROGID_HTML}" ""
   WriteRegStr SHCTX "Software\Classes\.htm\OpenWithProgids" "${PROGID_HTML}" ""
   WriteRegStr SHCTX "Software\Classes\.xhtml\OpenWithProgids" "${PROGID_HTML}" ""
@@ -203,6 +208,7 @@ Function RegisterBrowser
   WriteRegStr SHCTX "${CLIENTKEY}\Capabilities\FileAssociations" ".htm" "${PROGID_HTML}"
   WriteRegStr SHCTX "${CLIENTKEY}\Capabilities\FileAssociations" ".xhtml" "${PROGID_HTML}"
   WriteRegStr SHCTX "${CLIENTKEY}\Capabilities\FileAssociations" ".pdf" "${PROGID_PDF}"
+  WriteRegStr SHCTX "${CLIENTKEY}\Capabilities\FileAssociations" ".epub" "${PROGID_EPUB}"
   WriteRegStr SHCTX "Software\RegisteredApplications" "${APPNAME}" "${CLIENTKEY}\Capabilities"
   ; Prévenir l'Explorateur que les associations ont changé.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
@@ -257,7 +263,9 @@ Section "Uninstall"
   DeleteRegValue SHCTX "Software\Classes\.htm\OpenWithProgids" "${PROGID_HTML}"
   DeleteRegValue SHCTX "Software\Classes\.xhtml\OpenWithProgids" "${PROGID_HTML}"
   DeleteRegValue SHCTX "Software\Classes\.pdf\OpenWithProgids" "${PROGID_PDF}"
+  DeleteRegValue SHCTX "Software\Classes\.epub\OpenWithProgids" "${PROGID_EPUB}"
   DeleteRegKey SHCTX "Software\Classes\${PROGID_PDF}"
+  DeleteRegKey SHCTX "Software\Classes\${PROGID_EPUB}"
   DeleteRegKey SHCTX "Software\Classes\${PROGID_URL}"
   DeleteRegKey SHCTX "Software\Classes\${PROGID_HTML}"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'

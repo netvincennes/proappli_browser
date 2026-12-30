@@ -42,7 +42,7 @@ app = QApplication(sys.argv)
 win = qt.MainWindow()
 win.host._quit = lambda *a: None
 # Réseau, réglages du système, ou onglet nécessaire à la suite
-SKIP = ('Quitter', "Fermer l'onglet", 'en ligne', 'phishing', 'DNS (site', 'par défaut (liens', 'Lire les PDF')
+SKIP = ('Quitter', "Fermer l'onglet", 'en ligne', 'phishing', 'DNS (site', 'par défaut (liens', 'Lire les PDF', 'Lire les livres EPUB')
 
 
 def walk(menu, path=''):
