@@ -607,7 +607,7 @@ class Host(gtkapp.PrivateBrowser):
         elif head == 'weather':
             html = self.render_weather_page()
         elif head == 'music':
-            html = self.render_music_page(query.get('p', [''])[0])
+            html = (self.podcast_query(query) if 'pod' in query or 'podfind' in query else None) or self.render_music_page(query.get('p', [''])[0])
         else:
             table = {
                 'passwords': self.render_passwords_page,
@@ -675,7 +675,7 @@ class PbSchemeHandler(QWebEngineUrlSchemeHandler):
             return
         try:
             html = self.pending.pop(url, None)
-            if html is None and not url.startswith('pb://news?find='):     # celle-ci change pendant la recherche
+            if html is None and not url.startswith(('pb://news?find=', 'pb://music?pod')):     # celles-ci changent pendant la recherche
                 html = self.last.get(url)
             if html is None:
                 html = self.host.render_internal(url)

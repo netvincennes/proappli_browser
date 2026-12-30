@@ -377,6 +377,13 @@ python3 -m ui_linux.app
 - GTK : la lecture automatique avec du son demande une `WebsitePolicies(autoplay=ALLOW)`, donnée seulement aux pages internes chargées par `_tv_show`.
 - Qt : un fichier que la page ne sait pas lire (H.264, AAC…) passe par `_ui_media_play` (fenêtre Qt Multimedia, enchaînement compris).
 
+## Podcasts
+
+- `core/podcasts.py` : abonnements (`profiles/default/podcasts.json`), lecture des flux (300 épisodes, 10 minutes en mémoire), `direct()` retire les compteurs d'écoute, `search()` interroge `itunes.apple.com/search` (sans clé), `resolve()` accepte un flux, une page Apple Podcasts ou un site qui annonce son flux.
+- `core/podcast_catalog.py` : liste prête, copiée dans `app/src/main/assets/podcasts_presets.json` de la version Android.
+- `ui_linux/podcasts_ui.py` : section de `pb://music`, `pb://music?pod=<identifiant>` (épisodes), `pb://music?podfind=<clé>` (recherche, en mémoire seulement).
+- La page lit le son ; en cas d'échec, Qt passe par `_ui_tv_play`. Sous GTK, l'AAC (Radio France) demande `gstreamer1.0-libav`.
+
 ## Images
 
 - `core/pictures.py` : albums = dossiers de `monapp/images`. Étiquettes et descriptions dans `databases/images.json`, liées à une empreinte du contenu (renommer ou déplacer ne les perd pas).

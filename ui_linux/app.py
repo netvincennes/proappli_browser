@@ -167,6 +167,7 @@ from ui_linux.share_ui import ShareMixin  # noqa: E402
 from ui_linux.media_ui import MEDIA_CSS, MediaMixin  # noqa: E402
 from ui_linux.images_ui import ImagesMixin  # noqa: E402
 from ui_linux.news_ui import NewsSearchMixin  # noqa: E402
+from ui_linux.podcasts_ui import POD_CSS, PodcastsMixin  # noqa: E402
 from ui_linux.files_ui import FilesMixin  # noqa: E402
 from ui_linux.tv_ui import HLS_JS, TvMixin  # noqa: E402
 from ui_linux.downloads_ui import DownloadsMixin  # noqa: E402
@@ -1086,6 +1087,14 @@ class BrowserTab:
             self.app.load_weather_async(self)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul.startswith("pb://music?pod"):
+            from urllib.parse import parse_qs, urlsplit
+            page = self.app.podcast_query(parse_qs(urlsplit(ul).query))
+            if page is not None:
+                self._internal_uri = ul
+                self.webview.load_html(page, None)
+                GLib.idle_add(self.app.sync_url_entry, self)
+                return
         if ul == "pb://music" or ul.startswith("pb://music?"):
             from urllib.parse import parse_qs, urlsplit
             self._internal_uri = "pb://music"
@@ -1487,7 +1496,7 @@ class AskPanel:
         self.view.grab_focus()
 
 
-class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, NewsSearchMixin, ShareMixin, StudyMixin, StudioMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
+class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, ImagesMixin, NewsSearchMixin, ShareMixin, StudyMixin, StudioMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -2721,10 +2730,10 @@ class PrivateBrowser(TvMixin, MediaMixin, ImagesMixin, NewsSearchMixin, ShareMix
                 self._radio_fetching = False
                 try:
                     tab = self.current_tab()
-                    if tab and getattr(tab, '_internal_uri', '').startswith('pb://music'):
+                    if tab and getattr(tab, '_internal_uri', '').startswith('pb://music') and '?pod' not in tab._internal_uri:
                         # Pas de rechargement si l'utilisateur écoute déjà quelque chose ou écrit dans la page.
                         def fresh(idle, tab=tab):
-                            if idle and getattr(tab, '_internal_uri', '').startswith('pb://music'):
+                            if idle and getattr(tab, '_internal_uri', '').startswith('pb://music') and '?pod' not in tab._internal_uri:
                                 tab.webview.load_html(self.render_music_page(), None)
                         self._ui_eval(tab, "[].every.call(document.querySelectorAll('audio'),function(a){return a.paused&&!a.currentTime})"
                                            "&&!/^(INPUT|SELECT)$/.test((document.activeElement||{}).tagName)?'1':''", fresh)
@@ -10359,7 +10368,7 @@ button.game-card{width:170px;padding:0;text-align:left;font:inherit}
 @media (max-width:700px){.music-alt td:first-child,.music-alt td:last-child{white-space:normal}}
 """
         return """<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Musique</title>
-""" + self._page_style(extra_css + MEDIA_CSS) + """
+""" + self._page_style(extra_css + MEDIA_CSS + POD_CSS) + """
 </head>
 <body><div class='wrap'>
 """ + self._local_nav(lang, 'music') + """
@@ -10373,6 +10382,8 @@ button.game-card{width:170px;padding:0;text-align:left;font:inherit}
   <p class='note'>Les logos sont récupérés à la demande via l’annuaire Radio Browser, puis mis en cache localement.</p>
   """ + current_html + """
 </div>
+
+""" + self.podcasts_section() + """
 
 <div class='box'>
   <h2>Ajouter une webradio (liste prête)</h2>
@@ -10456,7 +10467,7 @@ document.addEventListener('play', function(e){
             return
         if self.handle_tv_action(action, qs):
             return
-        if self.handle_media_action(action, qs) or self.handle_images_action(action, qs):
+        if self.handle_media_action(action, qs) or self.handle_podcast_action(action, qs) or self.handle_images_action(action, qs):
             return
         if self.handle_share_action(action, qs) or self.handle_studio_action(action, qs) or self.handle_study_action(action, qs) or self.handle_ask_action(action, qs):
             return
