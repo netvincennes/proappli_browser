@@ -323,6 +323,7 @@ python3 -m ui_linux.app
 - i18n complète des menus/dialogues GTK (base FR/EN déjà en place).
 
 ### Plus tard (optionnel)
+- **Fichiers d'une application proappli.com** (comptes payants) : y accéder depuis le navigateur, pour des sauvegardes, une synchronisation ou des copier-coller manuels. Idée du 31 décembre 2026, rien n'est commencé.
 - **Assistant IA local** (désactivé par défaut, zéro télémétrie, local-first) :
   - sélection modèle selon RAM/machine (petit modèle type LFM3 ; modèle plus puissant si 16 Go+)
   - dossier de **skills** local (format simple/auditable, style ProAppli Talk)
