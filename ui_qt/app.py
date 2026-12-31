@@ -72,7 +72,7 @@ from ui_qt import geo_qt  # noqa: E402
 geo_qt.install()   # position : service du système (Windows) au lieu de GeoClue (Linux)
 from ui_linux.passwords_ui import PASSWORDS_JS  # noqa: E402
 from ui_linux.updates_ui import _downloads_dir  # noqa: E402
-from core import downloads as dlmod  # noqa: E402
+from core import cookies, downloads as dlmod  # noqa: E402
 from core import __version__, linktext  # noqa: E402
 from core import launch, macos, tomd  # noqa: E402
 
@@ -1132,6 +1132,8 @@ class MainWindow(QMainWindow):
         self._setup_profile(self.profile)
         self.private_profile = None        # créé au premier onglet privé (rien n'est écrit sur le disque)
         store_ck = self.profile.cookieStore()
+        # Facebook, Google… ne lisent pas leurs cookies depuis les autres sites (core.cookies).
+        store_ck.setCookieFilter(lambda r: cookies.allowed(r.firstPartyUrl.host(), r.origin.host(), r.thirdParty, self.host.settings.protection_level))
         store_ck.cookieAdded.connect(lambda c: self.cookies.append(QNetworkCookieCopy(c)))
         store_ck.cookieRemoved.connect(lambda c: self._forget_cookie(c))
         store_ck.loadAllCookies()

@@ -3075,6 +3075,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, ImagesMixi
         self.media_relay().install(self.web_context)   # vidéos YouTube dans pb://videos
         self.connect('delete-event', lambda *_: not self.downloads_confirm_quit())
         self.cookie_manager = self.web_context.get_cookie_manager()
+        self._keep_cookies()
         self._apply_cookie_policy()
         # pb:// scheme will be registered per-context when tabs are created
 
@@ -3536,15 +3537,26 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, ImagesMixi
         return bl, wl
 
     def _apply_cookie_policy(self):
+        if getattr(self, 'web_context', None) is None:      # avant la création du moteur, ou version Qt (core.cookies)
+            return
         try:
             level = (self.settings.protection_level or "standard").lower()
-            if level == "strict":
-                self.cookie_manager.set_accept_policy(WebKit2.CookieAcceptPolicy.NO_THIRD_PARTY)
-            else:
-                # ACCEPT_ALL is more compatible (embeds/video). User can clear data.
-                self.cookie_manager.set_accept_policy(WebKit2.CookieAcceptPolicy.ACCEPT_ALL)
-        except Exception:
-            pass
+            # ITP : Facebook, Google… ne lisent pas leurs cookies depuis les autres sites.
+            self.web_context.get_website_data_manager().set_itp_enabled(level != "off")
+            self.cookie_manager.set_accept_policy(WebKit2.CookieAcceptPolicy.ACCEPT_ALL if level == "off" else WebKit2.CookieAcceptPolicy.NO_THIRD_PARTY)
+        except Exception as e:
+            print('cookie policy:', repr(e))
+
+    def _keep_cookies(self) -> None:
+        """Onglets normaux : rester connecté après la fermeture. Fichier lisible par l'utilisateur seul ; sans cela WebKitGTK oublie tout."""
+        path = Path(self.base_dir) / 'profiles' / 'default' / 'cookies.sqlite'
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+            os.chmod(path, 0o600)
+            self.cookie_manager.set_persistent_storage(str(path), WebKit2.CookiePersistentStorage.SQLITE)
+        except Exception as e:
+            print('cookies non gardés :', repr(e))
 
     def _apply_protection_level_to_flags(self):
         level = (self.settings.protection_level or "standard").lower()

@@ -401,3 +401,11 @@ python3 -m ui_linux.app
 - `ui_linux/social_ui.py` : `download_choices()` (menu du bouton ⬇, affiché par `_show_download_menu()`), page `pb://social`, partagée GTK et Qt. Publications gardées en mémoire (10 au plus). `read_page()` sert pour les autres sites. Fichiers ajoutés à la liste des téléchargements. Chaque interface fournit `_ui_site_cookies()`.
 - Limites : un album Instagram ne donne que les images déjà chargées par le site ; les sites changent souvent leurs pages, les sélecteurs de `GRAB_JS` sont alors à revoir ; yt-dlp doit rester à jour.
 - Tests : `tests/test_social.py`.
+
+## Cookies : connexion gardée, réseaux isolés
+
+- Linux : `_keep_cookies()` écrit `profiles/default/cookies.sqlite` (0600) ; sans `set_persistent_storage`, WebKitGTK oublie les cookies à la fermeture. `_apply_cookie_policy()` active ITP et refuse les cookies tiers, sauf protection « Off ».
+- Windows et Mac : profil Qt nommé, donc cookies gardés ; filtre `core/cookies.py` (`allowed()`), par groupes (Google avec YouTube, Facebook avec Instagram…).
+- Android : WebView refuse déjà les cookies tiers.
+- Ce que cela n'empêche pas : le suivi par l'adresse IP ou l'empreinte du navigateur, et ce que Facebook ou Google voient sur leurs propres sites.
+- Tests : `tests/test_cookies.py`.
