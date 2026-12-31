@@ -324,6 +324,13 @@ python3 -m ui_linux.app
 
 ### Plus tard (optionnel)
 - **Fichiers d'une application proappli.com** (comptes payants) : y accéder depuis le navigateur, pour des sauvegardes, une synchronisation ou des copier-coller manuels. Idée du 31 décembre 2026, rien n'est commencé.
+- **Transcrire un fichier audio ou vidéo en texte.** Idée du 31 décembre 2026. Aujourd'hui, seuls les sous-titres déjà présents d'une vidéo sont enregistrés (`core/videotext.py`) ; il faudra une reconnaissance vocale, de préférence sur l'ordinateur.
+- **Premiers abonnements Nostr par langue.** Idée du 31 décembre 2026. Pour commencer : proposer des comptes et des tags connus dans les langues préférées de l'utilisateur, à suivre facilement.
+- **Canaux NIP-29** (groupes gérés par un relais) : les lire et les gérer. Idée du 31 décembre 2026.
+- **Groupes privés à deux clés.** Idée du 31 décembre 2026, à étudier avant de programmer :
+  - le groupe a sa propre `nsec`, connue des seuls administrateurs ;
+  - une autre clé, donnée aux membres, permet aussi d'écrire dans le groupe.
+  - À trancher : qui peut lire, comment retirer un membre (une clé partagée doit être changée pour tous), comment savoir qui a écrit, et comparaison avec les spécifications Nostr existantes.
 - **Assistant IA local** (désactivé par défaut, zéro télémétrie, local-first) :
   - sélection modèle selon RAM/machine (petit modèle type LFM3 ; modèle plus puissant si 16 Go+)
   - dossier de **skills** local (format simple/auditable, style ProAppli Talk)
