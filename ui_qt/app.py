@@ -278,9 +278,12 @@ class Host(gtkapp.PrivateBrowser):
         self._qt_window.show_downloads()
 
     def _dl_button_update(self, active):
-        known = [x.percent for x in active if x.percent is not None]
-        a = self._qt_window.downloads_action
-        a.setText(('⏳' if getattr(self, '_soc_wait', 0) else '⬇') if not active else f'⬇ {min(known)} %' if known else f'⬇ {len(active)}')
+        a = getattr(getattr(self, '_qt_window', None), 'downloads_action', None)
+        if a is not None:
+            a.setText(self._dl_button_text(active))
+
+    def _dl_animated(self) -> bool:
+        return True         # le réglage lu par la version GTK n'existe pas ici
 
     def _dl_open_path(self, path):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))

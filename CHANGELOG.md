@@ -4,6 +4,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## À venir
 
+- **Téléchargement en cours :** un petit cercle tourne à côté de ⬇, avec le pourcentage quand il est connu. Il reste fixe si vous avez demandé moins d'animations à votre bureau (Linux).
 - **Rester connecté (Linux) :** les connexions aux sites sont maintenant gardées après la fermeture ; avant, tout était oublié. Le fichier n'est lisible que par vous. Les onglets privés et « Nettoyer les données à la fermeture » effacent toujours tout.
 - **Facebook, Google, TikTok, X… isolés :** en protection Standard, ils ne peuvent plus lire leurs cookies depuis les autres sites. Linux refuse tous les cookies tiers ; Windows et Mac refusent ceux des grands réseaux (tous en protection Stricte).
 - **Bouton ⬇ :** il ouvre un menu avec toutes les façons de télécharger (vidéo seule en MP4 ou son en MP3 d'un clic, ou au choix vidéo, musique, images, texte, transcription, page en PDF ou complète, lien collé), la liste des téléchargements (Ctrl+J) et les cinq derniers fichiers.

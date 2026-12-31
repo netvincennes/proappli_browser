@@ -99,6 +99,34 @@ class DownloadsMixin:
             if it.error == 'interrupted' else it.error
         return tr('Échec', 'Failed') + (f' ({err})' if err else '') + ' — ' + when
 
+    # --- bouton ⬇ : un petit cercle tourne tant qu'un enregistrement est en cours ---
+    def _dl_wait(self, n: int) -> None:
+        """+1 au début, -1 à la fin d'un enregistrement fait hors du moteur web (yt-dlp)."""
+        self._dl_waiting = max(0, getattr(self, '_dl_waiting', 0) + n)
+        self._dl_button_update(self._downloads().active())
+
+    def _dl_animated(self) -> bool:
+        return True
+
+    def _dl_button_text(self, active) -> str:
+        if not active and not getattr(self, '_dl_waiting', 0):
+            return '⬇'
+        if self._dl_animated() and not getattr(self, '_dl_timer', 0):
+            self._dl_timer = GLib.timeout_add(250, self._dl_turn)
+        known = [x.percent for x in active if x.percent is not None]
+        n = len(active) + getattr(self, '_dl_waiting', 0)
+        mark = '◐◓◑◒'[getattr(self, '_dl_step', 0) % 4] if self._dl_animated() else '…'
+        return f'⬇ {mark}' + (f' {min(known)} %' if known else f' {n}' if n > 1 else '')
+
+    def _dl_turn(self) -> bool:
+        active = self._downloads().active()
+        go = bool(active or getattr(self, '_dl_waiting', 0))
+        self._dl_step = getattr(self, '_dl_step', 0) + 1 if go else 0
+        if not go:
+            self._dl_timer = 0
+        self._dl_button_update(active)
+        return go
+
     def _dl_push(self) -> None:
         """Met à jour les barres de progression sans recharger la page."""
         active = self._downloads().active()

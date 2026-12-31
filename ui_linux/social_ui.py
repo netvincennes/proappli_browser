@@ -106,15 +106,12 @@ class SocialMixin:
         """Vidéo ou son sans page intermédiaire. La page des choix ne s'ouvre que si le site refuse, pour réessayer avec la connexion."""
         st = self._soc()[key]
         st.update(busy=True, img=[], direct=True)
-        self._soc_wait = getattr(self, '_soc_wait', 0) + 1
-        self._dl_push()
+        self._dl_wait(1)
         self._announce(self._tf('Enregistrement en cours : ', 'Saving: ') + S.name(st['p']))
         threading.Thread(target=self._soc_work, args=(key, st, what, 0, None), daemon=True).start()
 
     def _soc_direct_end(self, key: str, st: dict, saved: list) -> None:
         st['direct'] = False
-        self._soc_wait -= 1
-        self._dl_push()
         if not saved:
             st['img'] = None if st['p']['images'] else []
             threading.Thread(target=self._soc_images, args=(key,), daemon=True).start()
@@ -224,6 +221,7 @@ class SocialMixin:
             return True
         st.update(busy=True, retry='', msg=tr('Enregistrement en cours…', 'Saving…'))
         self._soc_show(key)
+        self._dl_wait(1)
         start = lambda cookies: threading.Thread(target=self._soc_work, args=(key, st, what, one, cookies), daemon=True).start()  # noqa: E731
         if get('login') == '1':
             self._ui_site_cookies(st['p']['url'], start)
@@ -265,6 +263,7 @@ class SocialMixin:
         msg = tr('Enregistré : ', 'Saved: ') + ' ; '.join(map(str, saved)) + '. ' if saved else ''
 
         def done():
+            self._dl_wait(-1)
             for f in saved:                 # aussi dans la liste des téléchargements
                 store = self._downloads()
                 store.finish(store.add(p['url'], f), DONE)

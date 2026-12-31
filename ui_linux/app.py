@@ -2781,14 +2781,20 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, ImagesMixi
         if r != Gtk.ResponseType.OK or not folder:
             return
 
+        def end(msg):
+            self._dl_wait(-1)
+            self._message("Téléchargement", msg)
+            return False
+
         def work():
             try:
                 from core.videos import download_media
                 res = download_media(url, fmt, folder)
                 msg = "Téléchargement terminé : " + str(res.get('path') or folder)
-                GLib.idle_add(self._message, "Téléchargement", msg)
             except Exception as e:
-                GLib.idle_add(self._message, "Téléchargement", str(e))
+                msg = str(e)
+            GLib.idle_add(end, msg)
+        self._dl_wait(1)
         threading.Thread(target=work, daemon=True).start()
 
     def media_relay(self):
@@ -4411,10 +4417,16 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, ImagesMixi
         self.new_tab('pb://downloads')
 
     def _dl_button_update(self, active) -> None:
-        known = [x.percent for x in active if x.percent is not None]
-        text = ('⏳' if getattr(self, '_soc_wait', 0) else '⬇') if not active else f'⬇ {min(known)} %' if known else f'⬇ {len(active)}'
-        self.dl_btn.set_label(text)
-        self._a11y_name(self.dl_btn, 'Téléchargements' + (f', {len(active)} en cours' if active else ''))
+        self.dl_btn.set_label(self._dl_button_text(active))
+        n = len(active) + getattr(self, '_dl_waiting', 0)
+        name = 'Téléchargements' + (f', {n} en cours' if n else '')
+        if name != getattr(self, '_dl_name', ''):       # le nom lu par Orca ne change pas à chaque tour du cercle
+            self._dl_name = name
+            self._a11y_name(self.dl_btn, name)
+
+    def _dl_animated(self) -> bool:
+        s = Gtk.Settings.get_default()      # « Réduire les animations » du bureau
+        return s is None or bool(s.get_property('gtk-enable-animations'))
 
     def _dl_open_path(self, path) -> None:
         Gio.AppInfo.launch_default_for_uri(path.as_uri(), None)
