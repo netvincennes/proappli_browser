@@ -10105,7 +10105,7 @@ reset(); started=false; running=false; document.body.classList.remove("vol"); dr
             {
                 "name": "Taxi Gaga",
                 "url": "https://proappli.com/_play/taxigaga/",
-                "desc": "Taxi déjanté dans les vraies rues de Paris, en 3D. Classement Nostr.",
+                "desc": "Taxi déjanté dans les vraies rues de Paris et de Vincennes : tremplins, défis, police gaffeuse. Classement Nostr.",
                 "icon": "🚕",
                 "bg": "linear-gradient(135deg,#1b2130,#e0a800)",
                 "art": "🚕 🗼 🥖",
