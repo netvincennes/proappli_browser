@@ -335,8 +335,9 @@ def _filter_store_dir() -> Path:
 
 
 class BrowserTab:
-    def __init__(self, app: "PrivateBrowser", private: bool = False, context=None):
+    def __init__(self, app: "PrivateBrowser", private: bool = False, context=None, opener=None):
         self.app = app
+        self.popup = opener is not None     # fenêtre ouverte par un site (connexion Google…) : reste liée à sa page de départ
         self.private = private
         self.blocked_requests = 0
         self._internal_uri = ""
@@ -359,7 +360,11 @@ class BrowserTab:
         # Avoid registering the custom scheme to prevent WebKitGTK "register more than once" criticals.
 
         # WebKitGTK needs context at construction time for custom schemes (pb://).
-        self.webview = WebKit2.WebView.new_with_context(self.context)
+        # Fenêtre d'un site : même moteur que sa page (window.opener), mais ses propres scripts et messages.
+        self.webview = (WebKit2.WebView(related_view=opener, user_content_manager=WebKit2.UserContentManager()) if opener is not None
+                        else WebKit2.WebView.new_with_context(self.context))
+        if opener is not None:
+            self.webview.connect('close', lambda *_a: GLib.idle_add(app.close_popup, self, opener) and None)
         # Toute page interne chargée par load_html reçoit le jeton secret dans ses liens d'action.
         _orig_load_html = self.webview.load_html
 
@@ -676,10 +681,10 @@ class BrowserTab:
         self.app.should_allow(url, self, count=True, record_only=True)
 
     def _on_create(self, _webview, nav):
-        """window.open() d'une page : nouvel onglet, seulement après un geste de l'utilisateur (pas de fenêtres surgissantes)."""
+        """window.open() d'une page : nouvel onglet lié à elle, seulement après un geste de l'utilisateur (pas de fenêtres surgissantes)."""
         url = nav.get_request().get_uri() or ''
-        if nav.is_user_gesture() and url.startswith(('http://', 'https://')) and self.app.should_allow(url, self, count=False):
-            GLib.idle_add(lambda: self._open_link_tab(clean_url(url)) and False)
+        if nav.is_user_gesture() and (url in ('', 'about:blank') or url.startswith(('http://', 'https://'))) and self.app.should_allow(url, self, count=False):
+            return self.app.new_tab('', private=self.private, context=self.context if self.private else None, opener=self.webview).webview
         return None
 
     def _open_link_tab(self, url: str, background: bool = False) -> None:
@@ -798,7 +803,7 @@ class BrowserTab:
             # sinon une vidéo intégrée (ex. /embed/ID?si=...) remplaçait toute la page (erreur 153 YouTube).
             is_main = (nav.get_navigation_type() != WebKit2.NavigationType.OTHER
                        or (webview.get_uri() or "") == url)
-            if is_main and url.startswith(("http://", "https://")):
+            if is_main and not self.popup and url.startswith(("http://", "https://")):
                 cleaned = clean_url(url)
                 rr = redirect_url(cleaned, self.app.settings)
                 target = rr.url
@@ -837,7 +842,11 @@ class BrowserTab:
                 elif safe:
                     self._open_link_tab(safe)
                 return True
-            if url and self.app.should_allow(url, self, count=False):
+            allowed = self.app.should_allow(url, self, count=False)
+            if allowed and nav.get_navigation_type() != WebKit2.NavigationType.LINK_CLICKED and not str(self._internal_uri or '').startswith('pb://'):
+                decision.use()          # window.open() : voir _on_create
+                return True
+            if url and allowed:
                 self._open_link_tab(clean_url(url))
             decision.ignore()
             return True
@@ -3586,7 +3595,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             level = (self.settings.protection_level or "standard").lower()
             # ITP : Facebook, Google… ne lisent pas leurs cookies depuis les autres sites.
             self.web_context.get_website_data_manager().set_itp_enabled(level != "off")
-            self.cookie_manager.set_accept_policy(WebKit2.CookieAcceptPolicy.ACCEPT_ALL if level == "off" else WebKit2.CookieAcceptPolicy.NO_THIRD_PARTY)
+            self.cookie_manager.set_accept_policy(WebKit2.CookieAcceptPolicy.ALWAYS if level == "off" else WebKit2.CookieAcceptPolicy.NO_THIRD_PARTY)
         except Exception as e:
             print('cookie policy:', repr(e))
 
@@ -4330,8 +4339,8 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         if (tab._internal_uri or '').startswith('pb://') and tab._internal_uri != 'pb://home':
             tab.load('pb://home')
 
-    def new_tab(self, url: str, private: bool = False, background: bool = False, context=None):
-        tab = BrowserTab(self, private=private, context=context)
+    def new_tab(self, url: str, private: bool = False, background: bool = False, context=None, opener=None):
+        tab = BrowserTab(self, private=private, context=context, opener=opener)
         tab.scrolled._pb_tab = tab
         label = Gtk.Label(label=("🔒 Private Tab" if private else "New Tab"))
         idx = self.notebook.append_page(tab.scrolled, label)
@@ -4339,8 +4348,19 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         if not background:
             self.notebook.set_current_page(idx)
         self._refresh_sidebar()
-        tab.load(self._normalize_url(url))
+        if opener is None:          # sinon la page de départ choisit elle-même l'adresse
+            tab.load(self._normalize_url(url))
         return tab
+
+    def close_popup(self, tab, opener) -> bool:
+        """Le site ferme sa fenêtre (connexion terminée) : retour à la page de départ."""
+        if tab in self._tabs:
+            shown = tab is self.current_tab()
+            self.close_tab(tab)
+            back = next((t for t in self._tabs if t.webview is opener), None)
+            if shown and back is not None:
+                self.notebook.set_current_page(self.notebook.page_num(back.scrolled))
+        return False
 
     def close_tab(self, tab: BrowserTab):
         if not self.text_confirm_close(tab):

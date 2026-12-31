@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## À venir
+
+- **Connexion par Google, Facebook ou Apple sur un site (Linux) :** la fenêtre de connexion reste liée au site, qui reçoit enfin la réponse. Avant, il ne se passait rien. Elle se ferme ensuite seule, sur tous les systèmes, avec retour à la page de départ.
+- **Protection « Désactivée » (Linux) :** les cookies des autres sites sont vraiment acceptés.
+
 ## 0.10.7-beta — 2026-12-31
 
 - **Mes fichiers › Liens partagés et envoi :** vos liens Blossom sont gardés ; on peut les copier, retrouver les anciens et supprimer un fichier du serveur. Un fichier de Mes fichiers se partage par un lien public. Raccourci vers PairDrop pour envoyer un gros fichier sans rien laisser en ligne (sous Linux, dans l'autre navigateur).

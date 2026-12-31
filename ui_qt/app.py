@@ -747,7 +747,7 @@ class Page(QWebEnginePage):
             from PySide6.QtWebEngineCore import QWebEngineSettings
             self.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture,
                                          url.scheme() != 'pb' or url.host() not in ('music', 'videos'))
-        if url.scheme() in ('http', 'https') and is_main_frame:
+        if url.scheme() in ('http', 'https') and is_main_frame and not getattr(self, 'popup', False):
             tab = self.window.tab_for_page(self)
             u = url.toString()
             try:
@@ -875,7 +875,10 @@ class Page(QWebEnginePage):
         tab = self.window.tab_for_page(self)
         view = self.window.new_tab(None, private=bool(tab and tab.private),
                                    background=kind == QWebEnginePage.WebWindowType.WebBrowserBackgroundTab)
-        return view.page()
+        page = view.page()
+        page.popup = kind == QWebEnginePage.WebWindowType.WebDialog         # connexion Google… : adresses laissées telles quelles
+        page.windowCloseRequested.connect(lambda: QTimer.singleShot(0, lambda: self.window.close_popup(view, self)))
+        return page
 
 
 class KeyboardHelper(QObject):
@@ -1738,6 +1741,17 @@ class MainWindow(QMainWindow):
         if choices:
             menu.insertSeparator(first)
         return menu
+
+    def close_popup(self, view, opener) -> None:
+        """Le site ferme sa fenêtre (connexion terminée) : retour à la page de départ."""
+        index = self.tabs.indexOf(view)
+        if index < 0:
+            return
+        shown = index == self.tabs.currentIndex()
+        self.close_tab(index)
+        back = next((i for i in range(self.tabs.count()) if getattr(self.tabs.widget(i), 'page', lambda: None)() is opener), -1)
+        if shown and back >= 0:
+            self.tabs.setCurrentIndex(back)
 
     def close_tab(self, index: int) -> None:
         if self.tabs.count() <= 1:
