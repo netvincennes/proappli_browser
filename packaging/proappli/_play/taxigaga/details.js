@@ -27,7 +27,7 @@ export function carParts(name, wheels = true, open = false) {
   const t = TYPES[name], { L, W } = t, h = L / 2, [wf, wr] = wheelAt(t), s = new THREE.Shape(), paint = [], fix = [], k = t.van ? .06 : .3;
   s.moveTo(-h + .04, .3); for (const x of [wr, wf]) { s.lineTo(x - .41, .3); s.absarc(x, .33, .41, Math.PI, 0, true); } s.lineTo(h - .1, .3); s.quadraticCurveTo(h, .34, h, .5); s.lineTo(h - .03, t.nose - .08); s.quadraticCurveTo(h - .06, t.nose + .05, h - .3, t.nose + .08); s.quadraticCurveTo((h + t.A0) / 2 + .1, t.hood + .02, t.A0, t.belt); s.lineTo(t.C0, t.belt); s.quadraticCurveTo(-h + .3, t.tail + .01, -h + .1, t.tail - .06); s.quadraticCurveTo(-h, t.tail - .16, -h, .55); s.closePath(); paint.push([side(s, W, true), 0xffffff]);
   if (open) {                             // cabriolet : habitacle, sièges, tableau de bord, arceau
-    const a = t.A0, c = t.C0, z = -(a + c) / 2, y = t.belt, seat = 0xb3202c; fix.push([box(W - .34, .05, a - c - .16, 0, y + .012, z), 0x2a2023], [box(W - .4, .16, .2, 0, y + .06, -a + .2), 0x1a1d22], [box(W - .42, .42, .16, 0, y + .16, -c - .2), seat]); for (const q of [-.4, .4]) fix.push([box(.5, .4, .13, q, y + .15, .3), seat]);
+    const a = t.A0, c = t.C0, z = -(a + c) / 2, y = t.belt, seat = 0xb3202c; fix.push([box(W - .34, .05, a - c - .16, 0, y + .06, z), 0x2a2023], [box(W - .4, .16, .2, 0, y + .06, -a + .2), 0x1a1d22], [box(W - .42, .42, .16, 0, y + .16, -c - .2), seat]); for (const q of [-.4, .4]) fix.push([box(.5, .4, .13, q, y + .15, .92 - a), seat]);
     fix.push([new THREE.TorusGeometry(.17, .022, 6, 16).rotateX(-.5).translate(-.4, y + .2, -a + .42), 0x101216], [new THREE.TorusGeometry(.6, .035, 6, 16, Math.PI).scale(1.12, 1.05, 1).translate(0, y, -c - .02), 0xd5dae0]); for (const q of [-1, 1]) fix.push([box(.05, .56, .05, 0, 0, 0).rotateX(.62).translate(q * (W / 2 - .17), y + .22, -a + .17), 0xd5dae0]); fix.push([box(W - .3, .05, .05, 0, y + .45, -a + .33), 0xd5dae0]);
   }
   const b = t.belt - .02, G = poly([[t.C0, b], [t.A0, b], [t.A1, t.top], [t.C1, t.top]]); if (!open) paint.push([taper(side(G, W - .12, true), b, k), 0xffffff]);
@@ -64,18 +64,19 @@ export class Walkers {                   // passants : ils s'écartent toujours 
     for (let k = 0; k < 14; k++) { const a = Math.random() * 6.283, r = near + Math.random() * 75, n = this.city.nearest(P.x + Math.sin(a) * r, P.z + Math.cos(a) * r, 1); if (!n || n.e.len < 12) continue; Object.assign(t, { e: n.e, s: n.s, d: Math.random() < .5 ? 1 : -1, q: Math.random() < .5 ? 1 : -1, o: 1.5 + Math.random() * .9, v: .9 + Math.random() * .8, ph: Math.random() * 6, x: null, dodge: 0, k: .92 + Math.random() * .16, ok: true }); break; }
     const col = (m, j, c) => { m.setColorAt(j, C(c)); m.instanceColor.needsUpdate = true; }, coat = pick(COAT), pants = pick(PANTS); col(this.m.torso, i, coat); col(this.m.head, i, pick(SKIN)); col(this.m.hair, i, pick(HAIR)); for (const j of [0, 1]) { col(this.m.leg, i * 2 + j, pants); col(this.m.arm, i * 2 + j, coat); } col(this.m.rain, i, pick(COAT));
   }
+  honk(P) { const fx = Math.sin(P.a), fz = -Math.cos(P.a); for (const t of this.w) if (t.x != null) { const x = t.x - P.x, z = t.z - P.z, a = x * fx + z * fz; if (a > -3 && a < 30 && Math.abs(-x * fz + z * fx) < 12) t.scare = 1.6 + Math.random(); } }
   update(dt, P, rain) {
     while (this.w.length < this.n) { const t = {}; this.w.push(t); this.spawn(t, this.w.length - 1, P, 12); }
     const { root, l, r } = this, fx = Math.sin(P.a), fz = -Math.cos(P.a), sp = Math.hypot(P.vx, P.vz);
     this.w.forEach((t, i) => {
       if (!t.ok) return this.spawn(t, i, P, 50); if (t.x !== null && Math.hypot(t.x - P.x, t.z - P.z) > 105) this.spawn(t, i, P, 60);
-      t.s += t.d * t.v * dt; if (t.s < 0 || t.s > t.e.len) { const n = t.s < 0 ? t.e.a : t.e.b, e = pick(this.city.nodes[n].e), out = e.a === n; t.q *= out === (t.d > 0) ? 1 : -1; t.e = e; t.d = out ? 1 : -1; t.s = out ? 0 : e.len; }
-      const p = this.city.at(t.e, t.s), o = t.q * (t.e.w / 2 + t.o), gx = p.x - p.dz * o, gz = p.z + p.dx * o; if (t.x === null) { t.x = gx; t.z = gz; }
-      let dx = gx - t.x, dz = gz - t.z, d = Math.hypot(dx, dz), v = Math.min(d / Math.max(dt, .001), t.v * (d > 2 ? 2 : 1.15)); const rx = t.x - P.x, rz = t.z - P.z, D = Math.hypot(rx, rz), ahead = rx * fx + rz * fz, lat = -rx * fz + rz * fx;
+      t.scare = Math.max(0, (t.scare || 0) - dt); t.s += t.d * t.v * dt; if (t.s < 0 || t.s > t.e.len) { const n = t.s < 0 ? t.e.a : t.e.b, e = pick(this.city.nodes[n].e), out = e.a === n; t.q *= out === (t.d > 0) ? 1 : -1; t.e = e; t.d = out ? 1 : -1; t.s = out ? 0 : e.len; }
+      const p = this.city.at(t.e, t.s), o = t.q * (t.e.w / 2 + (t.scare > 0 ? 2.8 : t.o)), gx = p.x - p.dz * o, gz = p.z + p.dx * o; if (t.x === null) { t.x = gx; t.z = gz; }
+      let dx = gx - t.x, dz = gz - t.z, d = Math.hypot(dx, dz), v = Math.min(d / Math.max(dt, .001), t.v * (t.scare > 0 ? 3.5 : d > 2 ? 2 : 1.15)); const rx = t.x - P.x, rz = t.z - P.z, D = Math.hypot(rx, rz), ahead = rx * fx + rz * fz, lat = -rx * fz + rz * fx;
       if (D < 5 + sp * .5 && ahead > -2 && Math.abs(lat) < 2.4 && sp > 2) t.dodge = .5; if (t.dodge > 0) { t.dodge -= dt; const g = lat >= 0 ? 1 : -1; dx = -fz * g; dz = fx * g; d = 1; v = 7.5; }
       if (d > .001) { t.x += dx / d * v * dt; t.z += dz / d * v * dt; let a = Math.atan2(dx, dz) - (t.a || 0); a = Math.atan2(Math.sin(a), Math.cos(a)); t.a = (t.a || 0) + a * Math.min(1, 7 * dt); } if (D < 1.7) { t.x = P.x + rx / (D || 1) * 1.75; t.z = P.z + rz / (D || 1) * 1.75; }
       t.ph += v * dt * 4.6; const up = t.dodge > 0 ? Math.sin((.5 - t.dodge) * 6.28) * .4 : 0, sw = Math.min(1, v) * .55 * Math.sin(t.ph); root.makeRotationY(t.a || 0).setPosition(t.x, Math.max(0, up), t.z); root.scale(new THREE.Vector3(t.k, t.k, t.k)); for (const n of ['torso', 'head', 'hair']) this.m[n].setMatrixAt(i, root); if (rain) this.m.rain.setMatrixAt(i, root);
-      for (const j of [0, 1]) { const q = j ? 1 : -1; l.makeRotationX(q * sw).setPosition(q * .09, .8, 0); this.m.leg.setMatrixAt(i * 2 + j, r.multiplyMatrices(root, l)); l.makeRotationX(t.dodge > 0 ? 2.8 : rain && j ? -2.2 : -q * sw * .8).setPosition(q * .235, 1.42, 0); this.m.arm.setMatrixAt(i * 2 + j, r.multiplyMatrices(root, l)); }
+      for (const j of [0, 1]) { const q = j ? 1 : -1; l.makeRotationX(q * sw).setPosition(q * .09, .8, 0); this.m.leg.setMatrixAt(i * 2 + j, r.multiplyMatrices(root, l)); l.makeRotationX(t.dodge > 0 || t.scare > 1 ? 2.8 : rain && j ? -2.2 : -q * sw * .8).setPosition(q * .235, 1.42, 0); this.m.arm.setMatrixAt(i * 2 + j, r.multiplyMatrices(root, l)); }
     });
     for (const m of Object.values(this.m)) m.instanceMatrix.needsUpdate = true; this.m.rain.visible = rain;
   }
@@ -148,6 +149,7 @@ export class Streets {
     this.solid.add(k); const [tx, tz] = k.split(',').map(Number); G.userData.x = (tx + .5) * this.city.T; G.userData.z = (tz + .5) * this.city.T; this.scene.add(G); return G;
   }
   clear(k) { const G = this.on.get(k), own = new Set([...Object.values(this.g), ...this.cars.flatMap(c => [c.paint, c.fix])]), keep = new Set(Object.values(this.m)); G.traverse(o => { if (o.geometry && !own.has(o.geometry)) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.material && !keep.has(o.material)) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); this.scene.remove(G); this.on.delete(k); }
+  room(l) { for (const b of this.b.values()) if (b.cars.length) b.cars = b.cars.filter(c => !l.some(p => Math.hypot(p.x - c[0], p.z - c[1]) < 9)); }      // pas de voiture garée devant un radar
   reset(night, small, radius) { for (const k of [...this.on.keys()]) this.clear(k); this.night = night; this.small = small; this.radius = radius; this.m.lamp.color.set(night ? 0xffe2a0 : 0xf3efdf); }
   update(x, z, dt, max = 1) {
     this.time += dt; const T = this.city.T, c = Math.ceil((this.radius + 120) / T), cx = Math.floor(x / T), cz = Math.floor(z / T), D = (i, j) => Math.hypot(Math.max(Math.abs((i + .5) * T - x) - T / 2, 0), Math.max(Math.abs((j + .5) * T - z) - T / 2, 0)), todo = [];

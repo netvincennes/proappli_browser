@@ -4,11 +4,12 @@ Jeu de taxi en 3D dans le centre de Paris, pour ordinateur et téléphone. Aucun
 
 - `index.html`, `jeu.js` : écrans, conduite, sauts, clients, trafic, sons.
 - `monde.js` : ville, monuments, remparts, itinéraires (A*). `details.js` : voitures, passants, boutiques, plaques de rue, métro, feux.
-- `folies.js` : tremplins, objets à renverser, explosions, police, chiens, vélos, trottinettes, défis et pouvoirs des taxis.
+- `folies.js` : tremplins, objets à renverser, radars, explosions, police et barrages, manifestants, chiens, vélos, trottinettes, défis, klaxon et pouvoirs des taxis.
+- `musique.js` : trois musiques originales, jouées en direct.
 - `chauffeurs.js` : les cinq chauffeurs. `lieux.js` : destinations connues et répliques des clients.
 - `paris.json`, `vincennes.json` : rues, bâtiments, eau, jardins (`outils/carte.py`). `boutiques.json`, `boutiques-vincennes.json` : enseignes, métro, bus (`outils/boutiques.py`).
 - Scores : `PBGames.ui({ game: 'taxigaga' })`, envoyés à la fin d'un « service » seulement, jamais en balade libre.
-- Règle du jeu : personne n'est blessé. Passants, chiens et cyclistes s'écartent toujours.
+- Règle du jeu : personne n'est blessé. Passants, manifestants, chiens et cyclistes s’écartent toujours.
 - Après une modification, changer `?v=` dans `index.html` et dans les `import`.
 
 ## Refaire la carte

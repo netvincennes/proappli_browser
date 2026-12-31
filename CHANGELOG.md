@@ -2,6 +2,10 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## À venir
+
+- **Taxi Gaga 1.2** (déjà en ligne) : visages, mains et tenues refaits, trois musiques rapides, barrages de police, radars à écraser, manifestants, et klaxon qui dégage la route.
+
 ## 0.10.9-beta — 2026-12-31
 
 - **Nouveau jeu Taxi Gaga** (`pb://play`) : un taxi dans les vraies rues de Paris et de Vincennes, en 3D : cinq chauffeurs, six taxis, défis, tremplins et police maladroite. Clavier, manette ou doigt, classement Nostr.
