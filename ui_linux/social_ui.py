@@ -67,7 +67,16 @@ class SocialMixin:
         all_[key] = {'p': post, 'img': None if post['images'] else [], 'busy': False, 'msg': '', 'retry': ''}
         return key
 
-    def save_social(self, only: str = '') -> None:
+    def menu_choices(self, point=None) -> list:
+        """Clic droit sur un réseau social : [(texte, action)] pour la publication cliquée."""
+        tr, tab = self._tf, self.current_tab()
+        if not S.network(str(getattr(tab, 'uri', '') or '') if tab else ''):
+            return []
+        return [(tr('Enregistrer la vidéo (MP4)', 'Save the video (MP4)'), lambda: self.save_social('mp4', point)),
+                (tr('Enregistrer la musique ou le son (MP3)', 'Save the music or sound (MP3)'), lambda: self.save_social('mp3', point)),
+                (tr('Choisir : vidéo, musique, images, texte...', 'Choose: video, music, images, text...'), lambda: self.save_social('', point))]
+
+    def save_social(self, only: str = '', point=None) -> None:
         """Lit la publication affichée au milieu de l'écran, ou la page, et ouvre la page des choix. only : 'mp4' ou 'mp3', enregistré tout de suite."""
         tr, tab = self._tf, self.current_tab()
         url = str(getattr(tab, 'uri', '') or '') if tab else ''
@@ -100,7 +109,7 @@ class SocialMixin:
                 return
             threading.Thread(target=self._soc_images, args=(key,), daemon=True).start()
             self.new_tab('pb://social?k=' + key)
-        self._ui_page_js(S.GRAB_JS, got)
+        self._ui_page_js(S.grab_js(point), got)
 
     def _soc_direct(self, key: str, what: str) -> None:
         """Vidéo ou son sans page intermédiaire. La page des choix ne s'ouvre que si le site refuse, pour réessayer avec la connexion."""

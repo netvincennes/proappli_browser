@@ -39,6 +39,9 @@ class Social(unittest.TestCase):
         for u, v in (('https://www.tiktok.com/@a/video/71', True), ('https://www.facebook.com/reel/1', True), ('https://www.instagram.com/p/Ab/', False), ('https://www.tiktok.com/@a/photo/7', False)):
             self.assertEqual(S.read({}, u)['video'], v, u)
 
+    def test_message_du_lecteur(self):
+        self.assertEqual(S.read({'text': 'Nous rencontrons des problèmes pour lire cette vidéo.'}, 'https://www.facebook.com/reel/1')['text'], '')
+
     def test_autre_site(self):
         p = S.read_page({'title': 'Un film - YouTube', 'images': [{'u': 'https://a/b.jpg'}]}, 'https://www.youtube.com/watch?v=aircAruvnKk&list=PL1', 'Texte')
         self.assertEqual((p['url'], p['net'], p['video'], p['post']), ('https://www.youtube.com/watch?v=aircAruvnKk', 'youtube.com', True, True))

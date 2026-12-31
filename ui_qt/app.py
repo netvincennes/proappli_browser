@@ -73,6 +73,7 @@ geo_qt.install()   # position : service du système (Windows) au lieu de GeoClue
 from ui_linux.passwords_ui import PASSWORDS_JS  # noqa: E402
 from ui_linux.updates_ui import _downloads_dir  # noqa: E402
 from core import cookies, downloads as dlmod  # noqa: E402
+from core.social import MENU_JS  # noqa: E402
 from core import __version__, linktext  # noqa: E402
 from core import launch, macos, tomd  # noqa: E402
 
@@ -1449,6 +1450,13 @@ class MainWindow(QMainWindow):
         script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
         script.setRunsOnSubFrames(False)
         prof.scripts().insert(script)
+        menu = QWebEngineScript()
+        menu.setName('pb-social-menu')
+        menu.setSourceCode(MENU_JS)
+        menu.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        menu.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
+        menu.setRunsOnSubFrames(False)
+        prof.scripts().insert(menu)
         self._refresh_nostr_scripts(prof)
         prof.downloadRequested.connect(lambda dl, p=prof: self._on_download(dl, p is self.private_profile))
 
@@ -1681,6 +1689,8 @@ class MainWindow(QMainWindow):
         page = Page(self.profile_for(private), self, view)
         view.setPage(page)
         page.permissionRequested.connect(page._on_permission)
+        view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        view.customContextMenuRequested.connect(lambda pos, v=view: self.page_menu(v, pos).popup(v.mapToGlobal(pos)))
         view._pb_tab = QtTab(self, view, private=private)
         self.host._tabs.append(view._pb_tab)
         page.fullScreenRequested.connect(lambda req: (req.accept(), self.set_fullscreen(req.toggleOn())))
@@ -1703,6 +1713,21 @@ class MainWindow(QMainWindow):
         if url:
             view._pb_tab.load(self.to_url(url))
         return view
+
+    def page_menu(self, view: QWebEngineView, pos):
+        """Clic droit : menu habituel, précédé sur un réseau social de l'enregistrement de la publication cliquée."""
+        menu = view.createStandardContextMenu()
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        req, zoom = view.lastContextMenuRequest(), view.zoomFactor() or 1
+        choices = [] if req is not None and req.isContentEditable() else self.host.menu_choices((pos.x() / zoom, pos.y() / zoom))
+        first = menu.actions()[0] if menu.actions() else None
+        for label, run in choices:
+            a = QAction(label, menu)
+            a.triggered.connect(lambda _=False, r=run: r())
+            menu.insertAction(first, a)
+        if choices:
+            menu.insertSeparator(first)
+        return menu
 
     def close_tab(self, index: int) -> None:
         if self.tabs.count() <= 1:

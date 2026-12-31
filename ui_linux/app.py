@@ -407,6 +407,8 @@ class BrowserTab:
             None,
         )
         self.content_manager.add_script(feedback_script)
+        from core.social import MENU_JS
+        self.content_manager.add_script(WebKit2.UserScript(MENU_JS, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None))
         # Gestes VigiRing (optionnel) : fonction JS disponible dans chaque page.
         try:
             self.content_manager.add_script(WebKit2.UserScript(
@@ -706,7 +708,28 @@ class BrowserTab:
             action = Gio.SimpleAction.new('pb-open-tab', None)
             action.connect('activate', lambda *_a, u=url: self._open_link_tab(clean_url(u), background=True))
             menu.insert(WebKit2.ContextMenuItem.new_from_gaction(action, label, None), pos)
+        # Réseau social : enregistrer la publication cliquée, en haut du menu.
+        choices = [] if hit.context_is_editable() else self.app.menu_choices(self._menu_point(menu, _event))
+        for pos, (label, run) in enumerate(choices):
+            action = Gio.SimpleAction.new('pb-social-' + str(pos), None)
+            action.connect('activate', lambda *_a, r=run: r())
+            menu.insert(WebKit2.ContextMenuItem.new_from_gaction(action, label, None), pos)
+        if choices:
+            menu.insert(WebKit2.ContextMenuItem.new_separator(), len(choices))
         return False
+
+    def _menu_point(self, menu, event):
+        """Endroit du clic droit, en pixels de la page ; None au clavier."""
+        try:
+            event = menu.get_event() or event
+        except AttributeError:
+            pass
+        try:
+            ok, x, y = event.get_coords()
+            zoom = self.webview.get_zoom_level() or 1
+            return (x / zoom, y / zoom) if ok else None
+        except (AttributeError, TypeError, ValueError):
+            return None
 
     def _on_decide_policy(self, webview, decision, decision_type):
         if decision_type == WebKit2.PolicyDecisionType.RESPONSE:

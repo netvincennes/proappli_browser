@@ -399,6 +399,7 @@ python3 -m ui_linux.app
 
 - `core/social.py` : sites reconnus (`NETWORKS`), `GRAB_JS` (lit la publication au milieu de l'écran, seulement à la demande), `read()` (contrôle ce que la page renvoie : même réseau, images https), `fetch_images()` (jamais une machine du réseau local, type vérifié par le contenu), `save_media()` (yt-dlp dans un dossier temporaire, puis rangement sans remplacer un fichier), `cookie_file()` (cookies de ce seul réseau, fichier 0600 effacé après usage, seulement après « Réessayer avec ma connexion »).
 - `ui_linux/social_ui.py` : `download_choices()` (menu du bouton ⬇, affiché par `_show_download_menu()`), page `pb://social`, partagée GTK et Qt. Publications gardées en mémoire (10 au plus). `read_page()` sert pour les autres sites. Fichiers ajoutés à la liste des téléchargements. Chaque interface fournit `_ui_site_cookies()`.
+- Clic droit : `menu_choices()` et `grab_js(point)` ; `MENU_JS` empêche seulement ces sites de remplacer le menu du navigateur sur une vidéo ou une image.
 - Limites : un album Instagram ne donne que les images déjà chargées par le site ; les sites changent souvent leurs pages, les sélecteurs de `GRAB_JS` sont alors à revoir ; yt-dlp doit rester à jour.
 - Tests : `tests/test_social.py`.
 

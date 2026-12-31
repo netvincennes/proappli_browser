@@ -41,7 +41,7 @@ MAX_IMAGES, MAX_BYTES, MAX_TEXT = 30, 40 * 1024 * 1024, 1_000_000
 
 # Rend la publication affichée au milieu de l'écran. Aucun changement dans la page.
 GRAB_JS = r"""(function(){try{
-var W=innerWidth,H=innerHeight,h=location.hostname;
+var W=innerWidth,H=innerHeight,h=location.hostname,P=null;      // P : point du clic droit, sinon milieu de l'écran
 function on(e){var r=e.getBoundingClientRect(),w=Math.min(r.right,W)-Math.max(r.left,0),t=Math.min(r.bottom,H)-Math.max(r.top,0);return w>0&&t>0?w*t:0}
 function all(s,r){return [].slice.call((r||document).querySelectorAll(s))}
 var POST='article,[role=article],[data-testid=tweet],[data-e2e=recommend-list-item-container],[aria-posinset],shreddit-post,.feed-shared-update-v2,[data-testid^=feedItem],[data-testid^=postThreadItem],.tgme_widget_message,._post,.status';
@@ -51,13 +51,15 @@ var c=all(POST,root).filter(on);
 c=c.filter(function(e){return !c.some(function(o){return o!==e&&o.contains(e)})});
 function links(e){var a=all('a[href]',e).filter(function(x){return LINK.test(x.href)&&!/\/(analytics|photo_tagging|likes|retweets|quotes)$/.test(x.href)});
  return a.filter(function(x){return x.querySelector('time')}).concat(a).map(function(x){return x.href})}
+function at(e){var r=e.getBoundingClientRect();return P&&r.top<=P[1]&&r.bottom>=P[1]&&r.left<=P[0]&&r.right>=P[0]}
 var here=LINK.test(location.href),key=(location.href.match(/\/(?:status|p|reels?|video|photo|post|pin|comments|posts)\/([\w:.-]+)/)||[])[1],post=null,best=-1;
 c.forEach(function(e){var r=e.getBoundingClientRect(),mid=r.top<=H/2&&r.bottom>=H/2&&r.left<=W/2&&r.right>=W/2,s=on(e)+(mid?W*H:0);
- if(key&&links(e).some(function(u){return u.indexOf(key)>=0}))s+=3*W*H;if(s>best){best=s;post=e}});
+ if(key&&links(e).some(function(u){return u.indexOf(key)>=0}))s+=3*W*H;if(at(e))s+=9*W*H;if(s>best){best=s;post=e}});
 var area=post||(boxes.length?root:document.querySelector('main,[role=main]')||document.body);
 var url=here?location.href:'',l=post?links(post):[];
 if(post&&(!url||(key&&l.length&&!l.some(function(u){return u.indexOf(key)>=0})&&c.length>1&&!boxes.length)))url=l[0]||url;
 if(!url&&/tiktok\.com$/.test(h)){var x=area.querySelector('[id^=xgwrapper-]'),n=x&&(x.id.match(/(\d{15,})$/)||[])[1],a=area.querySelector('a[href*="/@"]'),u=a&&(a.getAttribute('href').match(/@[\w.]+/)||[])[0];if(n&&u)url='https://www.tiktok.com/'+u+'/video/'+n}
+if(/(^|\.)facebook\.com$/.test(h)&&!LINK.test(url)){var fv=all('[data-video-id]',area),f1=fv.filter(at)[0]||fv[0],fi=f1&&f1.getAttribute('data-video-id');if(/^\d+$/.test(fi||''))url='https://www.facebook.com/watch/?v='+fi}
 var sp=post&&post.getAttribute('permalink');if(sp)url=new URL(sp,location.href).href;
 function txt(e){return (e.innerText||e.textContent||'').replace(/[ \t]+\n/g,'\n').trim()}
 function first(s){var r=all(s,area).filter(function(e){return txt(e)});r=r.filter(function(e){return !r.some(function(o){return o!==e&&o.contains(e)})});return r}
@@ -81,6 +83,16 @@ all('.tgme_widget_message_photo_wrap',area).forEach(function(e){var m=(e.style.b
 var v=!!area.querySelector('video,[data-testid=videoPlayer],.tgme_widget_message_video_player,shreddit-player,shreddit-player-2');
 return JSON.stringify({url:url||location.href,exact:!!url,by:by,date:tm?tm.getAttribute('datetime'):'',text:text,images:im,video:v,title:document.title})
 }catch(e){return JSON.stringify({url:location.href,error:String(e)})}})()"""
+
+
+# Certains réseaux (Facebook) remplacent le clic droit sur les vidéos par leur propre menu : celui du navigateur reste disponible.
+MENU_JS = '(function(){if(!/(^|\\.)(' + '|'.join(re.escape(d) for hosts, _p in NETWORKS.values() for d in hosts) + r''')$/.test(location.hostname))return;
+addEventListener('contextmenu',function(e){try{if(document.elementsFromPoint(e.clientX,e.clientY).some(function(x){return x.tagName==='VIDEO'||x.tagName==='IMG'}))e.stopImmediatePropagation()}catch(_){}},true)})()'''
+
+
+def grab_js(point=None) -> str:
+    """point : (x, y) du clic droit dans la page, pour prendre la publication cliquée."""
+    return GRAB_JS.replace('P=null;', f'P=[{int(point[0])},{int(point[1])}];', 1) if point else GRAB_JS
 
 
 def _host(url: str) -> str:
@@ -135,6 +147,8 @@ def read(d, page_url: str) -> dict:
         seen.add(src)
         images.append({'url': src, 'alt': line(x.get('a'), 300)})
     text = d.get('text') if isinstance(d.get('text'), str) else ''
+    if re.match(r'.{0,40}(problèmes? pour lire|trouble playing)', text):       # message du lecteur de Facebook, pas la publication
+        text = ''
     who = re.search(r'/@([\w.-]+)/|(?:x|twitter)\.com/(\w+)/status/', url)
     return {'net': network(url), 'url': clean(url), 'post': is_post(url), 'by': line(d.get('by'), 80) or (who and (who[1] or who[2])) or '', 'date': line(d.get('date'), 40),
             'text': re.sub(r'\n{3,}', '\n\n', text.replace('\r', '')).strip()[:MAX_TEXT], 'video': bool(d.get('video') or (is_post(url) and VIDEO.search(url))), 'images': images[:MAX_IMAGES]}

@@ -1,6 +1,6 @@
 # Documentation technique — version macOS
 
-Version d'essai. Branche `macos`, fabriquée par `.github/workflows/macos.yml` (Qt WebEngine, PyInstaller, image `.dmg`).
+Version bêta. Depuis la 0.10.7, même numéro que Linux et Windows : plus de « version d'essai N » (l'essai 8 était la 0.10.6). Branche `macos`, fabriquée par `.github/workflows/macos.yml` (Qt WebEngine, PyInstaller, image `.dmg`).
 
 | | Apple Silicon (M1 et suivants) | Intel |
 |---|---|---|
