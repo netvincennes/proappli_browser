@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Taxi Gaga · Paris en 3D</title>
+<meta name="description" content="Conduisez un taxi déjanté dans les vraies rues de Paris. Gratuit, sans pub, classement Nostr.">
+<meta property="og:title" content="Taxi Gaga · Paris en 3D"><meta property="og:image" content="https://proappli.com/_play/images/taxigaga.webp">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#1b2130;color:#fff;font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas#vue{position:fixed;inset:0;width:100%;height:100%;display:block}[hidden]{display:none!important}
+button{font:inherit;color:inherit;cursor:pointer}button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #ffd21f;outline-offset:2px}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 3px #000b}#hud .b{position:absolute;background:#141923c9;border-radius:14px;padding:8px 14px}
+#temps{left:50%;top:12px;transform:translateX(-50%);font-size:34px;font-weight:800;min-width:96px;text-align:center;font-variant-numeric:tabular-nums}#temps.vite{background:#b3261e;}
+#gain{left:14px;top:12px;font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}#gain small{display:block;font-size:13px;font-weight:600;color:#ffd21f}
+#course{left:50%;top:80px;transform:translateX(-50%);text-align:center;max-width:min(560px,92vw)}#course b{display:block;font-size:18px}#course span{font-size:14px;color:#e6e9ef}
+#humeur{height:7px;border-radius:9px;background:#ffffff33;margin-top:6px;overflow:hidden}#humeur i{display:block;height:100%;background:#6fdc7c;width:60%}
+#plan{right:14px;top:12px;padding:0!important;overflow:hidden;width:190px;height:190px;border-radius:50%!important;border:3px solid #ffd21f}#plan canvas{width:100%;height:100%;display:block}
+#rue{right:14px;top:210px;width:190px;text-align:center;font-size:13px;padding:4px 8px!important}
+#vit{right:14px;bottom:14px;text-align:right;font-size:36px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}#vit small{font-size:13px;display:block;font-weight:600}
+#cri{position:absolute;left:0;right:0;top:36%;text-align:center;font-size:clamp(26px,5vw,46px);font-weight:900;color:#ffd21f;opacity:0;transition:opacity .25s;-webkit-text-stroke:1px #0008}#cri.on{opacity:1}
+#dit{left:50%;bottom:22px;transform:translateX(-50%);max-width:min(560px,60vw);text-align:center;opacity:0;transition:opacity .3s}#dit.on{opacity:1}
+.ecran{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:14px;overflow:auto;touch-action:auto}.carte{background:#141923f2;border-radius:22px;padding:24px 28px;width:min(640px,100%);max-height:96vh;overflow:auto;box-shadow:0 20px 60px #000a}
+.carte h1{margin:0;font-size:clamp(38px,8vw,60px);line-height:1;font-weight:900;letter-spacing:-.02em;color:#ffd21f}.damier{height:12px;margin:10px 0 14px;border-radius:3px;background:repeating-conic-gradient(#111 0 25%,#ffd21f 0 50%) 0 0/12px 12px}
+.carte h2{margin:0 0 8px;font-size:26px}.carte p{margin:8px 0}.l{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}.btn{border:0;border-radius:13px;padding:12px 18px;min-height:46px;background:#33405a;font-weight:700;text-decoration:none;color:#fff;display:inline-flex;align-items:center}.btn:hover{background:#435373}
+.btn.p{background:#ffd21f;color:#1b1600;font-size:19px;padding:14px 24px}.btn.p:hover{background:#ffe064}.btn[aria-pressed=true]{background:#ffd21f;color:#1b1600}.btn:disabled{opacity:.5;cursor:default}
+fieldset{border:0;padding:0;margin:14px 0}legend{font-weight:700;margin-bottom:6px;padding:0}fieldset .btn{padding:9px 14px}fieldset .btn small{font-weight:500;margin-left:6px;opacity:.85}.g{display:flex;gap:8px;flex-wrap:wrap}
+.credit{font-size:12.5px;color:#aeb8ca}.credit a,.carte a:not(.btn){color:#9cc7ff}table{border-collapse:collapse;width:100%;font-size:15px}td{padding:5px 8px;border-bottom:1px solid #ffffff22}td:last-child{text-align:right;font-variant-numeric:tabular-nums}kbd{background:#33405a;border-radius:6px;padding:1px 7px;font:inherit;font-size:14px}
+#score{font-size:52px;font-weight:900;color:#ffd21f;line-height:1.1}#barre{height:10px;background:#ffffff22;border-radius:9px;overflow:hidden}#barre i{display:block;height:100%;width:0;background:#ffd21f}
+#doigts button{position:fixed;width:74px;height:74px;border-radius:50%;border:2px solid #fff8;background:#141923a8;font-size:26px;pointer-events:auto;touch-action:none}#doigts button.on{background:#ffd21f;color:#111}
+#dg{left:16px;bottom:24px}#dd{left:104px;bottom:24px}#df{right:104px;bottom:24px}#da{right:16px;bottom:24px;width:84px!important;height:84px!important}#dh{right:26px;bottom:122px}#dk{left:16px;bottom:112px;width:56px!important;height:56px!important}
+#pauseb{position:absolute;left:14px;top:92px;pointer-events:auto;border:0;border-radius:12px;background:#141923c9;width:46px;height:46px;font-size:18px}
+#grand{position:fixed;inset:0;background:#141923f2;display:flex;align-items:center;justify-content:center}#grand canvas{max-width:98vw;max-height:94vh}
+.joue .pbgu{display:none}html:not(.joue) #doigts{display:none}.tact #vit{bottom:212px;right:22px;font-size:26px}.tact #dit{bottom:200px;max-width:58vw}.lecteur{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:700px){#plan,#rue{width:124px}#plan{height:124px}#rue{top:142px;font-size:12px}#temps{font-size:26px;min-width:76px}#gain{font-size:20px}#course{top:172px;width:max-content;max-width:94vw;padding:6px 12px!important}#course b{font-size:16px}#course span{font-size:13px}.carte{padding:18px}#cri{top:26%}}
+@media(max-height:480px){#course{top:62px}#pauseb{top:78px}#plan{width:120px;height:120px}#rue{top:138px;width:120px;font-size:12px}#temps{font-size:26px}.tact #vit{bottom:24px;right:282px}#cri{top:52%}#course{max-width:46vw}#course span{font-size:12.5px;line-height:1.3;display:block}#dh{right:192px;bottom:24px}.tact #dit{bottom:16px;max-width:34vw;font-size:14px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="vue" aria-label="Taxi Gaga"></canvas>
+<div id="hud" hidden>
+  <div class="b" id="gain">0 €<small></small></div><div class="b" id="temps" role="timer"></div>
+  <div class="b" id="course"><b></b><span></span><div id="humeur"><i></i></div></div>
+  <div class="b" id="plan"><canvas width="380" height="380" aria-hidden="true"></canvas></div><div class="b" id="rue"></div>
+  <div class="b" id="vit">0<small>km/h</small></div><div id="cri"></div><div class="b" id="dit"></div>
+  <button id="pauseb" type="button">❚❚</button>
+</div>
+<div id="doigts" hidden><button id="dg" type="button">◀</button><button id="dd" type="button">▶</button><button id="df" type="button">▼</button><button id="da" type="button">▲</button><button id="dh" type="button">⟳</button><button id="dk" type="button">📯</button></div>
+<div id="grand" hidden><canvas></canvas></div>
+<p class="lecteur" id="annonce" role="status" aria-live="polite"></p>
+<main id="menu" class="ecran"></main>
+<script src="../sdk/pbgames.js?v=1.9.0"></script>
+<script type="module" src="jeu.js?v=1.0.0"></script>
+</body>
+</html>

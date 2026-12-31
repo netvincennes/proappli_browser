@@ -10103,6 +10103,14 @@ reset(); started=false; running=false; document.body.classList.remove("vol"); dr
                 "art": "♞ ♟ ♜",
             },
             {
+                "name": "Taxi Gaga",
+                "url": "https://proappli.com/_play/taxigaga/",
+                "desc": "Taxi déjanté dans les vraies rues de Paris, en 3D. Classement Nostr.",
+                "icon": "🚕",
+                "bg": "linear-gradient(135deg,#1b2130,#e0a800)",
+                "art": "🚕 🗼 🥖",
+            },
+            {
                 "name": "Mahjong Sakura",
                 "url": "https://proappli.com/_play/mahjong/",
                 "desc": "Solitaire, Riichi contre IA, multijoueur Nostr à 4. Tutoriel et classement.",

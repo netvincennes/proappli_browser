@@ -2,6 +2,10 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## À venir
+
+- **Nouveau jeu Taxi Gaga** (`pb://play`) : un taxi dans les vraies rues de Paris, en 3D. Clavier, manette ou doigt, classement Nostr.
+
 ## 0.10.8-beta — 2026-12-31
 
 - **Son des vidéos (Linux) :** une vidéo coupée ou baissée sur un site ne rend plus muette la suivante. Le système gardait un seul réglage pour toutes les vidéos.
