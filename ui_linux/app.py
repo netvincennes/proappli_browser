@@ -4412,7 +4412,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, ImagesMixi
 
     def _dl_button_update(self, active) -> None:
         known = [x.percent for x in active if x.percent is not None]
-        text = '⬇' if not active else f'⬇ {min(known)} %' if known else f'⬇ {len(active)}'
+        text = ('⏳' if getattr(self, '_soc_wait', 0) else '⬇') if not active else f'⬇ {min(known)} %' if known else f'⬇ {len(active)}'
         self.dl_btn.set_label(text)
         self._a11y_name(self.dl_btn, 'Téléchargements' + (f', {len(active)} en cours' if active else ''))
 

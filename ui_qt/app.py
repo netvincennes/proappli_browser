@@ -280,7 +280,7 @@ class Host(gtkapp.PrivateBrowser):
     def _dl_button_update(self, active):
         known = [x.percent for x in active if x.percent is not None]
         a = self._qt_window.downloads_action
-        a.setText('⬇' if not active else f'⬇ {min(known)} %' if known else f'⬇ {len(active)}')
+        a.setText(('⏳' if getattr(self, '_soc_wait', 0) else '⬇') if not active else f'⬇ {min(known)} %' if known else f'⬇ {len(active)}')
 
     def _dl_open_path(self, path):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))

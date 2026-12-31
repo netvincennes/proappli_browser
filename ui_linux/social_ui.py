@@ -33,21 +33,23 @@ class SocialMixin:
         tr, tab = self._tf, self.current_tab()
         url = str(getattr(tab, 'uri', '') or '') if tab else ''
         web, out = url.startswith(('http://', 'https://')), []
+        if S.network(url) or VT.is_video(url):
+            out += [(tr('Vidéo seule (MP4)', 'Video only (MP4)'), lambda: self.save_social('mp4')), (tr('Musique ou son seul (MP3)', 'Music or sound only (MP3)'), lambda: self.save_social('mp3'))]
         if S.network(url):
-            out.append((tr('Enregistrer cette publication : vidéo, musique, images, texte...', 'Save this post: video, music, images, text...'), self.save_social))
+            out.append((tr('Choisir dans cette publication : vidéo, musique, images, texte...', 'Choose from this post: video, music, images, text...'), self.save_social))
         elif web:
-            out.append((tr('Enregistrer le contenu de cette page : vidéo, musique, images, texte...', 'Save the content of this page: video, music, images, text...'), self.save_social))
+            out.append((tr('Choisir dans cette page : vidéo, musique, images, texte...', 'Choose from this page: video, music, images, text...'), self.save_social))
         if VT.is_video(url):
             out.append((tr('Transcription de la vidéo...', 'Video transcript...'), self.save_transcript))
         if web:
             out += [(tr('Page en PDF...', 'Page as PDF...'), self._export_page_pdf), (tr('Page complète (MHTML)...', 'Whole page (MHTML)...'), self._save_page_snapshot)]
         out += [(tr('Coller un lien à télécharger...', 'Paste a link to download...'), lambda: self.open_url('pb://social')), None,
-                (tr('Liste des téléchargements (Ctrl+J)', 'List of downloads (Ctrl+J)'), self._show_downloads)]
+                (tr('Tous les téléchargements (Ctrl+J)', 'All downloads (Ctrl+J)'), self._show_downloads)]
         done = [x for x in self._downloads().items[:30] if x.state == DONE and Path(x.path).is_file()][:5]
         for x in done:
             label = x.name if len(x.name) <= 60 else x.name[:42] + '…' + x.name[-14:]
             label = label.replace('_', ' ').replace('&', '+')       # signes de raccourci dans les menus
-            out.append((tr('Ouvrir : ', 'Open: ') + label, lambda i=x.id: self.handle_downloads_action('dl-open', {'id': [i]})))
+            out.append((tr('Récent : ', 'Recent: ') + label, lambda i=x.id: self.handle_downloads_action('dl-open', {'id': [i]})))
         return out
 
     """L'interface fournit _ui_page_js(js, suite) et _ui_site_cookies(adresse, suite)."""
@@ -65,8 +67,8 @@ class SocialMixin:
         all_[key] = {'p': post, 'img': None if post['images'] else [], 'busy': False, 'msg': '', 'retry': ''}
         return key
 
-    def save_social(self) -> None:
-        """Lit la publication affichée au milieu de l'écran, ou la page, et ouvre la page des choix."""
+    def save_social(self, only: str = '') -> None:
+        """Lit la publication affichée au milieu de l'écran, ou la page, et ouvre la page des choix. only : 'mp4' ou 'mp3', enregistré tout de suite."""
         tr, tab = self._tf, self.current_tab()
         url = str(getattr(tab, 'uri', '') or '') if tab else ''
         if self.private_refused():
@@ -93,9 +95,32 @@ class SocialMixin:
 
         def show(post):
             key = self._soc_new(post)
+            if only and post['post']:
+                self._soc_direct(key, only)
+                return
             threading.Thread(target=self._soc_images, args=(key,), daemon=True).start()
             self.new_tab('pb://social?k=' + key)
         self._ui_page_js(S.GRAB_JS, got)
+
+    def _soc_direct(self, key: str, what: str) -> None:
+        """Vidéo ou son sans page intermédiaire. La page des choix ne s'ouvre que si le site refuse, pour réessayer avec la connexion."""
+        st = self._soc()[key]
+        st.update(busy=True, img=[], direct=True)
+        self._soc_wait = getattr(self, '_soc_wait', 0) + 1
+        self._dl_push()
+        self._announce(self._tf('Enregistrement en cours : ', 'Saving: ') + S.name(st['p']))
+        threading.Thread(target=self._soc_work, args=(key, st, what, 0, None), daemon=True).start()
+
+    def _soc_direct_end(self, key: str, st: dict, saved: list) -> None:
+        st['direct'] = False
+        self._soc_wait -= 1
+        self._dl_push()
+        if not saved:
+            st['img'] = None if st['p']['images'] else []
+            threading.Thread(target=self._soc_images, args=(key,), daemon=True).start()
+            self.new_tab('pb://social?k=' + key)
+        else:
+            self._message(self._tf('Téléchargement terminé', 'Download finished'), '\n'.join(map(str, saved)))
 
     def _soc_images(self, key: str) -> None:
         st = self._soc().get(key)
@@ -246,6 +271,9 @@ class SocialMixin:
             if saved:
                 self._dl_refresh_pages()
             st.update(busy=False, retry=retry, msg=msg + ' '.join(bad))
-            self._soc_show(key)
+            if st.get('direct'):
+                self._soc_direct_end(key, st, saved)
+            else:
+                self._soc_show(key)
             return False
         GLib.idle_add(done)
