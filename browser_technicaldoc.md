@@ -394,3 +394,10 @@ python3 -m ui_linux.app
 - `core/retouch.py` (Pillow) : `pb://images?edit=<id>`, action `img-retouch`. L'aperçu utilise un canvas et les filtres CSS ; `render()` refait les mêmes calculs en pleine taille. Copie en JPEG, ou PNG si transparence, sans données EXIF.
 - `core/favtree.py` : contenu du panneau « Favoris » (Ctrl+B), commun à GTK (`bm_tree`) et Qt (`FavPanel`) : `daily`, projets (`bookmarks/<projet>` et fichiers des dossiers du même nom, 100 au plus), autres dossiers. Ouverture par `fav_open`.
 - La rotation ne change que l'affichage. À venir : description automatique par une IA qui sait voir, version Android.
+
+## Enregistrer une publication (réseaux sociaux)
+
+- `core/social.py` : sites reconnus (`NETWORKS`), `GRAB_JS` (lit la publication au milieu de l'écran, seulement après un clic sur 💾), `read()` (contrôle ce que la page renvoie : même réseau, images https), `fetch_images()` (jamais une machine du réseau local, type vérifié par le contenu), `save_media()` (yt-dlp dans un dossier temporaire, puis rangement sans remplacer un fichier), `cookie_file()` (cookies de ce seul réseau, fichier 0600 effacé après usage, seulement après « Réessayer avec ma connexion »).
+- `ui_linux/social_ui.py` : page `pb://social`, partagée GTK et Qt. Publications gardées en mémoire (10 au plus). Chaque interface fournit `_ui_site_cookies()`.
+- Limites : un album Instagram ne donne que les images déjà chargées par le site ; les sites changent souvent leurs pages, les sélecteurs de `GRAB_JS` sont alors à revoir ; yt-dlp doit rester à jour.
+- Tests : `tests/test_social.py`.

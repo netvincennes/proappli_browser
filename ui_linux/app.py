@@ -168,6 +168,7 @@ from ui_linux.media_ui import MEDIA_CSS, MediaMixin  # noqa: E402
 from ui_linux.images_ui import ImagesMixin  # noqa: E402
 from ui_linux.news_ui import NewsSearchMixin  # noqa: E402
 from ui_linux.podcasts_ui import POD_CSS, PodcastsMixin  # noqa: E402
+from ui_linux.social_ui import SocialMixin  # noqa: E402
 from ui_linux.files_ui import FilesMixin  # noqa: E402
 from ui_linux.tv_ui import HLS_JS, TvMixin  # noqa: E402
 from ui_linux.downloads_ui import DownloadsMixin  # noqa: E402
@@ -1161,6 +1162,10 @@ class BrowserTab:
             self.app.studio_load(self, u)
             GLib.idle_add(self.app.sync_url_entry, self)
             return
+        if ul == "pb://social" or ul.startswith("pb://social?"):
+            self.app.social_load(self, u)
+            GLib.idle_add(self.app.sync_url_entry, self)
+            return
         if ul == "pb://import":
             self.app.import_load(self, u)
             GLib.idle_add(self.app.sync_url_entry, self)
@@ -1496,7 +1501,7 @@ class AskPanel:
         self.view.grab_focus()
 
 
-class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, ImagesMixin, NewsSearchMixin, ShareMixin, StudyMixin, StudioMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
+class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, ImagesMixin, NewsSearchMixin, ShareMixin, StudyMixin, StudioMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -3696,6 +3701,14 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, ImagesMixin, NewsSearch
         self.transcript_btn.set_no_show_all(True)
         toolbar.pack_start(self.transcript_btn, False, False, 0)
 
+        # Visible seulement sur un réseau social.
+        self.social_btn = Gtk.Button(label="💾")
+        self.social_btn.set_tooltip_text("Enregistrer cette publication (vidéo, musique, images, texte)")
+        self._a11y_name(self.social_btn, "Enregistrer cette publication (vidéo, musique, images, texte)")
+        self.social_btn.connect("clicked", lambda *_: self.save_social())
+        self.social_btn.set_no_show_all(True)
+        toolbar.pack_start(self.social_btn, False, False, 0)
+
         self.dl_btn = Gtk.Button(label="⬇")
         self.dl_btn.set_tooltip_text("Téléchargements (Ctrl+J)")
         self._a11y_name(self.dl_btn, "Téléchargements")
@@ -4529,6 +4542,8 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, ImagesMixin, NewsSearch
             self._update_yt_alt_buttons(tab.uri)
             from core.videotext import is_video
             self.transcript_btn.set_visible(is_video(tab.uri or ''))
+            from core.social import network
+            self.social_btn.set_visible(bool(network(tab.uri or '')))
 
     def should_allow(self, url: str, tab: BrowserTab, count: bool = True, record_only: bool = False) -> bool:
         if not url or url.startswith(("about:", "data:", "blob:", "pb:", "file:")):
@@ -4666,6 +4681,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, ImagesMixin, NewsSearch
         add_item(m_file, "Exporter en PDF...", self._export_page_pdf)
         add_item(m_file, "Enregistrer la page (snapshot MHTML)...", self._save_page_snapshot)
         add_item(m_file, "Enregistrer la transcription de la vidéo...", self.save_transcript)
+        add_item(m_file, "Enregistrer une publication (Facebook, TikTok, Instagram, X...)", self.save_social)
         add_item(m_file, "Partager sur Nostr (nouvelle note)...", self._share_page_nostr)
         add_item(m_file, "Fermer l'onglet", self._close_current_tab)
         add_item(m_file, "Quitter", self._quit)
@@ -10543,7 +10559,7 @@ document.addEventListener('play', function(e){
             return
         if self.handle_tv_action(action, qs):
             return
-        if self.handle_media_action(action, qs) or self.handle_podcast_action(action, qs) or self.handle_images_action(action, qs):
+        if self.handle_media_action(action, qs) or self.handle_podcast_action(action, qs) or self.handle_social_action(action, qs) or self.handle_images_action(action, qs):
             return
         if self.handle_share_action(action, qs) or self.handle_studio_action(action, qs) or self.handle_study_action(action, qs) or self.handle_ask_action(action, qs):
             return
@@ -12875,6 +12891,18 @@ document.addEventListener('play', function(e){
                 text = ''
             then(text)
         view.run_javascript(js, None, done, None)
+
+    def _ui_site_cookies(self, url: str, then) -> None:
+        """Cookies de ce site (onglets normaux seulement) : then([{name, value, domain, path, secure}])."""
+        def done(manager, result, *_a):
+            try:
+                rows = [{'name': c.get_name(), 'value': c.get_value(), 'domain': c.get_domain(), 'path': c.get_path(), 'secure': c.get_secure()}
+                        for c in manager.get_cookies_finish(result)]
+            except Exception as e:
+                print('site cookies:', repr(e))
+                rows = []
+            then(rows)
+        self.cookie_manager.get_cookies(url, None, done)
 
     def _apply_sidebar_mode_style(self):
         stack = getattr(self, 'sidebar_stack', None)

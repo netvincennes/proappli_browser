@@ -334,6 +334,10 @@ class Host(gtkapp.PrivateBrowser):
     def _ui_page_js(self, js: str, then) -> None:
         self._qt_window.view().page().runJavaScript(js, lambda r: then(str(r or '')))
 
+    def _ui_site_cookies(self, url: str, then) -> None:
+        then([{'name': bytes(c.name()).decode('utf-8', 'replace'), 'value': bytes(c.value()).decode('utf-8', 'replace'), 'domain': c.domain(), 'path': c.path(), 'secure': c.isSecure()}
+              for c in self._qt_window.cookies])
+
     _refresh_tabs_sidebar = _refresh_sidebar
 
     def set_loading_state(self, *a, **k):
@@ -1205,6 +1209,8 @@ class MainWindow(QMainWindow):
         act('🔑', 'Mots de passe', lambda: self.new_tab('pb://passwords'))
         self.transcript_action = act('📝', 'Enregistrer la transcription de la vidéo', lambda: self.host.save_transcript())
         self.transcript_action.setVisible(False)            # visible seulement sur la page d'une vidéo
+        self.social_action = act('💾', 'Enregistrer cette publication (vidéo, musique, images, texte)', lambda: self.host.save_social())
+        self.social_action.setVisible(False)            # visible seulement sur un réseau social
         self.downloads_action = act('⬇', 'Téléchargements', self.show_downloads, ['Ctrl+J'])
         act('♥', 'Soutenir le projet', lambda: self.new_tab('pb://donate'))
         self.menu_action = act('☰', 'Menu principal', self.show_main_menu, ['Alt+M'])
@@ -1800,6 +1806,8 @@ class MainWindow(QMainWindow):
             self.address.setText(u)
             from core.videotext import is_video
             self.transcript_action.setVisible(is_video(u))
+            from core.social import network
+            self.social_action.setVisible(bool(network(u)))
             self._set_title(v, v.title())
 
     def _go(self) -> None:

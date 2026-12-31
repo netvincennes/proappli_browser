@@ -488,8 +488,10 @@ def _crowdbunker_download(url: str) -> tuple[str, str]:
     return stream, title
 
 
-def download_media(url: str, fmt: str = "mp4", out_dir: str = "", timeout: float = 1800.0) -> Dict[str, Any]:
-    """Download a video/audio with yt-dlp. Returns {ok, path, message}."""
+def download_media(url: str, fmt: str = "mp4", out_dir: str = "", timeout: float = 1800.0, name: str = "", cookies: str = "") -> Dict[str, Any]:
+    """Download a video/audio with yt-dlp. Returns {ok, path, paths, message}.
+
+    name : nom du fichier sans extension (réseaux sociaux ; numéroté si la publication a plusieurs vidéos). cookies : fichier de cookies."""
     url = _norm_text(url)
     fmt = (_norm_text(fmt) or "mp4").lower()
     if not url:
@@ -504,6 +506,11 @@ def download_media(url: str, fmt: str = "mp4", out_dir: str = "", timeout: float
     stream, title = _crowdbunker_download(url)
     args = [exe, "--encoding", "utf-8", "--no-playlist", "--no-warnings", "--print", "after_move:filepath",
             "-o", str(_P(out_dir) / ((title.replace("%", "%%") if stream else "%(title)s") + ".%(ext)s"))]
+    if name:
+        args[args.index("-o") + 1] = str(_P(out_dir) / (name.replace("%", "%%") + "%(playlist_index& {}|)s.%(ext)s"))
+        args += ["--ignore-config", "--no-overwrites", "-S", "vcodec:h264,res,acodec:aac"]     # H.264 : lisible partout
+    if cookies:
+        args += ["--cookies", cookies]
     ff = ffmpeg_path()
     if ff:
         args += ["--ffmpeg-location", str(_P(ff).parent)]
@@ -530,7 +537,8 @@ def download_media(url: str, fmt: str = "mp4", out_dir: str = "", timeout: float
         if line and ("/" in line or "\\" in line) and not line.startswith("["):
             path = line
             break
-    return {"ok": True, "path": path, "message": "Téléchargement terminé.", "format": fmt}
+    paths = [x.strip() for x in out.splitlines() if _P(x.strip()).is_file()]
+    return {"ok": True, "path": path, "paths": paths, "message": "Téléchargement terminé.", "format": fmt}
 
 
 def _fetch_peertube_video(ref: Dict[str, Any]) -> Dict[str, Any]:
