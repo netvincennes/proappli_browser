@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Fabrique ../paris.json depuis des extraits OpenStreetMap (© contributeurs OpenStreetMap, ODbL).
+"""Fabrique ../paris.json ou ../vincennes.json depuis des extraits OpenStreetMap (© contributeurs OpenStreetMap, ODbL).
 
-Usage : carte.py DOSSIER   (routes.json, decor.json et bati.json, réponses Overpass « out geom » ; requêtes dans README.md)
+Usage : carte.py DOSSIER [paris|vincennes]   (routes.json, decor.json et bati.json, réponses Overpass « out geom » ; requêtes dans README.md)
 Unité : le décimètre, x vers l'est, y vers le sud. Demande la bibliothèque shapely."""
 import json
 import math
@@ -15,8 +15,9 @@ from shapely.geometry import LineString, Polygon, box
 from shapely.ops import polygonize, unary_union
 from shapely.strtree import STRtree
 
-LAT, LON, TILE = 48.8620, 2.3212, 250.0
-S, W, N, E = 48.8455, 2.2845, 48.8785, 2.3580
+CITY = sys.argv[2] if len(sys.argv) > 2 else 'paris'
+TILE = 250.0
+LAT, LON, S, W, N, E = {'paris': (48.8620, 2.3212, 48.8455, 2.2845, 48.8785, 2.3580), 'vincennes': (48.8440, 2.4360, 48.8290, 2.4130, 48.8545, 2.4570)}[CITY]
 KX, KY = 111320 * math.cos(math.radians(LAT)), 111195
 WIDTH = {'primary': 14, 'secondary': 12, 'tertiary': 10, 'residential': 7.5, 'unclassified': 8, 'living_street': 7}
 src = Path(sys.argv[1])
@@ -108,10 +109,14 @@ road = unary_union([LineString(e[2]).buffer(e[3] / 2, quad_segs=3) for e in edge
 road = road.buffer(1.5, quad_segs=2).buffer(-1.5, quad_segs=2).simplify(0.25)
 
 # --- eau, ponts, jardins, places -----------------------------------------------------------------
-water, green, square = [], [], []
+water, green, square, ramparts = [], [], [], []
 for e in load('decor'):
     t = e.get('tags', {})
     if e['type'] == 'node':
+        continue
+    if t.get('barrier') == 'city_wall':
+        ramparts.append(LineString([xy(p) for p in e['geometry']]))
+    if not any(k in t for k in ('natural', 'leisure', 'landuse', 'highway')):
         continue
     g = area(e)
     if not g.is_empty:
@@ -122,10 +127,11 @@ deck = road.buffer(3, quad_segs=2).intersection(river.buffer(2)).simplify(0.4)
 green = unary_union(green).intersection(zone).difference(road.buffer(1.5)).difference(water).simplify(0.6)
 square = unary_union(square).intersection(zone).difference(road).simplify(0.6)
 bank = river.difference(deck).boundary.intersection(zone).simplify(0.6)
+ramparts = unary_union(ramparts).difference(road.buffer(3)).simplify(0.4) if ramparts else LineString()
 rails = [[q(v) for c in l.coords for v in c] for l in getattr(bank, 'geoms', [bank]) if l.length > 3]
 
 # --- bâtiments : jamais sur la chaussée ----------------------------------------------------------
-SKIP = {'Tour Eiffel', 'Arc de Triomphe', 'Arc de triomphe de l’Étoile', "Arc de triomphe de l'Étoile", 'Pyramide du Louvre'}
+SKIP = {'Tour Eiffel', 'Arc de Triomphe', 'Arc de triomphe de l’Étoile', "Arc de triomphe de l'Étoile", 'Pyramide du Louvre', 'Donjon', 'Chemin de ronde'}
 clear = road.buffer(1.2, quad_segs=1)
 cut = polys(clear.intersection(zone)) or [clear]
 pieces = [g for x in range(int(x0 // 100), int(x1 // 100) + 1) for y in range(int(y0 // 100), int(y1 // 100) + 1)
@@ -147,7 +153,7 @@ for e in load('bati'):
         if p.area < 28:
             continue
         c = p.centroid
-        blocks[f'{int(c.x // TILE)},{int(c.y // TILE)}'].append([q(max(4, min(h, 210))), e['id'] % 97, *shape(p)])
+        blocks[f'{int(c.x // TILE)},{int(c.y // TILE)}'].append([q(max(4, min(h, 210))), e['id'] % 97 + (1000 if t.get('building') == 'castle' or 'Sainte-Chapelle' in t.get('name', '') else 0), *shape(p)])
         total += 1
 
 
@@ -167,6 +173,19 @@ PLACES = [('Tour Eiffel', 48.8570, 2.2952), ('Arc de Triomphe', 48.8738, 2.2965)
           ('La Sorbonne', 48.8487, 2.3425), ('Place Vendôme', 48.8675, 2.3294), ('Hôtel de Ville', 48.8567, 2.3515), ('Saint-Germain-des-Prés', 48.8538, 2.3335), ('Les Halles', 48.8624, 2.3465),
           ('Palais-Royal', 48.8630, 2.3362), ('Grands Boulevards', 48.8715, 2.3431), ('École Militaire', 48.8547, 2.3060), ('Champs-Élysées', 48.8698, 2.3075), ('Pont Neuf', 48.8570, 2.3415),
           ('Saint-Sulpice', 48.8510, 2.3335), ('Sénat', 48.8489, 2.3370), ('Folies Bergère', 48.8742, 2.3450)]
+if CITY == 'vincennes':
+    PLACES = [('Espace Informatique de Vincennes', 48.84771, 2.43575), ('Château de Vincennes', 48.8447, 2.4364), ('Mairie de Vincennes', 48.8476, 2.4398), ('Mairie de Saint-Mandé', 48.8432, 2.4191), ('Parc zoologique', 48.8330, 2.4160)]
+    WANT = {'Vincennes': 'Gare de Vincennes (RER)', 'Bérault': 'Métro Bérault', 'Saint-Mandé': 'Métro Saint-Mandé', 'Porte de Vincennes': 'Porte de Vincennes', 'Lac des Minimes': 'Lac des Minimes', 'Lac de Saint-Mandé': 'Lac de Saint-Mandé', 'Parc floral de Paris': 'Parc floral', 'Parc Floral de Paris': 'Parc floral', 'Fort Neuf de Vincennes': 'Fort Neuf'}
+    for e in load('boutiques') + load('decor') + load('bati'):
+        t = e.get('tags', {})
+        n = WANT.get(t.get('name'))
+        if n and n not in [p[0] for p in PLACES] and not ('railway' not in t and n.startswith(('Gare', 'Métro', 'Porte'))):
+            c = e.get('center') or (e if 'lat' in e else None)
+            if not c:
+                g = e.get('geometry') or [p for m in e['members'] for p in m.get('geometry', []) if p]
+                c = {'lat': sum(p['lat'] for p in g) / len(g), 'lon': sum(p['lon'] for p in g) / len(g)}
+            if S < c['lat'] < N and W < c['lon'] < E:
+                PLACES.append((n, c['lat'], c['lon']))
 names = sorted({e[5] for e in edges if e[5]})
 at = {n: i for i, n in enumerate(names)}
 
@@ -181,11 +200,11 @@ def line(pts):
     return out
 
 
-data = {'source': '© contributeurs OpenStreetMap, ODbL 1.0', 'tile': TILE, 'box': [q(v) for v in (x0, y0, x1, y1)], 'names': names,
+data = {'source': '© contributeurs OpenStreetMap, ODbL 1.0', 'city': CITY, 'origin': [LAT, LON], 'tile': TILE, 'box': [q(v) for v in (x0, y0, x1, y1)], 'names': names,
         'nodes': [q(v) for n in sorted(best) for v in pos[n]],
         'edges': [[index[a], index[b], q(w), one, at.get(name, -1), line(pts)] for a, b, pts, w, one, name in edges],
-        'road': tiles(road), 'water': tiles(water), 'deck': tiles(deck), 'green': tiles(green), 'square': tiles(square), 'rails': rails, 'blocks': dict(blocks),
+        'road': tiles(road), 'water': tiles(water), 'deck': tiles(deck), 'green': tiles(green), 'square': tiles(square), 'rails': rails, 'ramparts': [[q(v) for c in g.coords for v in c] for g in getattr(ramparts, 'geoms', [ramparts]) if g.length > 3], 'blocks': dict(blocks),
         'places': [[n, *(q(v) for v in xy({'lat': a, 'lon': o}))] for n, a, o in PLACES]}
-out = Path(__file__).resolve().parent.parent / 'paris.json'
+out = Path(__file__).resolve().parent.parent / f'{CITY}.json'
 out.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')), 'utf-8')
-print(f'{len(index)} carrefours, {len(edges)} tronçons, {total} bâtiments, {len(rails)} parapets, {out.stat().st_size // 1000} Ko')
+print(f'{len(index)} carrefours, {len(edges)} tronçons, {total} bâtiments, {len(rails)} parapets, lieux {[p[0] for p in PLACES]}, {out.stat().st_size // 1000} Ko')

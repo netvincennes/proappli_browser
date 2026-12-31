@@ -4,7 +4,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## À venir
 
-- **Nouveau jeu Taxi Gaga** (`pb://play`) : un taxi dans les vraies rues de Paris, en 3D. Clavier, manette ou doigt, classement Nostr.
+- **Nouveau jeu Taxi Gaga** (`pb://play`) : un taxi dans les vraies rues de Paris et de Vincennes, en 3D : cinq chauffeurs, six taxis, défis, tremplins et police maladroite. Clavier, manette ou doigt, classement Nostr.
 
 ## 0.10.8-beta — 2026-12-31
 

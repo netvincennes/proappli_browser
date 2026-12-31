@@ -60,9 +60,16 @@ function lattice() {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 
+function grain(base, slabs) {             // bitume ou dalles de trottoir
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 5200; i++) { const v = rnd(i * 1.7) > .5 ? 255 : 0; g.fillStyle = `rgba(${v},${v},${v},${.03 + rnd(i) * .07})`; g.fillRect(rnd(i + .3) * 256, rnd(i + .7) * 256, 2, 2); }
+  if (slabs) { g.strokeStyle = 'rgba(90,82,70,.38)'; g.lineWidth = 2; for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) g.strokeRect(x * 64 + (y % 2) * 32, y * 64, 64, 64); } else for (let i = 0; i < 3; i++) { g.fillStyle = 'rgba(0,0,0,.10)'; g.fillRect(rnd(i + 9) * 200, rnd(i + 5) * 200, 34 + rnd(i) * 40, 24 + rnd(i + 2) * 40); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+
 export class Paris {
   constructor(data, scene) {
-    this.d = data; this.scene = scene; this.T = data.tile; this.tiles = new Map(); this.walls = new Map(); this.grid = new Map(); this.marks = new Map(); this.radius = 600;
+    this.d = data; this.scene = scene; this.origin = data.origin || [48.862, 2.3212]; this.T = data.tile; this.tiles = new Map(); this.walls = new Map(); this.grid = new Map(); this.marks = new Map(); this.radius = 600;
     this.nodes = []; for (let i = 0; i < data.nodes.length; i += 2) this.nodes.push({ x: data.nodes[i] / 10, z: data.nodes[i + 1] / 10, e: [] });
     this.edges = data.edges.map(([a, b, w, one, name, line], id) => {
       const p = ring(line).map(v => [v.x, v.y]), l = [0]; for (let i = 1; i < p.length; i++) l.push(l[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
@@ -74,10 +81,10 @@ export class Paris {
     });
     this.places = data.places.map(([name, x, z]) => { const n = this.nearest(x / 10, z / 10, 6); return { name, ...this.kerb(n.e, n.s) }; });
     const lam = o => new THREE.MeshLambertMaterial(o), sol = c => lam({ color: c, depthWrite: false });
-    this.m = { road: sol(0x4b4e55), water: sol(0x4d7f92), deck: sol(0xb9b2a4), green: sol(0x7fa65a), square: sol(0xd0c6b2), mark: sol(0xf2f0e6),
+    this.m = { road: lam({ map: grain('#565a62', false), depthWrite: false }), curb: sol(0xe2ddcf), water: sol(0x4d7f92), deck: sol(0xb9b2a4), green: sol(0x7fa65a), square: sol(0xd0c6b2), mark: sol(0xf2f0e6),
       wall: lam({ map: facade(false), vertexColors: true, emissive: 0xffffff, emissiveMap: facade(true), emissiveIntensity: 0 }), roof: lam({ vertexColors: true }), rail: lam({ color: 0xc8bfae }), trunk: lam({ color: 0x6b5138 }), crown: lam({ color: 0xffffff }) };
     this.trunk = new THREE.CylinderGeometry(.16, .24, 3, 5); this.trunk.translate(0, 1.5, 0); this.crown = new THREE.IcosahedronGeometry(2.1, 1); this.crown.translate(0, 4.6, 0);
-    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), lam({ color: 0xbdb7ab, depthWrite: false })); this.ground.rotation.x = -Math.PI / 2; this.ground.renderOrder = -20; scene.add(this.ground);
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), lam({ map: grain('#c3bcae', true), depthWrite: false })); this.ground.material.map.repeat.set(3000, 3000); this.ground.rotation.x = -Math.PI / 2; this.ground.renderOrder = -20; scene.add(this.ground);
     this.markings(); this.rails(); this.landmarks();
   }
   // --- rues ---------------------------------------------------------------------------------------
@@ -144,22 +151,27 @@ export class Paris {
     }
     this.m.rail.side = THREE.DoubleSide; this.scene.add(M.build(this.m.rail));
   }
+  curbs(K, rings) {                       // bordure de granit, sauf sur la coupe entre deux carrés
+    const T = this.T, cut = (a, b) => Math.abs(a - b) < .06 && Math.abs(a / T - Math.round(a / T)) * T < .12;
+    for (const r of rings) for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length], d = Math.hypot(b.x - a.x, b.y - a.y); if (d < .3 || cut(a.x, b.x) || cut(a.y, b.y)) continue; const x = -(b.y - a.y) / d * .16, y = (b.x - a.x) / d * .16; K.quad([a.x + x, a.y + y], [b.x + x, b.y + y], [b.x - x, b.y - y], [a.x - x, a.y - y], 0); }
+  }
   // --- carrés de ville ----------------------------------------------------------------------------
   tile(k) {
     const G = new THREE.Group(), D = this.d, [tx, tz] = k.split(',').map(Number), white = new THREE.Color(1, 1, 1);
-    for (const [n, o] of [['water', -15], ['green', -14], ['square', -13], ['deck', -12], ['road', -11]]) { if (!D[n][k]) continue; const M = new Mesh3(); for (const s of D[n][k]) { const r = s.map(ring); M.flat(r, 0); } const m = M.build(this.m[n], o); if (m) G.add(m); }
+    for (const [n, o] of [['water', -15], ['green', -14], ['square', -13], ['deck', -12], ['road', -11]]) { if (!D[n][k]) continue; const M = new Mesh3(n === 'road'), K = new Mesh3(); for (const s of D[n][k]) { const r = s.map(ring); M.flat(r, 0); if (n === 'road') this.curbs(K, r); } const m = M.build(this.m[n], o); if (m) G.add(m); const c = n === 'road' && K.build(this.m.curb, -10); if (c) G.add(c); }
     const mk = this.marks.get(k), trees = mk ? mk.trees.slice() : [];
     if (mk) { const M = new Mesh3(); for (const q of mk.q) M.quad(...q, 0); const m = M.build(this.m.mark, -10); if (m) G.add(m); }
-    for (const s of D.green[k] || []) { const r = ring(s[0]), n = Math.min(60, Math.abs(surface(r)) / 160); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of r) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.y); z1 = Math.max(z1, p.y); }
+    for (const s of D.green[k] || []) { const r = ring(s[0]), n = Math.min(this.d.city === 'vincennes' ? 170 : 60, Math.abs(surface(r)) / 160); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of r) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.y); z1 = Math.max(z1, p.y); }
       for (let i = 0; i < n; i++) { const x = x0 + (x1 - x0) * rnd(i * 3.1 + x0), z = z0 + (z1 - z0) * rnd(i * 5.7 + z1); let c = false; for (let a = 0, b = r.length - 1; a < r.length; b = a++) if ((r[a].y > z) !== (r[b].y > z) && x < (r[b].x - r[a].x) * (z - r[a].y) / (r[b].y - r[a].y) + r[a].x) c = !c; if (c && this.free(x, z, 1.5)) trees.push([x, z]); } }
     const W = new Mesh3(true, true), R = new Mesh3(false, true), col = new THREE.Color(), zinc = new THREE.Color(), slope = new THREE.Color();
     for (const [h10, seed, ...rings] of D.blocks[k] || []) {
-      const h = h10 / 10, r = rings.map(ring), old = h < 34, band = old && h > 9 ? 3 : 0, top = h - band;
+      const h = h10 / 10, r = rings.map(ring), fort = seed >= 1000, old = h < 34, band = !fort && old && h > 9 ? 3 : 0, top = h - band;
       if (old) col.setHSL(.095 + rnd(seed) * .03, .28 + rnd(seed + 1) * .2, .76 + rnd(seed + 2) * .12); else col.setHSL(.57, .1, .72 + rnd(seed) * .1);
+      if (fort) col.setHSL(.11, .3, .8);
       zinc.setHSL(.58, .08, .5 + rnd(seed + 4) * .12); slope.setHSL(.6, .1, .36 + rnd(seed + 5) * .08);
       r.forEach((c, n) => { if ((surface(c) > 0) !== (n === 0)) c.reverse(); let u = Math.floor(rnd(seed + n) * 4) / 4;
         for (let i = 0; i < c.length; i++) { const a = c[i], b = c[(i + 1) % c.length], d = a.distanceTo(b); if (d < .05) continue; this.wall(a.x, a.y, b.x, b.y);
-          const nx = (b.y - a.y) / d, nz = -(b.x - a.x) / d, u2 = u + Math.max(1, Math.round(d / 3)) / 4, v = top / 12.8;
+          const nx = (b.y - a.y) / d, nz = -(b.x - a.x) / d, u2 = u + Math.max(1, Math.round(d / (fort ? 6 : 3))) / 4, v = top / (fort ? 25 : 12.8);
           let q = W.p.length / 3; W.v(a.x, 0, a.y, nx, 0, nz, u, 0, col); W.v(b.x, 0, b.y, nx, 0, nz, u2, 0, col); W.v(b.x, top, b.y, nx, 0, nz, u2, v, col); W.v(a.x, top, a.y, nx, 0, nz, u, v, col); W.i.push(q, q + 2, q + 1, q, q + 3, q + 2); u = u2 % 1;
           if (band) { q = R.p.length / 3; for (const [p, y] of [[a, top], [b, top], [b, h], [a, h]]) R.v(p.x, y, p.y, nx * .8, .6, nz * .8, 0, 0, slope); R.i.push(q, q + 2, q + 1, q, q + 3, q + 2); } } });
       R.flat(r, h, zinc);
@@ -185,12 +197,28 @@ export class Paris {
     return out;
   }
   // --- monuments, dessinés pour le jeu -------------------------------------------------------------
-  geo(lat, lon) { return [(lon - 2.3212) * 111320 * Math.cos(48.862 * Math.PI / 180), (48.862 - lat) * 111195]; }
+  geo(lat, lon) { const [a, o] = this.origin; return [(lon - o) * 111320 * Math.cos(a * Math.PI / 180), (a - lat) * 111195]; }
+  ramparts() {                            // murs d'enceinte crénelés
+    const M = new Mesh3(false), H = 8, m = new THREE.MeshLambertMaterial({ color: 0xd9ccae, side: THREE.DoubleSide });
+    for (const r of this.d.ramparts || []) for (let i = 2; i < r.length; i += 2) { const [ax, az, bx, bz] = [r[i - 2], r[i - 1], r[i], r[i + 1]].map(v => v / 10), d = Math.hypot(bx - ax, bz - az); if (d < .3) continue; this.wall(ax, az, bx, bz); const nx = -(bz - az) / d, nz = (bx - ax) / d, slab = (s0, s1, y0, y1, w) => { const p = (s, o, y) => [ax + (bx - ax) * s / d + nx * o, y, az + (bz - az) * s / d + nz * o]; for (const q of [1, -1]) { const b = M.p.length / 3; for (const v of [p(s0, w * q, y0), p(s1, w * q, y0), p(s1, w * q, y1), p(s0, w * q, y1)]) M.v(...v, nx * q, 0, nz * q); M.i.push(b, b + 1, b + 2, b, b + 2, b + 3); } const b = M.p.length / 3; for (const v of [p(s0, w, y1), p(s1, w, y1), p(s1, -w, y1), p(s0, -w, y1)]) M.v(...v, 0, 1, 0); M.i.push(b, b + 1, b + 2, b, b + 2, b + 3); }; slab(0, d, 0, H, .9); for (let s = .4; s < d - 1; s += 2.6) slab(s, Math.min(d, s + 1.4), H, H + 1.1, .9); }
+    if (M.p.length) this.scene.add(M.build(m));
+  }
+  boutique(data) {                        // la boutique de la maison : façade bleue, enseigne et ordinateur géant qui sourit
+    for (const l of Object.values(data.shops)) for (const [x, z, deg, , , name] of l) { if (!/^Espace Informatique/.test(name)) continue; const a = deg * Math.PI / 180, G = new THREE.Group(); G.position.set(x / 10, 0, z / 10); G.rotation.y = Math.PI - a; const c = document.createElement('canvas'); c.width = 1024; c.height = 224; const g = c.getContext('2d'); g.fillStyle = '#0f4fa8'; g.fillRect(0, 0, 1024, 224); g.strokeStyle = '#ffd21f'; g.lineWidth = 12; g.strokeRect(8, 8, 1008, 208); g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '800 84px system-ui,sans-serif'; g.fillText('ESPACE INFORMATIQUE', 512, 104, 960); g.fillStyle = '#ffd21f'; g.font = '700 62px system-ui,sans-serif'; g.fillText('de Vincennes · proappli.com', 512, 180, 940); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+      const add = (geo, mat, X, Y, Z) => { const o = new THREE.Mesh(geo, mat); o.position.set(X, Y, Z); G.add(o); return o; }, L = v => new THREE.MeshLambertMaterial({ color: v }), sign = new THREE.MeshBasicMaterial({ map: t }); add(new THREE.BoxGeometry(9.4, 2.1, .3), L(0x0b356f), 0, 5, .35); add(new THREE.PlaneGeometry(9.2, 2), sign, 0, 5, .52);
+      const f = document.createElement('canvas'); f.width = 256; f.height = 192; const k = f.getContext('2d'); k.fillStyle = '#12b5e8'; k.fillRect(0, 0, 256, 192); k.fillStyle = '#fff'; k.beginPath(); k.arc(88, 74, 17, 0, 7); k.arc(168, 74, 17, 0, 7); k.fill(); k.strokeStyle = '#fff'; k.lineWidth = 13; k.lineCap = 'round'; k.beginPath(); k.arc(128, 98, 48, .35, 2.79); k.stroke(); const ft = new THREE.CanvasTexture(f); ft.colorSpace = THREE.SRGBColorSpace; add(new THREE.BoxGeometry(3.6, 2.8, .5), L(0x23272e), 0, 8, 1.2); add(new THREE.PlaneGeometry(3.2, 2.4), new THREE.MeshBasicMaterial({ map: ft }), 0, 8, 1.46); add(new THREE.BoxGeometry(.5, .5, 1.2), L(0x23272e), 0, 6.4, .6); this.scene.add(G); }
+  }
   landmarks() {
     const S = this.scene, L = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, ...o }), stone = L(0xd8ccb0), gold = L(0xd9a92e, { emissive: 0x3a2600 }), iron = this.m.iron = L(0x8a6a48, { map: lattice(), alphaTest: .4, side: THREE.DoubleSide, emissive: 0xffb84d, emissiveIntensity: 0, fog: false }), ironS = this.m.ironS = L(0x7a5c3e, { emissive: 0xffb84d, emissiveIntensity: 0, fog: false });
     const put = (lat, lon, a) => { const g = new THREE.Group(), [x, z] = this.geo(lat, lon); g.position.set(x, 0, z); g.rotation.y = -a * Math.PI / 180; S.add(g); return g; };
     const box = (g, m, w, h, d, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y + h / 2, z); g.add(b); return b; };
     const solid = (g, x, z, w, d) => { const c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y), P = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => { const u = x + i * w / 2, v = z + j * d / 2; return [g.position.x + u * c + v * s, g.position.z - u * s + v * c]; }); P.forEach((p, i) => this.wall(...p, ...P[(i + 1) % 4])); };
+    this.m.glass = new THREE.MeshLambertMaterial(); this.ramparts();
+    if (this.d.city === 'vincennes') {     // donjon : 52 m, quatre tourelles rondes, créneaux ; flèche de la Sainte-Chapelle
+      const K = put(48.84272, 2.43468, 7), pale = L(0xe2d6ba), slate = L(0x55626e), dark = L(0x3a352d); box(K, pale, 16.5, 50, 16.5, 0, 0, 0); box(K, pale, 18, 2.4, 18, 0, 46, 0); solid(K, 0, 0, 24, 24);
+      const teeth = (g, r, y, n, s) => { for (let i = 0; i < n; i++) { const a = i / n * 6.283; box(g, pale, s, 1.3, s, Math.cos(a) * r[0], y, Math.sin(a) * r[1]); } }; for (const i of [-1, 1]) for (const j of [-1, 1]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.5, 52, 18), pale); c.position.set(i * 8.3, 26, j * 8.3); K.add(c); const q = new THREE.Group(); q.position.set(i * 8.3, 0, j * 8.3); K.add(q); teeth(q, [3, 3], 52, 8, .9); } for (let v = -6; v <= 6; v += 2.4) for (const q of [-8.6, 8.6]) { box(K, pale, 1.3, 1.4, .8, v, 48.4, q); box(K, pale, .8, 1.4, 1.3, q, 48.4, v); } for (const y of [9, 18, 27, 36]) for (const u of [-2.6, 2.6]) for (const q of [-8.3, 8.3]) { box(K, dark, 1.1, 3, .12, u, y, q); box(K, dark, .12, 3, 1.1, q, y, u); }
+      const flag = box(K, L(0x2b4fb0), 3, 1.8, .06, 1.6, 58, 0); box(K, dark, .15, 10, .15, 0, 50, 0); this.flag = flag; const H = put(48.84233, 2.43651, 7), roof = new THREE.Mesh(new THREE.CylinderGeometry(.1, 7.6, 13, 4, 1).rotateY(Math.PI / 4), slate); roof.scale.set(3.1, 1, 1); roof.position.set(0, 26.5, 0); H.add(roof); const sp = new THREE.Mesh(new THREE.ConeGeometry(1.3, 14, 8), slate); sp.position.set(0, 38, 0); H.add(sp); for (let i = -3; i <= 3; i++) for (const q of [-1, 1]) { const p = new THREE.Mesh(new THREE.ConeGeometry(.8, 6, 6), pale); p.position.set(i * 5.5, 23, q * 6.5); H.add(p); } return;
+    }
     // Tour Eiffel
     const T = put(48.85826, 2.29448, 45), prof = [[0, 62, 25], [28, 47, 19], [57, 34, 15], [88, 24, 11], [115, 18, 9]], M = new Mesh3(true);
     const face = (a, b, c, d, n) => { const q = M.p.length / 3; [[a, 0, 0], [b, 1, 0], [c, 1, 2], [d, 0, 2]].forEach(([p, u, v]) => M.v(...p, ...n, u, v)); M.i.push(q, q + 1, q + 2, q, q + 2, q + 3); };
