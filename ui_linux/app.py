@@ -3701,18 +3701,10 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, ImagesMixi
         self.transcript_btn.set_no_show_all(True)
         toolbar.pack_start(self.transcript_btn, False, False, 0)
 
-        # Visible seulement sur un réseau social.
-        self.social_btn = Gtk.Button(label="💾")
-        self.social_btn.set_tooltip_text("Enregistrer cette publication (vidéo, musique, images, texte)")
-        self._a11y_name(self.social_btn, "Enregistrer cette publication (vidéo, musique, images, texte)")
-        self.social_btn.connect("clicked", lambda *_: self.save_social())
-        self.social_btn.set_no_show_all(True)
-        toolbar.pack_start(self.social_btn, False, False, 0)
-
         self.dl_btn = Gtk.Button(label="⬇")
-        self.dl_btn.set_tooltip_text("Téléchargements (Ctrl+J)")
+        self.dl_btn.set_tooltip_text("Télécharger : vidéo, musique, images, texte, page ; liste des téléchargements")
         self._a11y_name(self.dl_btn, "Téléchargements")
-        self.dl_btn.connect("clicked", lambda *_: self._show_downloads())
+        self.dl_btn.connect("clicked", lambda b: self._show_download_menu(b))
         toolbar.pack_start(self.dl_btn, False, False, 0)
 
         priv_btn = Gtk.Button.new_from_icon_name("security-high-symbolic", Gtk.IconSize.BUTTON)
@@ -4542,8 +4534,6 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, ImagesMixi
             self._update_yt_alt_buttons(tab.uri)
             from core.videotext import is_video
             self.transcript_btn.set_visible(is_video(tab.uri or ''))
-            from core.social import network
-            self.social_btn.set_visible(bool(network(tab.uri or '')))
 
     def should_allow(self, url: str, tab: BrowserTab, count: bool = True, record_only: bool = False) -> bool:
         if not url or url.startswith(("about:", "data:", "blob:", "pb:", "file:")):
@@ -4681,7 +4671,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, ImagesMixi
         add_item(m_file, "Exporter en PDF...", self._export_page_pdf)
         add_item(m_file, "Enregistrer la page (snapshot MHTML)...", self._save_page_snapshot)
         add_item(m_file, "Enregistrer la transcription de la vidéo...", self.save_transcript)
-        add_item(m_file, "Enregistrer une publication (Facebook, TikTok, Instagram, X...)", self.save_social)
+        add_item(m_file, "Télécharger la vidéo, la musique, les images ou le texte...", self.save_social)
         add_item(m_file, "Partager sur Nostr (nouvelle note)...", self._share_page_nostr)
         add_item(m_file, "Fermer l'onglet", self._close_current_tab)
         add_item(m_file, "Quitter", self._quit)
@@ -4824,6 +4814,16 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, ImagesMixi
         add("Manage block/allow lists...", self._manage_lists)
         add("Clear data for this site", self._clear_data_for_current_site)
         add("Test AdGuard DoH (current site)", self._test_doh_current_site)
+        _popup_menu(menu, button)
+
+    def _show_download_menu(self, button):
+        menu = Gtk.Menu()
+        for choice in self.download_choices():
+            item = Gtk.MenuItem(label=choice[0]) if choice else Gtk.SeparatorMenuItem()
+            if choice:
+                item.connect("activate", lambda *_a, cb=choice[1]: cb())
+            item.show()
+            menu.append(item)
         _popup_menu(menu, button)
 
     def _show_bookmarks_menu(self, button):

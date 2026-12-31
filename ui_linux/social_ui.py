@@ -1,4 +1,4 @@
-"""pb://social : enregistrer une publication des réseaux sociaux (vidéo, musique, images, texte). Partagé par les versions GTK et Qt."""
+"""Menu du bouton ⬇ et pb://social : enregistrer une publication ou une page (vidéo, musique, images, texte). Partagé par les versions GTK et Qt."""
 from __future__ import annotations
 
 import base64
@@ -11,8 +11,10 @@ from urllib.parse import parse_qs, urlsplit
 
 from gi.repository import GLib
 
-from core import social as S
+from core import social as S, tomd, videotext as VT
 from core.books import esc
+from core.downloads import DONE
+from ui_linux.ask_ui import PAGE_JS
 
 SOCIAL_CSS = """
 .soc-img{list-style:none;margin:10px 0;padding:0;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
@@ -25,6 +27,29 @@ SAVES = ('mp4', 'mp3', 'img', 'txt', 'all')
 
 
 class SocialMixin:
+    # --- menu du bouton ⬇ --------------------------------------------------------------------------------
+    def download_choices(self) -> list:
+        """[(texte, action)] ; None pour un trait. Ce qui ne sert pas sur cette page n'est pas proposé."""
+        tr, tab = self._tf, self.current_tab()
+        url = str(getattr(tab, 'uri', '') or '') if tab else ''
+        web, out = url.startswith(('http://', 'https://')), []
+        if S.network(url):
+            out.append((tr('Enregistrer cette publication : vidéo, musique, images, texte...', 'Save this post: video, music, images, text...'), self.save_social))
+        elif web:
+            out.append((tr('Enregistrer le contenu de cette page : vidéo, musique, images, texte...', 'Save the content of this page: video, music, images, text...'), self.save_social))
+        if VT.is_video(url):
+            out.append((tr('Transcription de la vidéo...', 'Video transcript...'), self.save_transcript))
+        if web:
+            out += [(tr('Page en PDF...', 'Page as PDF...'), self._export_page_pdf), (tr('Page complète (MHTML)...', 'Whole page (MHTML)...'), self._save_page_snapshot)]
+        out += [(tr('Coller un lien à télécharger...', 'Paste a link to download...'), lambda: self.open_url('pb://social')), None,
+                (tr('Liste des téléchargements (Ctrl+J)', 'List of downloads (Ctrl+J)'), self._show_downloads)]
+        done = [x for x in self._downloads().items[:30] if x.state == DONE and Path(x.path).is_file()][:5]
+        for x in done:
+            label = x.name if len(x.name) <= 60 else x.name[:42] + '…' + x.name[-14:]
+            label = label.replace('_', ' ').replace('&', '+')       # signes de raccourci dans les menus
+            out.append((tr('Ouvrir : ', 'Open: ') + label, lambda i=x.id: self.handle_downloads_action('dl-open', {'id': [i]})))
+        return out
+
     """L'interface fournit _ui_page_js(js, suite) et _ui_site_cookies(adresse, suite)."""
 
     def _soc(self) -> dict:
@@ -41,12 +66,12 @@ class SocialMixin:
         return key
 
     def save_social(self) -> None:
-        """Bouton 💾 : lit la publication affichée au milieu de l'écran et ouvre la page des choix."""
+        """Lit la publication affichée au milieu de l'écran, ou la page, et ouvre la page des choix."""
         tr, tab = self._tf, self.current_tab()
         url = str(getattr(tab, 'uri', '') or '') if tab else ''
         if self.private_refused():
             return
-        if not S.network(url):
+        if not url.startswith(('http://', 'https://')):
             self.open_url('pb://social')
             return
 
@@ -55,7 +80,19 @@ class SocialMixin:
                 d = json.loads(text or '{}')
             except ValueError:
                 d = {}
-            key = self._soc_new(S.read(d, url))
+            if S.network(url):
+                show(S.read(d, url))
+            else:
+                self._ui_page_js(PAGE_JS, lambda t: show(S.read_page(d, url, article(t))))
+
+        def article(text):
+            try:
+                return tomd.html(str(json.loads(text or '{}').get('h') or ''), url)
+            except (OSError, ValueError, AttributeError):
+                return ''
+
+        def show(post):
+            key = self._soc_new(post)
             threading.Thread(target=self._soc_images, args=(key,), daemon=True).start()
             self.new_tab('pb://social?k=' + key)
         self._ui_page_js(S.GRAB_JS, got)
@@ -90,16 +127,16 @@ class SocialMixin:
     def render_social_page(self, lang: str, key: str = '') -> str:
         lang, tr, st = 'en' if lang == 'en' else 'fr', self._tf, self._soc().get(key)
         self._books()
-        title = tr('Enregistrer une publication', 'Save a post')
+        title = tr('Télécharger', 'Download')
         body = [self._local_nav(lang), f'<h1>{esc(title)}</h1>']
         if st:
             body.append(self._soc_post(key, st))
         else:
             body.append("<p id='status' role='status'></p>")
         body.append(f"<section class='box'><h2>{esc(tr('Coller un lien', 'Paste a link'))}</h2><form class='soc-form' method='get' action='pb://action/social-link'><div><label for='u'>"
-                    + esc(tr('Lien d’une publication (bouton « Partager », puis « Copier le lien »)', 'Link to a post (“Share” button, then “Copy link”)'))
+                    + esc(tr('Lien d’une publication ou d’une vidéo (bouton « Partager », puis « Copier le lien »)', 'Link to a post or a video (“Share” button, then “Copy link”)'))
                     + f"</label><input type='text' id='u' name='u' required maxlength='2000' placeholder='https://…'></div><button type='submit'>{esc(tr('Continuer', 'Continue'))}</button></form>"
-                    f"<p class='note'>{esc(', '.join(S.NETWORKS))}.</p></section>")
+                    f"<p class='note'>{esc(', '.join(S.NETWORKS))}, YouTube, Dailymotion, Vimeo, Odysee, Rumble, PeerTube…</p></section>")
         body.append(f"<p class='note'>{esc(tr('Pour votre usage personnel. Avant de republier, demandez l’accord de l’auteur.', 'For your personal use. Ask the author before you publish it again.'))}</p>")
         return self._books_html(lang, title, ''.join(body), '', SOCIAL_CSS)
 
@@ -125,7 +162,7 @@ class SocialMixin:
             acts.append(btn('all', tr('Tout enregistrer', 'Save everything')))
         out.append("<div class='soc-acts'>" + ''.join(acts) + '</div>')
         if p['text']:
-            out.append(f"<h3>{esc(tr('Texte', 'Text'))}</h3><div class='soc-txt' tabindex='0'>{esc(p['text'])}</div>")
+            out.append(f"<h3>{esc(tr('Texte', 'Text'))}</h3><div class='soc-txt' tabindex='0'>{esc(p['text'][:20000] + ('…' if len(p['text']) > 20000 else ''))}</div>")
         if img is None:
             out.append(f"<p>{esc(tr('Lecture des images…', 'Reading the images…'))}</p>")
         elif img:
@@ -133,7 +170,7 @@ class SocialMixin:
                             + btn(f'img{i}', tr(f'Enregistrer l’image {i}', f'Save image {i}')) + '</li>' for i, x in enumerate(img, 1))
             out.append(f"<h3>{esc(tr('Images', 'Images'))}</h3><ul class='soc-img'>{cells}</ul>")
             if p['net'] == 'Instagram':
-                out.append(f"<p class='note'>{esc(tr('Album Instagram : le site ne charge que les images proches de celle affichée. Faites défiler l’album, puis cliquez de nouveau sur 💾 pour les suivantes.', 'Instagram album: the site only loads images near the one shown. Move through the album, then click 💾 again for the next ones.'))}</p>")
+                out.append(f"<p class='note'>{esc(tr('Album Instagram : le site ne charge que les images proches de celle affichée. Faites défiler l’album, puis utilisez de nouveau ⬇ pour les suivantes.', 'Instagram album: the site only loads images near the one shown. Move through the album, then use ⬇ again for the next ones.'))}</p>")
         return ''.join(out) + '</section>'
 
     # --- actions pb://action/social-* ---------------------------------------------------------------------
@@ -147,8 +184,10 @@ class SocialMixin:
             url = next((w for w in get('u').split() if w.startswith(('https://', 'http://'))), '')
             if S.is_post(url):
                 self.open_url('pb://social?k=' + self._soc_new(S.read({'url': url, 'video': True}, url)))
+            elif VT.is_video(url):
+                self.open_url('pb://social?k=' + self._soc_new(S.read_page({}, url)))
             else:
-                self._message(tr('Enregistrer une publication', 'Save a post'), tr('Ce n’est pas le lien d’une publication. Sur le site, utilisez « Partager », puis « Copier le lien ».', 'This is not the link of a post. On the site, use “Share”, then “Copy link”.'))
+                self._message(tr('Télécharger', 'Download'), tr('Ce n’est pas le lien d’une publication. Sur le site, utilisez « Partager », puis « Copier le lien ».', 'This is not the link of a post. On the site, use “Share”, then “Copy link”.'))
             return True
         key, what = get('k'), get('w')
         st = self._soc().get(key)
@@ -156,7 +195,7 @@ class SocialMixin:
         if action != 'social-save' or not st or not (what in SAVES or one):
             return True
         if st['busy']:
-            self._message(tr('Enregistrer une publication', 'Save a post'), tr('Un enregistrement est déjà en cours pour cette publication.', 'This post is already being saved.'))
+            self._message(tr('Télécharger', 'Download'), tr('Un enregistrement est déjà en cours pour cette publication.', 'This post is already being saved.'))
             return True
         st.update(busy=True, retry='', msg=tr('Enregistrement en cours…', 'Saving…'))
         self._soc_show(key)
@@ -201,6 +240,11 @@ class SocialMixin:
         msg = tr('Enregistré : ', 'Saved: ') + ' ; '.join(map(str, saved)) + '. ' if saved else ''
 
         def done():
+            for f in saved:                 # aussi dans la liste des téléchargements
+                store = self._downloads()
+                store.finish(store.add(p['url'], f), DONE)
+            if saved:
+                self._dl_refresh_pages()
             st.update(busy=False, retry=retry, msg=msg + ' '.join(bad))
             self._soc_show(key)
             return False

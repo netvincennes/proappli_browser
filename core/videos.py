@@ -491,7 +491,7 @@ def _crowdbunker_download(url: str) -> tuple[str, str]:
 def download_media(url: str, fmt: str = "mp4", out_dir: str = "", timeout: float = 1800.0, name: str = "", cookies: str = "") -> Dict[str, Any]:
     """Download a video/audio with yt-dlp. Returns {ok, path, paths, message}.
 
-    name : nom du fichier sans extension (réseaux sociaux ; numéroté si la publication a plusieurs vidéos). cookies : fichier de cookies."""
+    name : nom du fichier sans extension, \\0 pour le titre de la vidéo (réseaux sociaux ; numéroté si la publication a plusieurs vidéos). cookies : fichier de cookies."""
     url = _norm_text(url)
     fmt = (_norm_text(fmt) or "mp4").lower()
     if not url:
@@ -507,7 +507,7 @@ def download_media(url: str, fmt: str = "mp4", out_dir: str = "", timeout: float
     args = [exe, "--encoding", "utf-8", "--no-playlist", "--no-warnings", "--print", "after_move:filepath",
             "-o", str(_P(out_dir) / ((title.replace("%", "%%") if stream else "%(title)s") + ".%(ext)s"))]
     if name:
-        args[args.index("-o") + 1] = str(_P(out_dir) / (name.replace("%", "%%") + "%(playlist_index& {}|)s.%(ext)s"))
+        args[args.index("-o") + 1] = str(_P(out_dir) / (name.replace("%", "%%").replace("\0", "%(title).80B") + "%(playlist_index& {}|)s.%(ext)s"))
         args += ["--ignore-config", "--no-overwrites", "-S", "vcodec:h264,res,acodec:aac"]     # H.264 : lisible partout
     if cookies:
         args += ["--cookies", cookies]

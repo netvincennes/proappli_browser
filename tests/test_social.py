@@ -39,6 +39,13 @@ class Social(unittest.TestCase):
         for u, v in (('https://www.tiktok.com/@a/video/71', True), ('https://www.facebook.com/reel/1', True), ('https://www.instagram.com/p/Ab/', False), ('https://www.tiktok.com/@a/photo/7', False)):
             self.assertEqual(S.read({}, u)['video'], v, u)
 
+    def test_autre_site(self):
+        p = S.read_page({'title': 'Un film - YouTube', 'images': [{'u': 'https://a/b.jpg'}]}, 'https://www.youtube.com/watch?v=aircAruvnKk&list=PL1', 'Texte')
+        self.assertEqual((p['url'], p['net'], p['video'], p['post']), ('https://www.youtube.com/watch?v=aircAruvnKk', 'youtube.com', True, True))
+        self.assertEqual(S.name(p), 'youtube.com - Un film - YouTube')
+        p = S.read_page({}, 'https://journal.fr/a?id=3', 'Texte')
+        self.assertEqual((p['url'], p['video'], p['text']), ('https://journal.fr/a?id=3', False, 'Texte'))
+
     def test_image_du_reseau_local_refusee(self):
         with mock.patch.object(S, '_open') as o:
             self.assertEqual(S._image('https://127.0.0.1/a.png'), (b'', ''))

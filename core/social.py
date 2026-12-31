@@ -37,7 +37,7 @@ NETWORKS = {
     'SoundCloud': (('soundcloud.com',), r'soundcloud\.com/[\w-]+/[\w-]+'),
 }
 VIDEO = re.compile(r'/(?:videos?|reels?|tv|clip|spotlight)/|/watch/?\?|fb\.watch/|/video-?\d|/clip-?\d')      # adresse d'une vidéo, même si la page ne montre pas encore son lecteur
-MAX_IMAGES, MAX_BYTES, MAX_TEXT = 30, 40 * 1024 * 1024, 60_000
+MAX_IMAGES, MAX_BYTES, MAX_TEXT = 30, 40 * 1024 * 1024, 1_000_000
 
 # Rend la publication affichée au milieu de l'écran. Aucun changement dans la page.
 GRAB_JS = r"""(function(){try{
@@ -140,9 +140,18 @@ def read(d, page_url: str) -> dict:
             'text': re.sub(r'\n{3,}', '\n\n', text.replace('\r', '')).strip()[:MAX_TEXT], 'video': bool(d.get('video') or (is_post(url) and VIDEO.search(url))), 'images': images[:MAX_IMAGES]}
 
 
+def read_page(d, page_url: str, text: str = '') -> dict:
+    """Page d'un site qui n'est pas un réseau social : mêmes choix, avec le texte de l'article."""
+    from core.videotext import is_video, youtube_id
+    d, vid = d if isinstance(d, dict) else {}, youtube_id(page_url)
+    p = read({**d, 'url': '', 'text': text, 'by': d.get('title')}, page_url)
+    return {**p, 'net': _host(page_url).removeprefix('www.'), 'url': f'https://www.youtube.com/watch?v={vid}' if vid else page_url, 'post': True,
+            'video': p['video'] or is_video(page_url)}
+
+
 def name(p: dict) -> str:
     """Nom de fichier : « Instagram - auteur - début du texte »."""
-    words = re.sub(r'https?://\S+|#', '', p['text']).split('\n')[0].strip()
+    words = re.sub(r'https?://\S+|#', '', p['text']).split('\n')[0].strip() if network(p['url']) else ''
     return UF.clean_name(' - '.join(filter(None, [p['net'], p['by'], words[:60]])), 'Publication', 110)
 
 
@@ -191,7 +200,7 @@ def write_new(folder: Path, filename: str, data: bytes) -> Path:
 
 def cookie_file(cookies: list[dict], url: str) -> str:
     """Fichier temporaire (lisible par l'utilisateur seul) avec les cookies de ce réseau, et d'aucun autre site. À effacer par l'appelant."""
-    hosts = NETWORKS[network(url)][0]
+    hosts = NETWORKS[network(url)][0] if network(url) else (re.sub(r'^(www|m)\.', '', _host(url)),)
     rows = {}
     for c in cookies:
         d = str(c.get('domain') or '').lower()
@@ -213,7 +222,8 @@ def save_media(p: dict, fmt: str, folder: Path, cookies: list[dict] | None = Non
     jar, work = '', tempfile.mkdtemp(prefix='.pb-', dir=folder)
     try:
         jar = cookie_file(cookies, p['url']) if cookies else ''
-        download_media(p['url'], fmt, work, name=name(p), cookies=jar)
+        # Lien collé : ni auteur ni texte, le titre donné par le site sert de nom.
+        download_media(p['url'], fmt, work, name=name(p) if p['by'] or p['text'] else name(p) + ' - \0', cookies=jar)
         out = []
         for f in sorted(Path(work).iterdir()):
             if f.is_file() and f.suffix.lower() not in ('.part', '.ytdl'):

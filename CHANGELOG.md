@@ -4,7 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## À venir
 
-- **Réseaux sociaux, bouton 💾 :** sur Facebook, Instagram, TikTok, X, Threads, Reddit, Pinterest, LinkedIn, Bluesky, Telegram et d'autres, enregistrez la publication affichée : vidéo (MP4), musique ou son (MP3), images, texte, ou tout à la fois. On peut aussi coller un lien dans `pb://social`. Rien n'est enregistré depuis un onglet privé, et aucun fichier n'est remplacé.
+- **Bouton ⬇ :** il ouvre un menu avec toutes les façons de télécharger (vidéo, musique, images, texte, transcription, page en PDF ou complète, lien collé), la liste des téléchargements (Ctrl+J) et les cinq derniers fichiers.
+- **Réseaux sociaux :** sur Facebook, Instagram, TikTok, X, Threads, Reddit, Pinterest, LinkedIn, Bluesky, Telegram et d'autres, enregistrez la publication affichée : vidéo (MP4), musique ou son (MP3), images, texte, ou tout à la fois. Les autres sites ont les mêmes choix pour la page affichée. On peut aussi coller un lien dans `pb://social`. Rien n'est enregistré depuis un onglet privé, et aucun fichier n'est remplacé.
 - Si le site ne donne la vidéo qu'aux personnes connectées, un bouton permet de réessayer avec votre connexion : seuls les cookies de ce site servent, sur cet ordinateur, et leur copie est effacée ensuite.
 
 ## macOS, version d'essai 8 (0.10.6) — 30 décembre 2026

@@ -1209,9 +1209,7 @@ class MainWindow(QMainWindow):
         act('🔑', 'Mots de passe', lambda: self.new_tab('pb://passwords'))
         self.transcript_action = act('📝', 'Enregistrer la transcription de la vidéo', lambda: self.host.save_transcript())
         self.transcript_action.setVisible(False)            # visible seulement sur la page d'une vidéo
-        self.social_action = act('💾', 'Enregistrer cette publication (vidéo, musique, images, texte)', lambda: self.host.save_social())
-        self.social_action.setVisible(False)            # visible seulement sur un réseau social
-        self.downloads_action = act('⬇', 'Téléchargements', self.show_downloads, ['Ctrl+J'])
+        self.downloads_action = act('⬇', 'Télécharger, et liste des téléchargements', self.show_download_menu)
         act('♥', 'Soutenir le projet', lambda: self.new_tab('pb://donate'))
         self.menu_action = act('☰', 'Menu principal', self.show_main_menu, ['Alt+M'])
         self.tabs.setAccessibleName('Onglets')
@@ -1263,6 +1261,7 @@ class MainWindow(QMainWindow):
                          (['Ctrl+0'], self.host._reset_zoom),
                          (['Ctrl+P'], self.print_page),
                          (['Ctrl+D'], self.host._add_bookmark_current),
+                         (['Ctrl+J'], self.show_downloads),
                          (['Ctrl+H'], self.host._show_history)):
             a = QAction(self)
             a.setShortcuts([QKeySequence(k) for k in (macos.keys(keys) if macos.MAC else keys)])
@@ -1492,6 +1491,9 @@ class MainWindow(QMainWindow):
         return n
 
     # --- téléchargements ---
+    def show_download_menu(self) -> None:
+        self.host._show_download_menu(gtk_qt.Widget(self.toolbar.widgetForAction(self.downloads_action)))
+
     def show_downloads(self) -> None:
         for i in range(self.tabs.count()):
             tab = getattr(self.tabs.widget(i), '_pb_tab', None)
@@ -1806,8 +1808,6 @@ class MainWindow(QMainWindow):
             self.address.setText(u)
             from core.videotext import is_video
             self.transcript_action.setVisible(is_video(u))
-            from core.social import network
-            self.social_action.setVisible(bool(network(u)))
             self._set_title(v, v.title())
 
     def _go(self) -> None:
