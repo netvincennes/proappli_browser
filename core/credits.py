@@ -30,6 +30,8 @@ SECTIONS = [
         ("hls.js", "https://github.com/video-dev/hls.js", "TV en direct", "live TV", "Apache-2.0"),
         ("FFmpeg", "https://ffmpeg.org/", "audio et vidéo", "audio and video", "LGPL-3.0+"),
         ("Piper", "https://github.com/rhasspy/piper", "voix de lecture", "reading voices", "MIT"),
+        ("sherpa-onnx", "https://github.com/k2-fsa/sherpa-onnx", "transcription des sons et vidéos", "audio and video transcription", "Apache 2.0"),
+        ("NVIDIA NeMo FastConformer", "https://catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/stt_multilingual_fastconformer_hybrid_large_pc_blend_eu", "modèle de transcription", "transcription model", "NVIDIA NGC Terms of Use"),
         ("eSpeak NG", "https://github.com/espeak-ng/espeak-ng", "voix de secours", "fallback voice", "GPL-3.0+"),
         ("llama.cpp", "https://github.com/ggml-org/llama.cpp", "moteur de l’IA intégrée", "engine of the built-in AI", "MIT"),
         ("Gemma, EmbeddingGemma", "https://ai.google.dev/gemma/terms", "IA intégrée et recherche par le sens", "built-in AI and search by meaning", "Gemma Terms"),

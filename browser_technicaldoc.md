@@ -324,10 +324,7 @@ python3 -m ui_linux.app
 
 ### Plus tard (optionnel)
 - **Fichiers d'une application proappli.com** (comptes payants) : y accéder depuis le navigateur, pour des sauvegardes, une synchronisation ou des copier-coller manuels. Idée du 31 décembre 2026, rien n'est commencé.
-- **Transcrire un fichier audio ou vidéo en texte.** Idée du 31 décembre 2026. Aujourd'hui, seuls les sous-titres déjà présents d'une vidéo sont enregistrés (`core/videotext.py`) ; il faudra une reconnaissance vocale, de préférence sur l'ordinateur.
-  - Choix conseillé : `sherpa-onnx` et le modèle de ProAppli Talk (`nemo-fast-conformer-ctc-en-de-es-fr-14288-int8`, 133 Mo ; français, anglais, allemand, espagnol), avec `silero_vad` pour découper les longs fichiers.
-  - Mesuré le 31 décembre 2026 (i5-6300U, 20 phrases françaises de FLEURS, 239 s) : modèle de Talk 22 fois plus vite que la lecture, 11,7 % de mots faux ; Whisper small (faster-whisper, int8) 2 fois, 15,9 % ; Whisper base 5,6 fois, 29,6 %. Whisper écrit les nombres en chiffres, ce qui compte ici comme des erreurs.
-  - Whisper reste utile pour les autres langues. À mesurer : longs fichiers, musique de fond, plusieurs voix.
+- **Transcrire un fichier audio ou vidéo en texte : fait** (31 décembre 2026), dans Ma musique et Mes vidéos. `core/transcribe.py` : sherpa-onnx 2.0.4 et modèle NeMo fr/en/de/es, installés à la demande (145 Mo) dans `private-browser-transcription`. Découpage réglé pour garder le contexte (98 % de mots justes sur un extrait de livre audio de 75 s, contre 85 % d'origine). Reste possible : autres langues (Whisper), Linux ARM, Android.
 - **Premiers abonnements Nostr par langue.** Idée du 31 décembre 2026. Pour commencer : proposer des comptes et des tags connus dans les langues préférées de l'utilisateur, à suivre facilement.
 - **Canaux NIP-29** (groupes gérés par un relais) : les lire et les gérer. Idée du 31 décembre 2026.
 - **Groupes privés à deux clés.** Idée du 31 décembre 2026, à étudier avant de programmer :
