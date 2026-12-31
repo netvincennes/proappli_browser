@@ -2,9 +2,9 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## À venir
+## 0.10.7-beta — 2026-12-31
 
-- **Mes fichiers › Liens partagés et envoi :** vos liens Blossom sont gardés ; on peut les copier, retrouver les anciens et supprimer un fichier du serveur. Un fichier de Mes fichiers se partage par un lien public. Raccourcis vers PairDrop et FilePizza pour envoyer sans rien laisser en ligne (sous Linux, dans l'autre navigateur).
+- **Mes fichiers › Liens partagés et envoi :** vos liens Blossom sont gardés ; on peut les copier, retrouver les anciens et supprimer un fichier du serveur. Un fichier de Mes fichiers se partage par un lien public. Raccourci vers PairDrop pour envoyer un gros fichier sans rien laisser en ligne (sous Linux, dans l'autre navigateur).
 - **Mes vidéos et Ma musique :** bouton « ✕ Fermer » (ou touche Échap) pour fermer le lecteur, et 🗑 pour mettre un fichier à la corbeille, après confirmation.
 - **Mac :** même numéro de version que Linux et Windows ; les « versions d'essai » numérotées s'arrêtent à l'essai 8 (0.10.6).
 - **Téléchargement en cours :** un petit cercle tourne à côté de ⬇, avec le pourcentage quand il est connu. Il reste fixe si vous avez demandé moins d'animations à votre bureau (Linux).

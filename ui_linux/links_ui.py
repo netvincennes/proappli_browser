@@ -1,4 +1,4 @@
-"""pb://files?links=1 : fichiers partagés par un lien (Blossom) et envoi direct (PairDrop, FilePizza). Partagé par les versions GTK et Qt."""
+"""pb://files?links=1 : fichiers partagés par un lien (Blossom) et envoi direct (PairDrop). Partagé par les versions GTK et Qt."""
 from __future__ import annotations
 
 import threading
@@ -13,7 +13,7 @@ from core.books import esc
 
 PAGE = 'pb://files?links=1'
 SERVER = 'https://blossom.primal.net'
-DIRECT = {'pairdrop': 'https://pairdrop.net/', 'filepizza': 'https://file.pizza/'}
+DIRECT = 'https://pairdrop.net/'
 
 
 class LinksMixin:
@@ -63,8 +63,7 @@ class LinksMixin:
         tr, get = self._tf, lambda k: (qs.get(k) or [''])[0]  # noqa: E731
         try:
             if action == 'bl-direct':
-                if get('s') in DIRECT:
-                    self._ui_direct(DIRECT[get('s')])
+                self._ui_direct(DIRECT)
             elif self.private_refused():
                 pass
             elif action == 'bl-send':
@@ -101,7 +100,7 @@ class LinksMixin:
             raise OSError(tr('Ce fichier n’existe plus.', 'This file no longer exists.'))
         size = path.stat().st_size
         if size > BL.MAX_SIZE:
-            raise OSError(tr('Ce fichier dépasse 20 Mo : c’est trop pour un lien. Utilisez l’envoi direct (PairDrop ou FilePizza), dans Mes fichiers › Liens partagés et envoi.', 'This file is over 20 MB: too big for a link. Use direct sending (PairDrop or FilePizza), in My files › Shared links and sending.'))
+            raise OSError(tr('Ce fichier dépasse 20 Mo : c’est trop pour un lien. Utilisez l’envoi direct (PairDrop), dans Mes fichiers › Liens partagés et envoi.', 'This file is over 20 MB: too big for a link. Use direct sending (PairDrop), in My files › Shared links and sending.'))
         sk, pk = self._links_keys()
         server = self._links_server()
         text = path.name + '\n\n' + tr(f'Le fichier sera envoyé sur {urlsplit(server).hostname}. Il n’est pas chiffré : toute personne qui a le lien peut le lire, '
@@ -144,13 +143,12 @@ class LinksMixin:
     # --- affichage -----------------------------------------------------------------------------------
     def direct_html(self) -> str:
         tr = self._tf
-        note = '' if self.WEBRTC else ' ' + tr('Sous Linux, ces sites s’ouvrent dans votre autre navigateur : le moteur de Private Browser n’a pas la fonction nécessaire (WebRTC).',
-                                               'On Linux these sites open in your other browser: the Private Browser engine lacks the needed feature (WebRTC).')
+        note = '' if self.WEBRTC else ' ' + tr('Sous Linux, il s’ouvre dans votre autre navigateur : le moteur de Private Browser n’a pas la fonction nécessaire (WebRTC).',
+                                               'On Linux it opens in your other browser: the Private Browser engine lacks the needed feature (WebRTC).')
         return (f"<section class='box' aria-labelledby='h-direct'><h2 id='h-direct'>{esc(tr('Gros fichiers : envoyer directement, sans rien laisser en ligne', 'Large files: send directly, leaving nothing online'))}</h2>"
-                f"<p><strong>PairDrop</strong> : {esc(tr('entre vos appareils sur le même réseau Wi-Fi. Ouvrez la même page sur les deux.', 'between your devices on the same Wi-Fi. Open the same page on both.'))}<br>"
-                f"<strong>FilePizza</strong> : {esc(tr('vers une personne à distance. Gardez la page ouverte jusqu’à la fin.', 'to someone far away. Keep the page open until it ends.'))}</p>"
-                f"<p class='note'>{esc(tr('Ce sont des sites extérieurs : ils mettent les deux appareils en relation.', 'These are third-party sites: they connect the two devices.') + note)}</p>"
-                f"<div class='acts'>{self._book_btn('bl-direct?s=pairdrop', tr('Ouvrir PairDrop', 'Open PairDrop'))}{self._book_btn('bl-direct?s=filepizza', tr('Ouvrir FilePizza', 'Open FilePizza'))}</div></section>")
+                f"<p><strong>PairDrop</strong> : {esc(tr('ouvrez la même page sur les deux appareils. Sur le même Wi-Fi, ils se voient tout de suite. À distance, entrez dans la même salle publique avec le code affiché. Gardez la page ouverte jusqu’à la fin.', 'open the same page on both devices. On the same Wi-Fi they see each other at once. Far apart, join the same public room with the code shown. Keep the page open until it ends.'))}</p>"
+                f"<p class='note'>{esc(tr('C’est un site extérieur : il met les deux appareils en relation.', 'This is a third-party site: it connects the two devices.') + note)}</p>"
+                f"<div class='acts'>{self._book_btn('bl-direct', tr('Ouvrir PairDrop', 'Open PairDrop'))}</div></section>")
 
     def links_html(self) -> str:
         from ui_linux.files_ui import _bytes
