@@ -493,6 +493,11 @@ class Host(gtkapp.PrivateBrowser):
         im.save(out, *(('PNG',) if im.hasAlphaChannel() else ('JPEG', 84)))
         return bytes(out.data())
 
+    WEBRTC = True
+
+    def _ui_direct(self, url: str) -> None:
+        self.new_tab(url)
+
     def _ui_media_stop(self) -> None:
         self._tv_asked = object()
         if getattr(self, '_tv_window', None) is not None:

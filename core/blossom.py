@@ -15,9 +15,13 @@ import base64
 import hashlib
 import json
 import mimetypes
+import os
+import re
+import threading
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 from core.nostr_nip import sign_event
 
@@ -139,3 +143,86 @@ def upload_file(
         hint = "\n\nAstuce : une identité Nostr active avec clé privée est nécessaire pour l’auth Blossom."
     return BlossomResult(False, message="Blossom upload failed. " + last_err + hint,
                          sha256=sha256hex, size=size, mime=mime)
+
+
+# --- liens déjà envoyés : gardés sur cet ordinateur, retrouvés ou supprimés sur le serveur ---
+MAX_SIZE = 20_000_000          # au-delà : envoi direct
+_LOCK = threading.Lock()
+
+
+def _sha(url: str) -> str:
+    m = re.search(r"/([0-9a-f]{64})(?:\.\w{1,12})?$", urlsplit(url or "").path)
+    return m[1] if m else ""
+
+
+def _store(base_dir) -> Path:
+    return Path(base_dir) / "profiles" / "default" / "blossom.json"
+
+
+def links(base_dir) -> list[dict]:
+    """[{url, name, size, ts, pk}], le plus récent d'abord."""
+    try:
+        rows = json.loads(_store(base_dir).read_text(encoding="utf-8"))
+        return [r for r in rows if isinstance(r, dict) and str(r.get("url")).startswith(("https://", "http://"))]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def _save(base_dir, rows: list[dict]) -> None:
+    p = _store(base_dir)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        json.dump(rows, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, p)
+
+
+def remember(base_dir, new: list[dict]) -> int:
+    """Ajoute des liens, sans doublon ; renvoie le nombre de nouveaux."""
+    with _LOCK:
+        rows = links(base_dir)
+        known = {r["url"] for r in rows}
+        add = [r for r in new if r["url"] not in known]
+        if add:
+            _save(base_dir, sorted(rows + add, key=lambda r: -int(r.get("ts") or 0)))
+        return len(add)
+
+
+def forget(base_dir, url: str) -> None:
+    with _LOCK:
+        _save(base_dir, [r for r in links(base_dir) if r["url"] != url])
+
+
+def _call(method: str, url: str, verb: str, privhex: str, pubhex: str, sha: str = "") -> bytes:
+    now = int(time.time())
+    tags = [["t", verb], ["expiration", str(now + 300)]] + ([["x", sha]] if sha else [])
+    ev = sign_event({"pubkey": pubhex, "created_at": now, "kind": 24242, "tags": tags, "content": verb}, privhex, pubhex)
+    auth = "Nostr " + base64.b64encode(json.dumps(ev, ensure_ascii=False, separators=(",", ":")).encode()).decode("ascii")
+    req = urllib.request.Request(url, method=method, headers={"Authorization": auth, "User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read(5_000_000)
+
+
+def fetch_links(server: str, privhex: str, pubhex: str) -> list[dict]:
+    """Fichiers que cette identité a envoyés sur ce serveur (BUD-02)."""
+    out = []
+    for r in json.loads(_call("GET", server.rstrip("/") + "/list/" + pubhex, "list", privhex, pubhex)) or []:
+        url = str(r.get("url") or "") if isinstance(r, dict) else ""
+        if url.startswith(("https://", "http://")) and _sha(url):
+            num = lambda k: int(r[k]) if isinstance(r.get(k), (int, float)) else 0  # noqa: E731
+            out.append({"url": url, "name": "", "size": num("size"), "ts": num("uploaded"), "pk": pubhex})
+    return out
+
+
+def delete_link(url: str, privhex: str, pubhex: str) -> str:
+    """Supprime le fichier du serveur ; '' si c'est fait, sinon la raison."""
+    sha, p = _sha(url), urlsplit(url)
+    if not sha:
+        return "adresse non reconnue"
+    try:
+        _call("DELETE", f"{p.scheme}://{p.netloc}/{sha}", "delete", privhex, pubhex, sha)
+        return ""
+    except urllib.error.HTTPError as e:
+        return "" if e.code in (404, 410) else f"HTTP {e.code}"
+    except OSError as e:
+        return str(getattr(e, "reason", "") or e)

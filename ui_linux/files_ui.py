@@ -118,7 +118,7 @@ class FilesMixin:
     def files_load(self, tab, url: str) -> None:
         self._memory()
         q = parse_qs(urlsplit(url).query, keep_blank_values=True)
-        keep = {k: q[k][0][:1000] for k in ('d', 'q', 's', 'edit', 'place') if q.get(k) and q[k][0]}
+        keep = {k: q[k][0][:1000] for k in ('d', 'q', 's', 'edit', 'place', 'links') if q.get(k) and q[k][0]}
         tab._internal_uri = 'pb://files' + ('?' + urlencode(keep) if keep else '')
         tab.webview.load_html(self.render_files_page(self._effective_lang() or 'fr', q), None)
 
@@ -442,7 +442,9 @@ class FilesMixin:
         get = lambda k: ((query or {}).get(k) or [''])[0]  # noqa: E731
         app = UF.app_dir(self.base_dir)
         head = [self._local_nav(lang, 'files'), f"<h1>{esc(tr('Mes fichiers', 'My files'))}</h1><p id='status' role='status'></p>"]
-        if app is None or get('place'):
+        if get('links'):
+            body = self.links_html()
+        elif app is None or get('place'):
             body = self._files_place(app)
         elif not app.is_dir():
             body = (f"<section class='box'><h2>{esc(tr('Dossier introuvable', 'Folder not found'))}</h2>"
@@ -467,7 +469,7 @@ class FilesMixin:
         self._files_flash = self._files_focus = ''
         self._books()                           # variables partagées avec la page des livres
         self._book_flash, self._book_focus = flash, focus
-        key = 'pb://files' + ('?' + urlencode({k: get(k)[:1000] for k in ('d', 'q', 's', 'edit', 'place') if get(k)}) if any(get(k) for k in ('d', 'q', 's', 'edit', 'place')) else '')
+        key = 'pb://files' + ('?' + urlencode({k: get(k)[:1000] for k in ('d', 'q', 's', 'edit', 'place', 'links') if get(k)}) if any(get(k) for k in ('d', 'q', 's', 'edit', 'place', 'links')) else '')
         script = 'var KEY=' + json.dumps(key).replace('pb://', 'pb:"+"//').replace('<', '\\u003c') + ';' + FILES_JS
         return self._books_html(lang, tr('Mes fichiers', 'My files'), ''.join(head) + body, script, FILES_CSS)
 
@@ -553,6 +555,7 @@ class FilesMixin:
         label = lambda i: names.get(parts[0], parts[0]) if i == 0 else parts[i]  # noqa: E731
         tabs = ''.join(f"<a class='btn'{' aria-current=' + chr(39) + 'page' + chr(39) if parts and parts[0] == k else ''} href='{esc_url(self._files_page(k))}'>{esc(v)}</a>"
                        for k, v in names.items() if (app / k).is_dir() and (k != 'databases' or any((app / k).iterdir())))
+        tabs += f"<a class='btn' href='pb://files?links=1'>☁ {esc(tr('Liens partagés et envoi', 'Shared links and sending'))}</a>"
         crumbs = f"<a href='pb://files'>{esc(tr('Mes fichiers', 'My files'))}</a>" + ''.join(
             f" › <a href='{esc_url(self._files_page('/'.join(parts[:i + 1])))}'>{esc(label(i))}</a>" for i in range(len(parts)))
         try:
@@ -650,6 +653,7 @@ class FilesMixin:
                 f"<form action='pb://action/uf-move' method='get'>{hid}<div class='fields'><div class='big'><label for='mv'>{esc(tr('Déplacer dans', 'Move to'))}</label>"
                 f"<select id='mv' name='to'>{opts}</select></div><button type='submit'>{esc(tr('Déplacer', 'Move'))}</button></div></form>"
                 f"<div class='acts'>{self._book_btn('uf-show?p=' + here, tr('Montrer dans le dossier de l’ordinateur', 'Show in the folder on this computer'))}"
+                f"{'' if isdir else self._book_btn('bl-send?p=' + here, tr('Partager par un lien public…', 'Share with a public link…'))}"
                 f"{self._book_btn('uf-trash?p=' + here, tr('Mettre à la corbeille', 'Move to trash'), cls='danger')}"
                 f"<a class='btn' href='{esc_url(self._files_page(parent))}'>{esc(tr('Retour', 'Back'))}</a></div></section>")
 
@@ -661,7 +665,10 @@ def esc_url(url: str) -> str:
 
 def _size(p: Path) -> str:
     try:
-        n = p.stat().st_size
+        return _bytes(p.stat().st_size)
     except OSError:
         return ''
+
+
+def _bytes(n: int) -> str:
     return f'{n} o' if n < 1000 else f'{n / 1000:.0f} Ko' if n < 1e6 else f'{n / 1e6:.1f} Mo'.replace('.', ',')

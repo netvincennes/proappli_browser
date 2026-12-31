@@ -249,7 +249,7 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - **`core/geolocation.py`** : GeoClue2 via D-Bus système, niveau de précision « rue », erreurs explicites, aucun appel réseau applicatif.
 - **`core/trust.py`** : score de confiance local 0-100 et cache `_nostr_trust`, calcul hors ligne ou via relais.
 - **`core/avatars.py`** : avatars SVG locaux (pas de réseau).
-- **`core/blossom.py`** : upload de fichier (MVP best effort).
+- **`core/blossom.py`** : envoi, liste (`/list/<pubkey>`) et suppression, signés (kind 24242) ; liens gardés dans `profiles/default/blossom.json`. Page `pb://files?links=1` : `ui_linux/links_ui.py`. WebKitGTK (Ubuntu) n'a pas `RTCPeerConnection`, Qt WebEngine l'a : `WEBRTC` et `_ui_direct()`.
 - **`ui_linux/app.py`** : fenêtre, onglets, menus, pages `pb://`, actions utilisateur (mail/DM/forums).
 
 ## 7. Vie privée et sécurité (état réel)

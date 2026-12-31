@@ -169,6 +169,7 @@ from ui_linux.images_ui import ImagesMixin  # noqa: E402
 from ui_linux.news_ui import NewsSearchMixin  # noqa: E402
 from ui_linux.podcasts_ui import POD_CSS, PodcastsMixin  # noqa: E402
 from ui_linux.social_ui import SocialMixin  # noqa: E402
+from ui_linux.links_ui import LinksMixin  # noqa: E402
 from ui_linux.files_ui import FilesMixin  # noqa: E402
 from ui_linux.tv_ui import HLS_JS, TvMixin  # noqa: E402
 from ui_linux.downloads_ui import DownloadsMixin  # noqa: E402
@@ -183,7 +184,7 @@ if not getattr(sys.modules.get('gi'), '_pb_stub', False):   # vrai GTK (pas la v
     a11y.patch_gtk_dialogs(Gtk)
 from core import __version__ as APP_VERSION  # noqa: E402
 from core.alt_frontends import redirect_url, youtube_alt_targets, is_youtube_url  # noqa: E402
-from core.blossom import upload_file as blossom_upload_file  # noqa: E402
+from core import blossom  # noqa: E402
 from core.rss import feeds_path, load_feeds, save_feeds, add_feed, remove_feed, fetch_feed  # noqa: E402
 from core.themes import get_theme, list_themes, import_theme_file, export_theme, gtk_css, page_css  # noqa: E402
 from core.i18n import t as i18n_t, normalize_lang, detect_lang, SUPPORTED_LANGS, LANG_NAMES  # noqa: E402
@@ -1524,7 +1525,20 @@ class AskPanel:
         self.view.grab_focus()
 
 
-class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, ImagesMixin, NewsSearchMixin, ShareMixin, StudyMixin, StudioMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
+def blossom_upload_file(server, path, sk, pk):
+    """Envoi Blossom ; le lien est gardé dans pb://files?links=1."""
+    res = blossom.upload_file(server, path, sk, pk)
+    if res.ok and res.url:
+        name = Path(path).name
+        name = {'pb_dm_': 'Image (message privé)', 'pb_forum_': 'Image (forum)', 'pb_share_': 'Image partagée'}.get(name[:name.rfind('_') + 1], name)
+        try:
+            blossom.remember(BASE_DIR, [{'url': res.url, 'name': name, 'size': res.size, 'ts': int(time.time()), 'pk': pk}])
+        except OSError as e:
+            print('blossom list:', repr(e))
+    return res
+
+
+class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin, ImagesMixin, NewsSearchMixin, ShareMixin, StudyMixin, StudioMixin, AskMixin, FilesMixin, BooksMixin, TextViewMixin, PasswordsMixin, DownloadsMixin, UpdatesMixin, PdfViewMixin, Gtk.Window):
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
@@ -10611,7 +10625,7 @@ document.addEventListener('play', function(e){
             return
         if self.handle_share_action(action, qs) or self.handle_studio_action(action, qs) or self.handle_study_action(action, qs) or self.handle_ask_action(action, qs):
             return
-        if self.handle_files_action(action, qs):
+        if self.handle_files_action(action, qs) or self.handle_links_action(action, qs):
             return
         if self.handle_books_action(action, qs):
             return
@@ -12487,7 +12501,7 @@ document.addEventListener('play', function(e){
         entry.set_text(getattr(self.settings, 'blossom_server_url', '') or 'https://blossom.primal.net')
         entry.set_width_chars(60)
         box.pack_start(entry, False, False, 0)
-        box.pack_start(Gtk.Label(label="MVP: envoi manuel. Beaucoup de serveurs Blossom exigent une auth Nostr (NIP-98) pas encore branchée."), False, False, 0)
+        box.pack_start(Gtk.Label(label="Lien public, non chiffré. Vous retrouverez vos liens dans Mes fichiers › Liens partagés."), False, False, 0)
         dialog.show_all()
         resp = dialog.run()
         server = entry.get_text().strip()
@@ -13942,6 +13956,20 @@ document.addEventListener('play', function(e){
         r, names = chooser.run(), chooser.get_filenames()
         chooser.destroy()
         return names if r == Gtk.ResponseType.OK else []
+
+    WEBRTC = False          # WebKitGTK des distributions : pas de RTCPeerConnection
+
+    def _ui_direct(self, url: str) -> None:
+        """Site qui a besoin de WebRTC : dans un autre navigateur, jamais dans celui-ci."""
+        kind = 'x-scheme-handler/https'
+        apps = [a for a in [Gio.AppInfo.get_default_for_type(kind, False), *Gio.AppInfo.get_all_for_type(kind)]
+                if a is not None and 'private-browser' not in ((a.get_id() or '') + (a.get_commandline() or '')).lower() and 'ui_linux' not in (a.get_commandline() or '')]
+        try:
+            if apps and apps[0].launch_uris([url], None):
+                return
+        except GLib.Error as e:
+            print('other browser:', e.message)
+        self._message(self._tf('Envoi direct', 'Direct sending'), self._tf('Aucun autre navigateur trouvé. Ouvrez cette adresse dans Firefox ou Chrome : ', 'No other browser found. Open this address in Firefox or Chrome: ') + url)
 
     def _ui_trash(self, path) -> bool:
         try:
