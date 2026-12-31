@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## À venir
+## 0.10.10-beta — 2026-12-31
 
 - **Transcrire un son ou une vidéo en texte :** bouton 📝 dans Ma musique et Mes vidéos. Tout se fait sur l'ordinateur, sans Internet après une première installation de 145 Mo (français, anglais, allemand, espagnol). Le texte, avec les minutes, va dans Mes fichiers › documents et s'ouvre aussitôt. Avancement et bouton Arrêter ; des sous-titres posés à côté du fichier (.srt, .vtt) sont repris tels quels.
 - **Taxi Gaga 1.3** (déjà en ligne) : six cabriolets réalistes inspirés de voitures connues, avec une plaque « TAXI GAGA » ; joystick tactile sur téléphone ; visages, mains et tenues refaits, trois musiques rapides, barrages de police, radars à écraser, manifestants, et klaxon qui dégage la route.

@@ -160,6 +160,9 @@ def parse(line: str) -> tuple[float, str] | None:
     return (float(m[1]), text) if text else None
 
 
+_LEAD = 1.0   # silence ajouté avant et après le son : sans lui, le premier mot est perdu quand on parle tout de suite
+
+
 def run(path: Path, tell, stop: threading.Event) -> list[tuple[float, str]]:
     """(début en secondes, texte). tell(pourcentage) ; stop interrompt (InterruptedError)."""
     ff = videos.ffmpeg_path()
@@ -170,13 +173,13 @@ def run(path: Path, tell, stop: threading.Event) -> list[tuple[float, str]]:
         if length and shutil.disk_usage(tmp).free < length * 32000 + 200_000_000:
             raise OSError('Il n’y a pas assez de place sur le disque pour lire ce fichier.')
         wav, rows = os.path.join(tmp, 'son.wav'), []
-        p = subprocess.Popen([ff, '-nostdin', '-v', 'error', '-y', '-i', str(path), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav],
+        p = subprocess.Popen([ff, '-nostdin', '-v', 'error', '-y', '-i', str(path), '-vn', '-af', f'adelay={_LEAD * 1000:.0f}:all=1,apad=pad_dur={_LEAD}', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_FLAGS)
         _watch(p, stop)
         code = p.wait()
         if stop.is_set():
             raise InterruptedError
-        if code or not os.path.isfile(wav) or os.path.getsize(wav) < 4000:
+        if code or not os.path.isfile(wav) or os.path.getsize(wav) < 4000 + 64000 * _LEAD:
             raise OSError('Ce fichier n’a pas de son lisible.')
         length = os.path.getsize(wav) / 32000
         tell(0)
@@ -189,6 +192,7 @@ def run(path: Path, tell, stop: threading.Event) -> list[tuple[float, str]]:
             for raw in p.stdout:
                 row = parse(raw.decode('utf-8', 'replace'))
                 if row:
+                    row = (max(0.0, row[0] - _LEAD), row[1])
                     rows.append(row)
                     tell(min(99, int(100 * row[0] / length)))
             code = p.wait()
