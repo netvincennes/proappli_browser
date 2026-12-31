@@ -4,6 +4,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## À venir
 
+- **Mes vidéos et Ma musique :** bouton « ✕ Fermer » (ou touche Échap) pour fermer le lecteur, et 🗑 pour mettre un fichier à la corbeille, après confirmation.
 - **Mac :** même numéro de version que Linux et Windows ; les « versions d'essai » numérotées s'arrêtent à l'essai 8 (0.10.6).
 - **Téléchargement en cours :** un petit cercle tourne à côté de ⬇, avec le pourcentage quand il est connu. Il reste fixe si vous avez demandé moins d'animations à votre bureau (Linux).
 - **Rester connecté (Linux) :** les connexions aux sites sont maintenant gardées après la fermeture ; avant, tout était oublié. Le fichier n'est lisible que par vous. Les onglets privés et « Nettoyer les données à la fermeture » effacent toujours tout.

@@ -6768,7 +6768,7 @@ pre.v-log{{white-space:pre-wrap;word-break:break-word;font-size:12px;background:
         <button class='v-btn small' id='btn-fullscreen' type='button'>{html.escape(lbl_fullscreen)}</button>
         <button class='v-btn small' type='button' onclick="pbDownload('mp4')">⬇ MP4</button>
         <button class='v-btn small' type='button' onclick="pbDownload('mp3')">🎵 MP3</button>
-        <button class='v-btn small' id='btn-close-player' type='button'>{html.escape(lbl_close)}</button>
+        <button class='v-btn small' id='btn-close-player' type='button'>✕ {html.escape(lbl_close)}</button>
       </div>
     </div>
     <div class='v-player' id='player-box'>
@@ -6947,6 +6947,7 @@ document.addEventListener('keydown', (e) => {{
   if (e.key === 'Escape' && playerWrap.classList.contains('active')) {{
     // Some WebKit builds do not exit fullscreen on Escape; force close.
     if (document.fullscreenElement || document.webkitFullscreenElement) exitFullscreenIfAny();
+    else closePlayer();
   }}
 }});
 syncFullscreenUi();

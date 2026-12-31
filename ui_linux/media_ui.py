@@ -18,12 +18,13 @@ MEDIA_CSS = """
 #mm-box audio{width:100%}#mm-box video{width:100%;max-height:64vh;background:#000;border-radius:8px;display:block}#mm-now{font-weight:700;margin:0 0 6px;overflow-wrap:anywhere}
 .mm-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.mm-row input[type=text]{flex:1;min-width:160px}
 #mm-list{list-style:none;padding:0;margin:8px 0;max-height:60vh;overflow:auto}#mm-list li{border-bottom:1px solid var(--border)}#mm-list li[hidden]{display:none}
-#mm-list button{width:100%;text-align:left;background:none;border:0;color:inherit;font:inherit;padding:10px 6px;cursor:pointer;overflow-wrap:anywhere}
+#mm-list li{display:flex;align-items:center}#mm-head{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}#mm-list button.mm-del{flex:none;width:auto;min-width:44px;text-align:center}
+#mm-list button{flex:1;min-width:0;text-align:left;background:none;border:0;color:inherit;font:inherit;padding:10px 6px;cursor:pointer;overflow-wrap:anywhere}
 #mm-list button[aria-current]{font-weight:700;border-left:4px solid var(--accent)}#mm-list button:hover{background:var(--surface2)}#mm-list small{color:var(--muted);display:block}
 """
 MEDIA_JS = """
 (function(){var M=__CFG__,box=document.getElementById('mm-box'),el=document.getElementById('mm-el'),now=document.getElementById('mm-now'),msg=document.getElementById('mm-msg'),
- bs=[].slice.call(document.querySelectorAll('#mm-list button')),cur=-1,bad=0;
+ bs=[].slice.call(document.querySelectorAll('#mm-list .mm-p')),cur=-1,bad=0;
 function tell(t){msg.textContent='';setTimeout(function(){msg.textContent=t},60)}
 function shown(){return bs.map(function(_,i){return i}).filter(function(i){return !bs[i].parentNode.hidden})}
 var out={};function native(i){return !M.page&&(out[i]||!el.canPlayType(M.items[i].m).length)}
@@ -35,6 +36,12 @@ function step(d){var s=shown();if(!s.length)return;var k=s.indexOf(cur);
  if(d>0&&document.getElementById('mm-mix').checked&&s.length>1){var r;do{r=s[Math.floor(Math.random()*s.length)]}while(r===cur);play(r);return}
  k+=d;if(k<0)k=s.length-1;if(k>=s.length){if(!document.getElementById('mm-loop').checked&&d===1&&auto)return tell(M.end);k=0}play(s[k])}
 var auto=false;
+function shut(){var b=bs[cur];cur=-1;el.pause();el.removeAttribute('src');el.load();box.hidden=true;bs.forEach(function(x){x.removeAttribute('aria-current')});if(b)b.focus();tell(M.closed)}
+function drop(i){if(!M.items[i])return;if(i===cur)shut();location.href=M.del+encodeURIComponent(M.items[i].r)}
+document.getElementById('mm-close').addEventListener('click',shut);
+document.getElementById('mm-del').addEventListener('click',function(){drop(cur)});
+[].slice.call(document.querySelectorAll('#mm-list .mm-del')).forEach(function(b,i){b.addEventListener('click',function(){drop(i)})});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!box.hidden&&!document.fullscreenElement&&!document.webkitFullscreenElement)shut()});
 el.addEventListener('ended',function(){bad=0;auto=true;step(1);auto=false});
 el.addEventListener('error',function(){if(!el.getAttribute('src')||outside())return;tell(M.bad+M.items[cur].t);if(++bad<4&&shown().length>1)setTimeout(function(){step(1)},1500)});
 el.addEventListener('playing',function(){bad=0});
@@ -58,6 +65,9 @@ class MediaMixin:
     def _ui_media_play(self, items: list[dict], start: int, video: bool) -> bool:
         """Lecteur de l'interface, quand la page ne sait pas lire le fichier (Qt)."""
         return False
+
+    def _ui_media_stop(self) -> None:
+        """Ferme le lecteur de l'interface : Windows refuse de déplacer un fichier en cours de lecture."""
 
     def media_page(self, rel: str) -> str:
         """Adresse de la page qui lit ce fichier, '' si ce n'est ni un son ni une vidéo."""
@@ -94,6 +104,20 @@ class MediaMixin:
                 start = next((i for i, x in enumerate(items) if x['rel'] == rel), -1)
                 if start >= 0:
                     self._ui_media_play([{**x, 'path': str(UF.resolve(self.base_dir, x['rel']))} for x in items], start, kind == 'videos')
+            elif action == 'media-trash':
+                rel = get('p')
+                path = UF.resolve(self.base_dir, rel)
+                kind = next((k for k, t in MS.KINDS.items() if path.suffix.lower() in t), '')
+                if not kind or not path.is_file():
+                    raise OSError(tr('Ce fichier n’existe plus.', 'This file no longer exists.'))
+                if not self._ui_confirm(tr('Mettre à la corbeille ?', 'Move to trash?'), path.name):
+                    return True
+                self._ui_media_stop()
+                if not self._ui_trash(path):
+                    raise OSError(tr('Ce fichier est utilisé, ou la corbeille n’est pas disponible sur ce disque. Rien n’a été supprimé.', 'This file is in use, or the trash is not available on this drive. Nothing was deleted.'))
+                self.files_refresh_index()
+                self._media_flash = tr(f'« {path.stem} » est dans la corbeille.', f'“{path.stem}” is in the trash.')
+                self.open_url('pb://music' if kind == 'music' else 'pb://videos?mine=1')
             elif action == 'media-add' and get('k') in MS.KINDS and not self.private_refused():
                 kind, n = get('k'), 0
                 folder = UF.need(self.base_dir) / kind
@@ -127,15 +151,17 @@ class MediaMixin:
         if not items:
             where = tr('Rien ici pour le moment. Ajoutez des fichiers, ou mettez-les dans le dossier « {} » de Mes fichiers.', 'Nothing here yet. Add files, or put them in the “{}” folder of My files.').format(kind)
             return head + f"<p>{esc(where)}</p>{acts}</section>", ''
-        rows = ''.join(f"<li><button type='button'>▶ {esc(x['title'])}{'<small>' + esc(x['folder']) + '</small>' if x['folder'] else ''}</button></li>" for x in items)
+        trash = tr('Mettre à la corbeille', 'Move to trash')
+        rows = ''.join(f"<li><button type='button' class='mm-p'>▶ {esc(x['title'])}{'<small>' + esc(x['folder']) + '</small>' if x['folder'] else ''}</button>"
+                       f"<button type='button' class='mm-del' title='{esc(trash)}' aria-label='{esc(trash + ' : ' + x['title'])}'>🗑</button></li>" for x in items)
         tag = 'audio' if music else 'video'
-        player = (f"<div id='mm-box' hidden role='region' aria-label='{esc(tr('Lecteur', 'Player'))}'><p id='mm-now'></p><{tag} id='mm-el' controls preload='metadata'></{tag}><div class='mm-row'>"
-                  f"<button type='button' class='btn' id='mm-prev'>⏮ {esc(tr('Précédent', 'Previous'))}</button><button type='button' class='btn' id='mm-next'>{esc(tr('Suivant', 'Next'))} ⏭</button></div></div>")
+        player = (f"<div id='mm-box' hidden role='region' aria-label='{esc(tr('Lecteur', 'Player'))}'><div id='mm-head'><p id='mm-now'></p><button type='button' class='btn' id='mm-close'>✕ {esc(tr('Fermer', 'Close'))}</button></div><{tag} id='mm-el' controls preload='metadata'></{tag}><div class='mm-row'>"
+                  f"<button type='button' class='btn' id='mm-prev'>⏮ {esc(tr('Précédent', 'Previous'))}</button><button type='button' class='btn' id='mm-next'>{esc(tr('Suivant', 'Next'))} ⏭</button><button type='button' class='btn' id='mm-del'>🗑 {esc(trash)}</button></div></div>")
         tools = (f"<div class='mm-row'><button type='button' class='btn main' id='mm-all'>▶ {esc(tr('Tout lire', 'Play all'))}</button>"
                  f"<label><input type='checkbox' id='mm-mix'> {esc(tr('Au hasard', 'Shuffle'))}</label><label><input type='checkbox' id='mm-loop'> {esc(tr('En boucle', 'Repeat'))}</label>"
                  f"<input type='text' id='mm-find' aria-label='{esc(tr('Chercher dans cette liste', 'Search this list'))}' placeholder='{esc(tr('Chercher…', 'Search…'))}'></div>")
         srv = self._media()
-        cfg = {'page': bool(self.TV_IN_PAGE), 'act': 'pb://action/media-play?p=', 'start': next((i for i, x in enumerate(items) if x['rel'] == play), -1),
+        cfg = {'page': bool(self.TV_IN_PAGE), 'act': 'pb://action/media-play?p=', 'del': 'pb://action/media-trash?p=', 'closed': tr('Lecteur fermé.', 'Player closed.'), 'start': next((i for i, x in enumerate(items) if x['rel'] == play), -1),
                'items': [{'r': x['rel'], 't': x['title'], 'u': srv.url(x['rel']), 'm': MS.TYPES[Path(x['rel']).suffix.lower()]} for x in items],
                'playing': tr('Lecture : ', 'Playing: '), 'press': tr('Appuyez sur Lecture pour commencer.', 'Press Play to start.'), 'end': tr('Fin de la liste.', 'End of the list.'), 'found': tr(' trouvé(s).', ' found.'), 'bad': tr('Ce fichier ne peut pas être lu : ', 'This file cannot be played: ')}
         script = MEDIA_JS.replace('__CFG__', json.dumps(cfg).replace('<', '\\u003c'))

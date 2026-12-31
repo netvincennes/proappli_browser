@@ -493,6 +493,11 @@ class Host(gtkapp.PrivateBrowser):
         im.save(out, *(('PNG',) if im.hasAlphaChannel() else ('JPEG', 84)))
         return bytes(out.data())
 
+    def _ui_media_stop(self) -> None:
+        self._tv_asked = object()
+        if getattr(self, '_tv_window', None) is not None:
+            self._tv_window.close()
+
     def _ui_media_play(self, items, start, video) -> bool:
         """MP3, MP4… : lus par Qt Multimedia, un fichier après l'autre."""
         self._tv_asked = object()
