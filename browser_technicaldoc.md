@@ -329,8 +329,9 @@ python3 -m ui_linux.app
 - **Canaux NIP-29** (groupes gérés par un relais) : les lire et les gérer. Idée du 31 décembre 2026.
 - **Groupes privés à deux clés.** Idée du 31 décembre 2026, à étudier avant de programmer :
   - le groupe a sa propre `nsec`, connue des seuls administrateurs ;
-  - une autre clé, donnée aux membres, permet aussi d'écrire dans le groupe.
-  - À trancher : qui peut lire, comment retirer un membre (une clé partagée doit être changée pour tous), comment savoir qui a écrit, et comparaison avec les spécifications Nostr existantes.
+  - une autre clé est donnée aux membres ;
+  - réglage de chaque groupe, choisi par les administrateurs : les simples membres peuvent seulement lire, ou lire et écrire.
+  - À trancher : comment faire respecter la lecture seule (lire et écrire demandent sans doute deux droits distincts), comment retirer un membre (une clé partagée doit être changée pour tous), comment savoir qui a écrit, et comparaison avec les spécifications Nostr existantes.
 - **Assistant IA local** (désactivé par défaut, zéro télémétrie, local-first) :
   - sélection modèle selon RAM/machine (petit modèle type LFM3 ; modèle plus puissant si 16 Go+)
   - dossier de **skills** local (format simple/auditable, style ProAppli Talk)
