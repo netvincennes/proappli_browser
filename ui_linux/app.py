@@ -249,6 +249,23 @@ MAIL_PAGE_CSS = """
 @media (max-width:600px){.mail-row{grid-template-columns:1fr}.mail-date{padding-top:0}}
 """
 
+# Linux : PulseAudio et PipeWire gardent un seul volume et un seul « muet » pour toutes les vidéos, et les imposent à la suivante
+# au moment où elle démarre : une vidéo coupée sur un site rendait muette la vidéo d'un autre. On remet ce que la page a demandé.
+SOUND_JS = r"""
+(function(){var P=HTMLMediaElement.prototype,all=new WeakMap(),play=P.play;
+function st(e){var x=all.get(e);if(!x){x={volume:1,muted:e.defaultMuted,settle:Infinity,tries:0,t:0};all.set(e,x);
+ e.addEventListener('emptied',function(){x.settle=Infinity;x.tries=0});
+ e.addEventListener('playing',function(){if(x.settle===Infinity){x.settle=performance.now()+1000;later(e,x)}});
+ e.addEventListener('volumechange',function(){if(performance.now()<x.settle)later(e,x);else{x.volume=e.volume;x.muted=e.muted}})}return x}
+function later(e,x){clearTimeout(x.t);x.t=setTimeout(function(){if(x.tries>5||(Math.abs(e.volume-x.volume)<.005&&e.muted===x.muted))return;x.tries++;set.volume.call(e,x.volume);set.muted.call(e,x.muted)},120)}
+var set={};['volume','muted'].forEach(function(k){var d=Object.getOwnPropertyDescriptor(P,k);set[k]=d.set;
+ Object.defineProperty(P,k,{configurable:true,enumerable:d.enumerable,get:d.get,set:function(v){var x=st(this);d.set.call(this,v);x[k]=k==='muted'?!!v:+v}})});
+P.play=function(){st(this);return play.apply(this,arguments)};
+addEventListener('loadstart',function(ev){if(ev.target instanceof HTMLMediaElement)st(ev.target)},true);
+addEventListener('play',function(ev){if(ev.target instanceof HTMLMediaElement)st(ev.target)},true);
+})();
+"""
+
 CLICK_FEEDBACK_JS = r"""
 (function(){
   if (window.__pbClickFeedback) return;
@@ -413,6 +430,7 @@ class BrowserTab:
             None,
         )
         self.content_manager.add_script(feedback_script)
+        self.content_manager.add_script(WebKit2.UserScript(SOUND_JS, WebKit2.UserContentInjectedFrames.ALL_FRAMES, WebKit2.UserScriptInjectionTime.START, None, None))
         from core.social import MENU_JS
         self.content_manager.add_script(WebKit2.UserScript(MENU_JS, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None))
         # Gestes VigiRing (optionnel) : fonction JS disponible dans chaque page.

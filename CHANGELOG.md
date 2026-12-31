@@ -4,6 +4,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## À venir
 
+- **Son des vidéos (Linux) :** une vidéo coupée ou baissée sur un site ne rend plus muette la suivante. Le système gardait un seul réglage pour toutes les vidéos.
 - **Connexion par Google, Facebook ou Apple sur un site (Linux) :** la fenêtre de connexion reste liée au site, qui reçoit enfin la réponse. Avant, il ne se passait rien. Elle se ferme ensuite seule, sur tous les systèmes, avec retour à la page de départ.
 - **Protection « Désactivée » (Linux) :** les cookies des autres sites sont vraiment acceptés.
 
