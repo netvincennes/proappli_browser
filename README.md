@@ -64,7 +64,7 @@ Cette version utilise **Qt WebEngine** (Chromium), car WebKitGTK n'existe que so
 
 ## Navigateur et lecteur PDF par défaut
 
-Menu **Paramètres › Navigateur par défaut** (liens et fichiers HTML) et **Paramètres › Lire les PDF avec
+Menu **Paramètres › Ouvrir avec Private Browser › Navigateur par défaut** (liens et fichiers HTML) et **Paramètres › Ouvrir avec Private Browser › Lire les PDF avec
 Private Browser** (choix séparé). Sous Linux (.deb, .rpm), le choix est fait directement ; sous Windows, la page
 « Applications par défaut » s'ouvre et c'est vous qui validez (Windows ne permet pas à un programme de se
 choisir lui-même) ; avec le Flatpak, choisissez Private Browser dans les Paramètres du système.
@@ -148,7 +148,7 @@ et Orca (Linux). Raccourcis principaux (liste complète : **F1**) :
 
 Sous Linux, l'accessibilité doit être activée dans le bureau (c'est le cas dès qu'Orca est lancé).
 
-Lisibilité : **Paramètres › Taille du texte, zoom et contraste** (zoom par défaut, zoom retenu par
+Lisibilité : **Affichage › Zoom et lisibilité › Taille du texte, zoom et contraste** (zoom par défaut, zoom retenu par
 site, taille minimale des caractères) et **Paramètres › Thème visuel** (« Contraste élevé — noir »
 ou « — blanc », appliqués automatiquement si le système est en contraste élevé).
 

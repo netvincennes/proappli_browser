@@ -792,5 +792,14 @@
  "Quiz Culture générale": "General knowledge quiz",
  "TV en direct (pb://tv)": "Live TV (pb://tv)",
  "Grilles de mots croisés en ligne sur mots-croises.app, classées par thème.": "Online crossword grids on mots-croises.app (in French), sorted by topic.",
- "Ajoutez un compte IMAP / SMTP. Les 100 derniers messages seront gardés en aperçu local (date, expéditeur, destinataires, sujet, 2 lignes) pour une ouverture rapide.": "Add an IMAP / SMTP account. The last 100 messages will be kept as a local preview (date, sender, recipients, subject, 2 lines) so they open quickly."
+ "Ajoutez un compte IMAP / SMTP. Les 100 derniers messages seront gardés en aperçu local (date, expéditeur, destinataires, sujet, 2 lignes) pour une ouverture rapide.": "Add an IMAP / SMTP account. The last 100 messages will be kept as a local preview (date, sender, recipients, subject, 2 lines) so they open quickly.",
+ "Découvrir": "Discover",
+ "Communiquer": "Communicate",
+ "Mes fichiers et IA": "My files and AI",
+ "Zoom et lisibilité": "Zoom and readability",
+ "Blocage et filtres": "Blocking and filters",
+ "Partager un fichier": "Share a file",
+ "Réseau et fichiers avancés": "Network and advanced files",
+ "Sécurité et vie privée": "Security and privacy",
+ "Ouvrir avec Private Browser": "Open with Private Browser"
 }

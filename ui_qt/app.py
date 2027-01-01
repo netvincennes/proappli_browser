@@ -72,6 +72,7 @@ from ui_qt import geo_qt  # noqa: E402
 geo_qt.install()   # position : service du système (Windows) au lieu de GeoClue (Linux)
 from ui_linux.passwords_ui import PASSWORDS_JS  # noqa: E402
 from ui_linux.updates_ui import _downloads_dir  # noqa: E402
+from core.i18n import L
 from core import cookies, downloads as dlmod  # noqa: E402
 from core.social import MENU_JS  # noqa: E402
 from core import __version__, linktext  # noqa: E402
@@ -1381,12 +1382,17 @@ class MainWindow(QMainWindow):
                 continue
             m = top.submenu._build(bar)
             m.setTitle(top.text)
-            for a in m.actions():
-                # Sans cela, Qt déplace seul certains éléments (« About… ») dans le menu de l'application.
-                quit_ = a.text() == 'Quitter'
-                a.setMenuRole(QAction.MenuRole.QuitRole if quit_ else QAction.MenuRole.NoRole)
-                a.setText(macos.label(a.text()))
+            self._mac_labels(m)
             bar.addMenu(m)
+
+    def _mac_labels(self, menu) -> None:
+        """Touches du Mac dans le menu et ses sous-menus."""
+        for a in menu.actions():
+            # Sans cela, Qt déplace seul certains éléments (« About… ») dans le menu de l'application.
+            a.setMenuRole(QAction.MenuRole.QuitRole if a.text() == L('Quitter') else QAction.MenuRole.NoRole)
+            a.setText(macos.label(a.text()))
+            if a.menu() is not None:
+                self._mac_labels(a.menu())
 
     def show_main_menu(self) -> None:
         if self.isFullScreen():

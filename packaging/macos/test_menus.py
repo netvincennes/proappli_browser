@@ -13,10 +13,18 @@ assert os.environ.get('PRIVATE_BROWSER_HOME'), 'dossier jetable obligatoire'
 from ui_qt import app as qt, gtk_qt  # noqa: E402
 from PySide6.QtGui import QDesktopServices  # noqa: E402
 from PySide6.QtPrintSupport import QPrintDialog  # noqa: E402
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMenuBar, QMessageBox  # noqa: E402
 
 shown, errors = [], []
-sys.excepthook = lambda t, v, b: errors.append(''.join(traceback.format_exception(t, v, b)[-3:]))
+
+
+def on_error(t, v, b):
+    errors.append(''.join(traceback.format_exception(t, v, b)[-3:]))
+    if t is AssertionError:
+        print(errors[-1], flush=True)
+
+
+sys.excepthook = on_error
 for n in ('information', 'warning', 'critical'):
     setattr(QMessageBox, n, staticmethod(lambda parent, title, text, *a: shown.append(f'{title} : {text[:60]!r}')))
 QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.No)
@@ -53,6 +61,23 @@ def walk(menu, path=''):
             yield path + it.text, it
 
 
+def sizes(menu, path='menu'):
+    # Pas de longue liste ni de doublon : au-delà de 12 commandes, regrouper dans un sous-menu.
+    assert len(menu.items) <= 12, (path, len(menu.items))
+    for it in menu.items:
+        if getattr(it, 'submenu', None) is not None:
+            sizes(it.submenu, path + ' > ' + it.text)
+
+
+sizes(win.host._main_menu())
+labels = [n.rsplit(' > ', 1)[-1] for n, _ in walk(win.host._main_menu())]
+assert len(labels) == len(set(labels)), 'commande en double'
+bar = QMenuBar()
+for top in win.host._main_menu().items:
+    sub = top.submenu._build(bar)
+    win._mac_labels(sub)
+    bar.addMenu(sub)
+assert not any('Ctrl+' in a.text().replace('Ctrl+Cmd+F', '') for m in bar.findChildren(QMenu) for a in m.actions())
 items = [x for x in walk(win.host._main_menu()) if not any(s in x[0] for s in SKIP)]
 names = ' | '.join(n for n, _ in items)
 assert len(items) > 70, len(items)
