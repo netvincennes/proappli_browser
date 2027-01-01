@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.10.11-beta — 2027-01-01
+
+- **Français et anglais partout :** menus, fenêtres, messages, météo, jeux, courrier, musique et annonces suivent la langue choisie. Une centaine de phrases qui n'existaient qu'en anglais sont maintenant en français.
+- **Prêt pour d'autres langues :** chaque langue ajoutée est un seul fichier, `data/lang/<code>.json`, créé par `python3 tools/langues.py modele es Español`. Une phrase non traduite reste en anglais.
+- **Taxi Gaga 1.3.2** (déjà en ligne) : sur téléphone, joystick et klaxon à droite, flèches retirées, boutons plus clairs, klaxon plus puissant.
+
 ## 0.10.10-beta — 2026-12-31
 
 - **Transcrire un son ou une vidéo en texte :** bouton 📝 dans Ma musique et Mes vidéos. Tout se fait sur l'ordinateur, sans Internet après une première installation de 145 Mo (français, anglais, allemand, espagnol). Le texte, avec les minutes, va dans Mes fichiers › documents et s'ouvre aussitôt. Avancement et bouton Arrêter ; des sous-titres posés à côté du fichier (.srt, .vtt) sont repris tels quels.
