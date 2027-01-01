@@ -2,7 +2,7 @@
 // Taxi Gaga : tremplins, objets à renverser, explosions de dessin animé, police, chiens, vélos, trottinettes et défis.
 // Personne n'est jamais blessé : passants, chiens et cyclistes s'écartent toujours, les véhicules rebondissent.
 import * as THREE from './lib/three.module.min.js';
-import { merge, carParts, paintMat, fixMat, BODY } from './details.js?v=1.3.1';
+import { merge, carParts, paintMat, fixMat, BODY } from './details.js?v=1.3.2';
 
 const FR = (navigator.language || 'fr').toLowerCase().startsWith('fr'), T = (f, e) => FR ? f : e, pick = a => a[Math.floor(Math.random() * a.length)], C = c => new THREE.Color(c), R = Math.random;
 const rnd = s => { const x = Math.sin(s * 57.3) * 43758.5453; return x - Math.floor(x); }, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));

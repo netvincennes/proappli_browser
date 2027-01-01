@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Taxi Gaga : les six taxis, cabriolets inspirés de voitures connues, sculptés ici (aucun modèle ni logo repris). L'avant est vers -z.
 import * as THREE from './lib/three.module.min.js';
-import { merge } from './details.js?v=1.3.1';
+import { merge } from './details.js?v=1.3.2';
 
 const PI = Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), INK = 0x15171b, CHROME = 0xd9dee4, SEAT = 0x2b2420, WHITE = 0xffffff;
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z), cyl = (a, b, h, n = 20) => new THREE.CylinderGeometry(a, b, h, n), ball = (r, x, y, z, a = 1, b = 1, c = 1) => new THREE.SphereGeometry(r, 18, 12).scale(a, b, c).translate(x, y, z), tube = (P, r, n = 20) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P.map(p => new THREE.Vector3(...p)), false, 'catmullrom', .2), n, r, 8), disc = (r, h, x, y, z) => cyl(r, r, h, 24).rotateX(PI / 2).translate(x, y, z);
