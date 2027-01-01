@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Taxi Gaga : voitures, passants, et détails des rues autour du taxi (boutiques, plaques, métro, feux, réverbères).
 import * as THREE from './lib/three.module.min.js';
+import { ABSURDES, PANNEAUX } from './lieux.js?v=1.4.0';
 
 const rnd = s => { const x = Math.sin(s * 91.7) * 43758.5453; return x - Math.floor(x); }, C = c => new THREE.Color(c);
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z), cyl = (a, b, h, n, x = 0, y = 0, z = 0) => new THREE.CylinderGeometry(a, b, h, n).translate(x, y, z);
@@ -89,12 +90,14 @@ class Tris { constructor() { this.p = []; this.n = []; this.c = []; this.u = [];
   mesh(m) { if (!this.i.length) return null; const g = new THREE.BufferGeometry(), f = (n, a, s) => a.length && g.setAttribute(n, new THREE.Float32BufferAttribute(a, s)); f('position', this.p, 3); f('normal', this.n, 3); f('color', this.c, 3); f('uv', this.u, 2); g.setIndex(this.i); return new THREE.Mesh(g, m); } }
 export class Streets {
   constructor(scene, city, data) {
-    this.scene = scene; this.city = city; this.d = data || { shops: {}, metro: [], bus: [] }; this.on = new Map(); this.solid = new Set(); this.b = new Map(); this.radius = 260; this.small = false; const T = city.T, put = (x, z, k, v) => { const q = Math.floor(x / T) + ',' + Math.floor(z / T); if (!this.b.has(q)) this.b.set(q, { lamps: [], cars: [], signs: [], lights: [], col: [], metro: [], bus: [] }); this.b.get(q)[k].push(v); };
+    this.scene = scene; this.city = city; this.d = data || { shops: {}, metro: [], bus: [] }; this.on = new Map(); this.solid = new Set(); this.b = new Map(); this.radius = 260; this.small = false; const T = city.T, put = (x, z, k, v) => { const q = Math.floor(x / T) + ',' + Math.floor(z / T); if (!this.b.has(q)) this.b.set(q, { lamps: [], cars: [], signs: [], lights: [], col: [], metro: [], bus: [], dirs: [], gags: [] }); this.b.get(q)[k].push(v); };
+    this.directions(put);
     for (const [x, z, n] of this.d.metro) put(x / 10, z / 10, 'metro', [x / 10, z / 10, n]); for (const [x, z] of this.d.bus) put(x / 10, z / 10, 'bus', [x / 10, z / 10]);
     for (const e of city.edges) {
       const deg = n => city.nodes[n].e.length, P = (s, o) => { const p = city.at(e, s); return { x: p.x - p.dz * o, z: p.z + p.dx * o, a: Math.atan2(p.dx, -p.dz), dx: p.dx, dz: p.dz }; };
       for (let s = 14 + rnd(e.id) * 8, k = 0; s < e.len - 9; s += 27, k++) { const q = k % 2 ? 1 : -1, p = P(s, q * (e.w / 2 + .75)); if (city.free(p.x, p.z, .5)) put(p.x, p.z, 'lamps', [p.x, p.z]); }
       if (e.w >= 7 && e.w < 14 && e.len > 45) for (const q of e.w >= 10 ? [-1, 1] : [rnd(e.id + 5) < .5 ? -1 : 1]) for (let s = 15; s < e.len - 15; s += 5.9) if (rnd(e.id * 3 + s * q) < .42) { const p = P(s, q * (e.w / 2 + .35)); if (city.free(p.x, p.z, -.8) && !(city.clear && Math.hypot(p.x - city.clear[0], p.z - city.clear[1]) < 28)) put(p.x, p.z, 'cars', [p.x, p.z, p.a + (q < 0 && !e.one ? Math.PI : 0), rnd(e.id + s)]); }
+      if (e.len > 60 && rnd(e.id * 7 + 2) < .4) { const s = e.len * (.4 + rnd(e.id + 9) * .2), p = P(s, e.w / 2 + 1.45); if (city.free(p.x, p.z, 1.2)) put(p.x, p.z, 'gags', [p.x, p.z, p.dx, p.dz, Math.floor(rnd(e.id * 13 + 5) * ABSURDES.length)]); }
       if (e.w >= 12) for (let s = 40 + rnd(e.id) * 30; s < e.len - 25; s += 120) { const p = P(s, e.w / 2 + 2.6); if (city.free(p.x, p.z, 1.2)) put(p.x, p.z, 'col', [p.x, p.z]); }
       for (const [n, s] of [[e.a, Math.min(6.5, e.len / 3)], [e.b, Math.max(e.len - 6.5, e.len * 2 / 3)]]) if (deg(n) > 2) {
         const wide = Math.max(...city.nodes[n].e.filter(f => f !== e).map(f => f.w)) / 2 + 1.6, S = n === e.a ? Math.min(wide + .8, e.len * .45) : Math.max(e.len - wide - .8, e.len * .55), p = P(S, (n === e.a ? -1 : 1) * (e.w / 2 + 1.1)); if (e.name && e.len > 24 && city.free(p.x, p.z, .4)) put(p.x, p.z, 'signs', [p.x, p.z, p.dx, p.dz, e.name]);
@@ -106,10 +109,29 @@ export class Streets {
       metro: merge([[box(.12, 1.05, 4.4, -1.35, .52, 0), 0x2f6b4c], [box(.12, 1.05, 4.4, 1.35, .52, 0), 0x2f6b4c], [box(2.8, 1.05, .12, 0, .52, 2.2), 0x2f6b4c], [box(2.55, .04, 4.2, 0, .03, 0), 0x1a1d21], [cyl(.06, .09, 3.4, 7, -1.35, 1.7, -2.2), 0x2f6b4c], [cyl(.06, .09, 3.4, 7, 1.35, 1.7, -2.2), 0x2f6b4c]]), bus: merge([[box(3.4, .1, 1.35, 0, 2.5, 0), 0x35403c], [box(.08, 2.5, .08, -1.6, 1.25, .55), 0x35403c], [box(.08, 2.5, .08, 1.6, 1.25, .55), 0x35403c], [box(3.1, 1.6, .04, 0, 1.45, .6), 0x9fc0c8], [box(2.2, .08, .4, 0, .5, .35), 0x7a5b3a], [box(.06, 2, 1.1, -1.62, 1.35, 0), 0x2f7d8a]]) };
     this.cars = ['berline', 'citadine', 'break', 'camionnette'].map(n => carParts(n)); this.time = 0; this.night = false;
   }
+  // Panneaux de direction : pour chaque lieu, le plus court chemin depuis tous les carrefours, sens uniques compris.
+  directions(put) {
+    const city = this.city, N = city.nodes, known = new Set(city.d.places.map(p => p[0])), goals = city.places.filter(p => known.has(p.name)).map(p => {
+      const dist = new Float64Array(N.length).fill(1e9), next = new Array(N.length).fill(null), H = [], push = (n, g, e) => { if (g >= dist[n]) return; dist[n] = g; next[n] = e; let i = H.length; H.push([g, n]); while (i) { const q = (i - 1) >> 1; if (H[q][0] <= H[i][0]) break; [H[q], H[i]] = [H[i], H[q]]; i = q; } };
+      push(p.e.a, p.s, p.e); push(p.e.b, (p.e.len - p.s) * (p.e.one ? 6 : 1), p.e);
+      while (H.length) { const [g, n] = H[0], l = H.pop(); if (H.length) { H[0] = l; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= H.length) break; if (c + 1 < H.length && H[c + 1][0] < H[c][0]) c++; if (H[i][0] <= H[c][0]) break; [H[c], H[i]] = [H[i], H[c]]; i = c; } } if (g > dist[n]) continue; for (const e of N[n].e) { const o = e.a === n ? e.b : e.a; push(o, g + e.len * (e.one && o === e.b ? 6 : 1), e); } }
+      const [name, col] = PANNEAUX[p.name] || [p.name, 'm']; return { p, name, col, dist, next }; });
+    const done = [];
+    for (const e of city.edges) if (e.w >= 7 && e.len > 42) for (const n of [e.a, e.b]) {
+      if (N[n].e.length < 3 || (n === e.a && e.one)) continue; const way = n === e.b ? 1 : -1, back = Math.min(26, e.len * .5), q = city.at(e, way > 0 ? e.len - back : back), dx = q.dx * way, dz = q.dz * way, end = city.at(e, way > 0 ? e.len - 2 : 2), head = Math.atan2(end.dx * way, -end.dz * way);
+      if (done.some(o => Math.hypot(o[0] - q.x, o[1] - q.z) < 95 && o[2] * dx + o[3] * dz > .5)) continue; const by = new Map();
+      for (const g of goals) {
+        if (g.dist[n] > 5900 || g.next[n] === e || !g.next[n]) continue; let at = n, left = 24, far = N[n]; while (left > 0) { const f = g.next[at]; if (!f) break; const own = f === g.p.e && g.dist[at] <= f.len * 1.01, s = Math.min(left, own ? Math.abs(g.p.s - (f.a === at ? 0 : f.len)) : f.len); far = city.at(f, f.a === at ? s : f.len - s); left -= s; if (own || s < f.len) break; at = f.a === at ? f.b : f.a; }
+        let r = Math.atan2(far.x - N[n].x, -(far.z - N[n].z)) - head; r = Math.atan2(Math.sin(r), Math.cos(r)); const dir = Math.round(r / (Math.PI / 4)); if (Math.abs(dir) > 3 || g.dist[n] < 25) continue; const rank = g.dist[n] * (g.col === 'v' ? .45 : 1); if (!by.has(dir)) by.set(dir, []); by.get(dir).push([rank, g.name, g.col, dir]); }
+      if (by.size < 2) continue; const all = [...by.values()].map(l => l.sort((a, b) => a[0] - b[0])), rows = [...all.map(l => l[0]).sort((a, b) => a[0] - b[0]), ...all.flatMap(l => l.slice(1)).sort((a, b) => a[0] - b[0])].slice(0, 3).sort((a, b) => Math.abs(a[3]) - Math.abs(b[3]) || a[3] - b[3]); const o = e.w / 2 + .7;
+      done.push([q.x, q.z, dx, dz]); const x = q.x - dz * o, z = q.z + dx * o; put(x, z, 'dirs', [x, z, dx, dz, rows.map(r => r.slice(1))]);
+    }
+    this.dirs = done.length;
+  }
   phase(e) { const a = e.p[0], b = e.p[e.p.length - 1]; return Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]) ? 0 : 1; }
   red(e, n) { return !!(e.stop && e.stop[n]) && Math.floor(this.time / 8) % 2 !== this.phase(e); }
-  atlas(rows, W, H, draw) {               // rows : nombre ; renvoie {tex, uv(i)}
-    const k = this.small ? .5 : 1, cols = 4, R = Math.max(1, Math.ceil(rows / cols)), c = document.createElement('canvas'); c.width = cols * W * k; c.height = R * H * k; const g = c.getContext('2d'); g.scale(k, k); g.textAlign = 'center'; g.textBaseline = 'middle'; for (let i = 0; i < rows; i++) { g.save(); g.translate((i % cols) * W, Math.floor(i / cols) * H); g.beginPath(); g.rect(0, 0, W, H); g.clip(); draw(g, i); g.restore(); }
+  atlas(rows, W, H, draw, full) {               // rows : nombre ; renvoie {tex, uv(i)}
+    const k = this.small && !full ? .5 : 1, cols = 4, R = Math.max(1, Math.ceil(rows / cols)), c = document.createElement('canvas'); c.width = cols * W * k; c.height = R * H * k; const g = c.getContext('2d'); g.scale(k, k); g.textAlign = 'center'; g.textBaseline = 'middle'; for (let i = 0; i < rows; i++) { g.save(); g.translate((i % cols) * W, Math.floor(i / cols) * H); g.beginPath(); g.rect(0, 0, W, H); g.clip(); draw(g, i); g.restore(); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return { tex: t, uv: i => { const x = (i % cols) / cols, y = 1 - Math.floor(i / cols) / R, e = .002; return [x + e, y - 1 / R + e / R, x + 1 / cols - e, y - e / R]; } };
   }
   fit(g, t, w, size, font) { g.font = `${font.replace('%', size)}`; const m = g.measureText(t).width; if (m > w) g.font = font.replace('%', Math.max(9, Math.floor(size * w / m))); }
@@ -139,6 +161,27 @@ export class Streets {
       plates.forEach(([x, z, dx, dz], i) => { plate(x, z, dx, dz, 3.1, 2.7, .8, i); for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) Z.q([x + (a - b) * .05, 0, z + (b + a) * .05], [x + (a + b) * .05, 0, z + (b - a) * .05], [x + (a + b) * .05, 2.75, z + (b - a) * .05], [x + (a - b) * .05, 2.75, z + (b + a) * .05], [a, 0, b], pole); });
       metro.forEach(([x, z], i) => { const n = this.city.nearest(x, z, 2), p = n ? this.city.at(n.e, n.s) : { dx: 1, dz: 0 }; metro[i][3] = Math.atan2(-p.dx, -p.dz); const c = Math.cos(metro[i][3]), s = Math.sin(metro[i][3]); plate(x - s * 2.2, z - c * 2.2, c, -s, 3.25, 2.7, .8, plates.length + i); });
       const m = Y.mesh(new THREE.MeshLambertMaterial({ map: A.tex, emissive: 0xffffff, emissiveMap: A.tex, emissiveIntensity: .12 + lit * .55 })); G.add(m); const z = Z.mesh(this.m.solid); if (z) G.add(z);
+    }
+    // panneaux absurdes : une seule image pour toute la ville
+    if (B.gags && B.gags.length) {
+      if (!this.gag) { this.gag = this.atlas(ABSURDES.length, 256, 340, (g, i) => {
+        const [kind, icon, text] = ABSURDES[i], x = 128, y = 122; g.fillStyle = kind === 'd' ? '#d5232b' : '#fff'; g.beginPath(); if (kind === 'd') { g.moveTo(x, 4); g.lineTo(250, 232); g.lineTo(6, 232); g.closePath(); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(x, 48); g.lineTo(212, 210); g.lineTo(44, 210); g.closePath(); g.fill(); } else { g.arc(x, y, 118, 0, 7); g.fill(); g.fillStyle = kind === 'o' ? '#1559a8' : '#d5232b'; g.beginPath(); g.arc(x, y, 112, 0, 7); g.fill(); if (kind === 'i') { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 88, 0, 7); g.fill(); } }
+        g.fillStyle = '#111'; g.font = `${kind === 'd' ? 78 : 104}px system-ui,"Noto Color Emoji",sans-serif`; g.fillText(icon, x, kind === 'd' ? 164 : y + 6); if (kind === 'i') { g.strokeStyle = '#d5232b'; g.lineWidth = 17; g.beginPath(); g.moveTo(x - 64, y - 64); g.lineTo(x + 64, y + 64); g.stroke(); }
+        g.fillStyle = '#111'; g.fillRect(0, 246, 256, 94); g.fillStyle = '#fff'; g.fillRect(4, 250, 248, 86); g.fillStyle = '#111'; const w = text.split(' '); let a = text, b = '', best = 99; if (text.length > 14) for (let j = 1; j < w.length; j++) { const p = w.slice(0, j).join(' '), q = w.slice(j).join(' '), v = Math.max(p.length, q.length); if (v < best) { best = v; a = p; b = q; } } this.fit(g, a, 242, 42, '700 %px system-ui,sans-serif'); g.fillText(a, x, b ? 274 : 294); if (b) { this.fit(g, b, 242, 42, '700 %px system-ui,sans-serif'); g.fillText(b, x, 314); } }, true);
+        this.m.gag = new THREE.MeshLambertMaterial({ map: this.gag.tex, emissive: 0xffffff, emissiveMap: this.gag.tex, emissiveIntensity: .25, alphaTest: .5 }); }
+      const Y = new Tris(), Z = new Tris(), steel = C(0x7d858c); for (const [x, z, dx, dz, i] of B.gags) { const [u0, v0, u1, v1] = this.gag.uv(i), w = 1.3, y0 = 1.5, y1 = y0 + 3.45, P = (r, y) => [x + dz * r - dx * .07, y, z - dx * r - dz * .07]; Y.q(P(w, y0), P(-w, y0), P(-w, y1), P(w, y1), [-dx, 0, -dz], null, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]); for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) Z.q([x + (a - b) * .05, 0, z + (b + a) * .05], [x + (a + b) * .05, 0, z + (b - a) * .05], [x + (a + b) * .05, 3.9, z + (b - a) * .05], [x + (a - b) * .05, 3.9, z + (b + a) * .05], [a, 0, b], steel); }
+      G.add(Y.mesh(this.m.gag)); G.add(Z.mesh(this.m.solid));
+    }
+    // panneaux de direction, sur une potence au-dessus de la voie de droite
+    if (B.dirs && B.dirs.length) {
+      const key = r => r.join('|'), rows = [...new Map(B.dirs.flatMap(d => d[4]).map(r => [key(r), r])).values()], id = new Map(rows.map((r, i) => [key(r), i])), A = this.atlas(rows.length, 400, 64, (g, i) => {
+        const [name, col, dir] = rows[i], ink = col === 'b' ? '#111' : '#fff', right = dir > 0, ax = right ? 364 : 36; g.fillStyle = ink; g.fillRect(0, 0, 400, 64); g.fillStyle = { v: '#00703c', b: '#fff', m: '#7a4a24' }[col]; g.fillRect(3, 3, 394, 58); g.fillStyle = ink; this.fit(g, name, 316, 36, '700 %px system-ui,sans-serif'); g.textAlign = right ? 'right' : 'left'; g.fillText(name, right ? 332 : 68, 34);
+        g.translate(ax, 32); g.rotate(dir * Math.PI / 4); g.beginPath(); for (const [x, y] of [[0, -22], [15, -4], [5, -4], [5, 20], [-5, 20], [-5, -4], [-15, -4]]) g.lineTo(x, y); g.fill(); }), Y = new Tris(), Z = new Tris(), steel = C(0x7d858c), w = 4.1, h = .656;
+      for (const [x, z, dx, dz, list] of B.dirs) {
+        const px = (r, o) => x + dz * r + dx * o, pz = (r, o) => z - dx * r + dz * o, H = list.length * h, top = 3.45 + H, bar = (r0, r1, y0, y1, o0, o1) => { const P = (r, y, o) => [px(r, o), y, pz(r, o)]; for (const [o, s] of [[o0, -1], [o1, 1]]) Z.q(P(r0, y0, o), P(r1, y0, o), P(r1, y1, o), P(r0, y1, o), [dx * s, 0, dz * s], steel); for (const [r, s] of [[r0, -1], [r1, 1]]) Z.q(P(r, y0, o0), P(r, y0, o1), P(r, y1, o1), P(r, y1, o0), [dz * s, 0, -dx * s], steel); };
+        bar(-.1, .1, 0, top, 0, .2); bar(.1, .3 + w, 3.45, top, .02, .1); list.forEach((r, i) => { const [u0, v0, u1, v1] = A.uv(id.get(key(r))), y1 = top - i * h, y0 = y1 - h, P = (q, y) => [px(q, -.02), y, pz(q, -.02)]; Y.q(P(.3 + w, y0), P(.3, y0), P(.3, y1), P(.3 + w, y1), [-dx, 0, -dz], null, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]); });
+      }
+      G.add(Y.mesh(new THREE.MeshLambertMaterial({ map: A.tex, emissive: 0xffffff, emissiveMap: A.tex, emissiveIntensity: .2 + lit * .5 }))); G.add(Z.mesh(this.m.solid));
     }
     inst(this.g.metro, this.m.solid, metro.filter(v => this.city.free(v[0], v[1], 1.6)), ([x, z, , a], m) => { wall(x, z, -a, 2.8, 4.4); return m.makeRotationY(a).setPosition(x, 0, z); }); const lamps = this.small ? (B.lamps || []).filter((_, i) => i % 2) : B.lamps; inst(this.g.lamp, this.m.solid, lamps, ([x, z], m) => m.makeTranslation(x, 0, z)); inst(this.g.bulb, this.m.lamp, lamps, ([x, z], m) => m.makeTranslation(x, 0, z)); inst(this.g.col, this.m.solid, B.col, ([x, z], m) => { wall(x, z, 0, 1.1, 1.1); return m.makeTranslation(x, 0, z); });
     inst(this.g.bus, this.m.solid, (B.bus || []).filter(([x, z]) => this.city.free(x, z, 1)), ([x, z], m) => { const n = this.city.nearest(x, z, 1), p = n && this.city.at(n.e, n.s); let a = 0; if (p) a = Math.atan2(x - p.x, z - p.z); return m.makeRotationY(a).setPosition(x, 0, z); });
