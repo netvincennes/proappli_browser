@@ -10,6 +10,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 assert os.environ.get('PRIVATE_BROWSER_HOME'), 'dossier jetable obligatoire'
+from core import i18n  # noqa: E402
+i18n.detect_lang = lambda: 'fr'       # les commandes à sauter sont écrites en français
 from ui_qt import app as qt, gtk_qt  # noqa: E402
 from PySide6.QtGui import QDesktopServices  # noqa: E402
 from PySide6.QtPrintSupport import QPrintDialog  # noqa: E402
