@@ -92,8 +92,9 @@ app = qt.App(['test'])
 win = qt.MainWindow()
 menus = {a.text(): [x.text() for x in a.menu().actions()] for a in win.menuBar().actions()}
 print('menus :', {k: len(v) for k, v in menus.items()})
-assert list(menus)[:3] == ['Fichier', 'Édition', 'Affichage'] and list(menus)[-1] == 'Aide' and len(menus) == 9, list(menus)
-assert not any('Ctrl+Maj' in x or 'VigiRing' in x for v in menus.values() for x in v)
+from core.i18n import L  # noqa: E402
+assert list(menus)[:3] == [L('Fichier'), L('Édition'), L('Affichage')] and list(menus)[-1] == L('Aide') and len(menus) == 9, list(menus)
+assert not any('Ctrl+Maj' in x or 'Ctrl+Shift' in x or 'VigiRing' in x for v in menus.values() for x in v)
 print('OK barre de menus')
 
 from PySide6.QtCore import QUrl  # noqa: E402

@@ -72,6 +72,7 @@ from ui_qt import geo_qt  # noqa: E402
 geo_qt.install()   # position : service du système (Windows) au lieu de GeoClue (Linux)
 from ui_linux.passwords_ui import PASSWORDS_JS  # noqa: E402
 from ui_linux.updates_ui import _downloads_dir  # noqa: E402
+from core.i18n import L  # noqa: E402
 from core import cookies, downloads as dlmod  # noqa: E402
 from core.social import MENU_JS  # noqa: E402
 from core import __version__, linktext  # noqa: E402
@@ -1383,7 +1384,7 @@ class MainWindow(QMainWindow):
             m.setTitle(top.text)
             for a in m.actions():
                 # Sans cela, Qt déplace seul certains éléments (« About… ») dans le menu de l'application.
-                quit_ = a.text() == 'Quitter'
+                quit_ = a.text() == L('Quitter')
                 a.setMenuRole(QAction.MenuRole.QuitRole if quit_ else QAction.MenuRole.NoRole)
                 a.setText(macos.label(a.text()))
             bar.addMenu(m)
@@ -2083,7 +2084,7 @@ def selftest(app: QApplication, win: MainWindow) -> int:
             v.loadFinished.disconnect(done)
 
             def check(title):
-                results[u] = 'ok' if success and title and 'Erreur' not in title else f'ECHEC({title!r})'
+                results[u] = 'ok' if success and title and 'Erreur' not in title and 'Error' not in title else f'ECHEC({title!r})'
                 if shots:
                     QTimer.singleShot(1500, lambda: (win.grab().save(str(Path(shots) / (
                         ''.join(c if c.isalnum() else '_' for c in u)[:60] + '.png'))), next_page()))
