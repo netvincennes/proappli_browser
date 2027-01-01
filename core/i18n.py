@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
 import locale
 import os
+import re
+from pathlib import Path
 from typing import Any, Dict
 
 SUPPORTED_LANGS = ["fr", "en"]
@@ -9,13 +12,75 @@ DEFAULT_LANG = "fr"
 LANG_NAMES = {"fr": "Français", "en": "English"}
 
 
+# Autres langues : un fichier data/lang/<code>.json par langue (tools/langues.py), clé = phrase française.
+# Le programme ne connaît que « fr » et « en » ; une autre langue se pose sur l'anglais, qui reste affiché là où une phrase manque.
+LANG_DIR = Path(__file__).resolve().parents[1] / "data" / "lang"
+_extra: Dict[str, str] = {}
+_patterns: list = []
+_code = ""
+
+
+def languages() -> Dict[str, str]:
+    """Langues proposées : {code: nom}."""
+    out = dict(LANG_NAMES)
+    for p in sorted(LANG_DIR.glob("*.json")):
+        try:
+            out.setdefault(p.stem, json.loads(p.read_text(encoding="utf-8")).get("_name") or p.stem)
+        except (OSError, ValueError, AttributeError):
+            pass
+    return out
+
+
+def use(code: str) -> str:
+    """Choisit la langue affichée ; renvoie « fr » ou « en », la langue de base des pages."""
+    global _extra, _patterns, _code
+    if code == _code:
+        return "fr" if code == "fr" else "en"
+    extra, patterns = {}, []
+    if code not in SUPPORTED_LANGS:
+        try:
+            extra = {k: v for k, v in json.loads((LANG_DIR / (code + ".json")).read_text(encoding="utf-8")).items() if isinstance(v, str) and v}
+        except (OSError, ValueError, AttributeError):
+            extra = {}
+        for k, v in extra.items():
+            if "{0}" in k:
+                rx = "".join("(.*?)" if re.fullmatch(r"\{\d\}", x) else re.escape(x) for x in re.split(r"(\{\d\})", k))
+                patterns.append((len(k), re.compile(rx, re.S), v))
+        patterns.sort(key=lambda x: -x[0])              # la phrase la plus précise d'abord
+    _extra, _patterns, _code = extra, patterns, code
+    return "fr" if code == "fr" else "en"
+
+
+def current() -> str:
+    return _code or "fr"
+
+
+def translate(fr: str, en: str) -> str:
+    """Phrase dans la langue ajoutée ; l'anglais si elle n'y est pas."""
+    if not _extra:
+        return en
+    if fr in _extra:
+        return _extra[fr]
+    for _n, rx, v in _patterns:
+        m = rx.fullmatch(fr)
+        if m:
+            return re.sub(r"\{(\d)\}", lambda h: m[int(h[1]) + 1] if int(h[1]) < len(m.groups()) else h[0], v)
+    return en
+
+
+def pick(lang: str | None, fr: str, en: str) -> str:
+    """fr ou en selon la langue de la page, ou la traduction de la langue ajoutée."""
+    return fr if lang != "en" else translate(fr, en)
+
+
 def detect_lang() -> str:
     try:
         loc = (locale.getlocale()[0] or locale.getdefaultlocale()[0] or os.environ.get("LANG", "") or "").lower()
     except Exception:
         loc = (os.environ.get("LANG", "") or "").lower()
-    if loc.startswith("en"):
-        return "en"
+    short = loc[:2]
+    if short in languages():
+        return short
     return "fr"
 
 
@@ -27,7 +92,7 @@ def normalize_lang(lang: str | None) -> str:
     short = v.split("_")[0].split("-")[0]
     if short in SUPPORTED_LANGS:
         return short
-    return DEFAULT_LANG
+    return "en" if short and (LANG_DIR / (short + ".json")).is_file() else DEFAULT_LANG
 
 
 STRINGS: Dict[str, Dict[str, str]] = {
@@ -243,6 +308,9 @@ def t(lang: str | None, key: str, **kwargs: Any) -> str:
         text = key
     else:
         text = entry.get(lang) or entry.get(DEFAULT_LANG) or entry.get("en") or key
+        if lang == "en" and _extra and entry.get("fr"):
+            # {n} du catalogue de la page : gardé tel quel
+            text = _extra.get(entry["fr"], text)
     if kwargs:
         try:
             return text.format(**kwargs)

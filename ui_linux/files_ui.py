@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from gi.repository import GLib
 
+from core import i18n
 from core import ai, bookmarks as BM, engine, userfiles as UF
 from core.media_server import IMAGE
 from core.books import BOOK_SUFFIXES, esc
@@ -39,7 +40,7 @@ class FilesMixin:
     """À mélanger dans PrivateBrowser. L'interface fournit _ui_pick_folder, _ui_pick_files, _ui_trash, _ui_confirm, _dl_open_path."""
 
     def _tf(self, fr: str, en: str) -> str:
-        return en if self._effective_lang() == 'en' else fr
+        return i18n.pick(self._effective_lang(), fr, en)
 
     def _memory(self) -> Memory:
         if getattr(self, '_mem', None) is None:

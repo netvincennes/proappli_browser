@@ -12,12 +12,9 @@ from pathlib import Path
 
 from gi.repository import GLib
 
+from core.i18n import pick as _t
 from core import downloads as dlmod
 from core.downloads import ACTIVE, CANCELLED, DONE, FAILED, DownloadStore, Item, human_size
-
-
-def _t(lang, fr, en):
-    return en if lang == 'en' else fr
 
 
 class DownloadsMixin:

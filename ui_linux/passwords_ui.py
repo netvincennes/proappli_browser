@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from urllib.parse import quote
 
+from core.i18n import pick as _t
 from core.passwords import PasswordStore, origin_of, password_store_for
 
 # Script injecté dans la page principale des sites (pas dans les cadres) : propose d'enregistrer
@@ -90,10 +91,6 @@ PASSWORDS_JS = r"""
   const iv = setInterval(() => { ask(); if (asked) fill(); if (++tries > 20) clearInterval(iv); }, 500);
 })();
 """
-
-
-def _t(lang, fr, en):
-    return en if lang == 'en' else fr
 
 
 class PasswordsMixin:

@@ -16,15 +16,12 @@ from urllib.request import url2pathname
 
 from gi.repository import GLib
 
+from core.i18n import pick as _t
 from core import books as B
 from core.books import BookError, esc
 from core.config import SEARCH_ENGINES
 from core import speech as SP
 from core.speech import Speaker, available as speech_available
-
-
-def _t(lang, fr, en):
-    return en if lang == 'en' else fr
 
 
 # Icônes SVG des boutons d'action (trait currentColor, aucune ressource externe).

@@ -14,15 +14,12 @@ from pathlib import Path
 
 from gi.repository import GLib, Gtk
 
+from core.i18n import pick as _t
 from core import __version__, updates
 
 
 # L'application s'installe elle-même et redémarre ; ailleurs, l'installeur de paquets du système s'en charge.
 AUTO = ('windows-qt', 'macos-apple-silicon', 'macos-intel')
-
-
-def _t(lang, fr, en):
-    return en if lang == 'en' else fr
 
 
 def _size(n: int) -> str:

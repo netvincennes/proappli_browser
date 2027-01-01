@@ -187,7 +187,8 @@ from core.alt_frontends import redirect_url, youtube_alt_targets, is_youtube_url
 from core import blossom  # noqa: E402
 from core.rss import feeds_path, load_feeds, save_feeds, add_feed, remove_feed, fetch_feed  # noqa: E402
 from core.themes import get_theme, list_themes, import_theme_file, export_theme, gtk_css, page_css  # noqa: E402
-from core.i18n import t as i18n_t, normalize_lang, detect_lang, SUPPORTED_LANGS, LANG_NAMES  # noqa: E402
+from core import i18n  # noqa: E402
+from core.i18n import t as i18n_t, pick as i18n_pick, normalize_lang, detect_lang  # noqa: E402
 from core.radios import radios_path, load_radios, preset_radios, add_radio, remove_radio, fetch_radio_logo, set_radio_logo, set_radio_logo_checked  # noqa: E402
 from core.nav_icons import nav_icon  # noqa: E402
 from core.weather import (  # noqa: E402
@@ -1569,10 +1570,8 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
     def _effective_lang(self):
         lang = (getattr(self.settings, 'language', 'auto') or 'auto').strip().lower()
         if lang == 'auto':
-            detected = detect_lang()
-            return detected if detected in SUPPORTED_LANGS else 'fr'
-        lang = normalize_lang(lang)
-        return lang if lang in SUPPORTED_LANGS else 'fr'
+            lang = detect_lang()
+        return i18n.use(lang if lang in i18n.languages() else normalize_lang(lang))         # « fr » ou « en » ; une autre langue se pose sur l'anglais
 
     def _is_mail_context(self):
         try:
@@ -3055,7 +3054,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         text = "Créé par l'Espace Informatique de Vincennes : dépannage, formation, sites web"
         if lang == "en":
             text = "Made by Espace Informatique de Vincennes: IT support, training, websites"
-        donate = "Soutenir le projet" if lang != "en" else "Support the project"
+        donate = i18n_pick(lang, "Soutenir le projet", "Support the project")
         return (f"<footer class='pb-footer' style='margin-top:24px;padding-top:10px;border-top:1px solid var(--border);font-size:11px;color:var(--muted);text-align:center'>"
                 f"<a href='pb://donate' style='color:var(--accent);text-decoration:none'>{html.escape(donate)}</a>"
                 f" · <a href='pb://about?lang={lang}&amp;entreprise=1' style='color:inherit'>{html.escape(text)}</a></footer>")
@@ -3067,8 +3066,9 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
     def _local_nav(self, lang=None, active=""):
         """Menu commun des pages pb:// : icônes seules, nom en infobulle et pour les lecteurs d'écran."""
         lang = normalize_lang(lang or self._effective_lang())
-        other = 'en' if lang == 'fr' else 'fr'
-        other_name = LANG_NAMES.get(other, other)
+        codes = list(i18n.languages().items())                  # le bouton passe à la langue suivante
+        now = i18n.current() if lang == 'en' and i18n.current() != 'fr' else lang
+        other, other_name = codes[([c for c, _n in codes].index(now) + 1) % len(codes)]
 
         def link(key, href):
             label = html.escape(i18n_t(lang, 'nav.' + key), quote=True)
@@ -5105,7 +5105,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             return ''
 
         def tr(fr, en):
-            return html.escape(en if lang == 'en' else fr)
+            return html.escape(i18n_pick(lang, fr, en))
 
         import re as _re
         card = (getattr(s, 'donation_card_url', '') or '').strip()
@@ -5404,7 +5404,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         attach_wait_html = ''
         if str(q.get('attach_wait') or '') in ('1', 'true', 'yes'):
             attach_wait_html = "<div class='notice'>⏳ " + html.escape(
-                'Envoi de l’image en cours… (quelques secondes)' if lang != 'en' else 'Uploading the image… (a few seconds)'
+                i18n_pick(lang, 'Envoi de l’image en cours… (quelques secondes)', 'Uploading the image… (a few seconds)')
             ) + "</div>"
         _seen = set()
         _opts = []
@@ -5445,15 +5445,14 @@ function pbDmAttach(){
         my_npub = (keys.get('npub') or getattr(ident, 'npub', '') or '')
         my_qr = self._nostr_qr_data_uri('nostr:' + my_npub if my_npub else '')
         qr_img = f"<img src='{my_qr}' alt='QR npub' style='width:180px;height:180px;border-radius:12px;border:1px solid var(--border);background:#fff;padding:6px'/>" if my_qr else "<div class='note'>QR indisponible</div>"
-        qr_title = 'Mon QR (profil)' if lang != 'en' else 'My profile QR'
-        qr_note = 'Ce QR contient votre profil. Pour ajouter un contact à partir d’un QR code, utilisez « Lire un QR (image) » dans la page Contacts.' if lang != 'en' else 'This QR contains your profile. To add a contact from a QR code, use “Read a QR (image)” on the Contacts page.'
+        qr_title = i18n_pick(lang, 'Mon QR (profil)', 'My profile QR')
+        qr_note = i18n_pick(lang, 'Ce QR contient votre profil. Pour ajouter un contact à partir d’un QR code, utilisez « Lire un QR (image) » dans la page Contacts.', 'This QR contains your profile. To add a contact from a QR code, use “Read a QR (image)” on the Contacts page.')
 
         no_contacts_html = ''
         if not all_contacts:
             no_contacts_html = (
                 "<div class='notice'>" + html.escape(
-                    'Pour écrire à quelqu’un, ajoutez-le d’abord à vos contacts (npub, pseudo, prénom, nom). Ensuite il apparaîtra dans la liste.' if lang != 'en' else
-                    'To write to someone, first add them to your contacts (npub, nickname, first name, last name). Then they will appear in the list.'
+                    i18n_pick(lang, 'Pour écrire à quelqu’un, ajoutez-le d’abord à vos contacts (npub, pseudo, prénom, nom). Ensuite il apparaîtra dans la liste.', 'To write to someone, first add them to your contacts (npub, nickname, first name, last name). Then they will appear in the list.')
                 ) + f" <a class='mini-btn' href='pb://contacts'>{html.escape('Ajouter un contact' if lang!='en' else 'Add a contact')}</a></div>"
             )
 
@@ -5562,7 +5561,7 @@ function pbDmAttach(){
         ident = self._active_identity()
 
         def tr(fr, en):
-            return fr if lang != "en" else en
+            return i18n_pick(lang, fr, en)
 
         title = tr("Sauvegarder mon profil", "Back up my profile")
         if ident is None:
@@ -5688,7 +5687,7 @@ details.card summary{{cursor:pointer;font-size:18px}}
         ident = self._active_identity()
 
         def tr(fr, en):
-            return fr if lang != "en" else en
+            return i18n_pick(lang, fr, en)
 
         if ident is None:
             return "<html><body><p>No active profile.</p></body></html>"
@@ -5735,7 +5734,7 @@ code{{font-family:monospace;font-size:14px;word-break:break-all}}
         ident = next((x for x in self.identity_store.identities if x.id == ident_id), None) if ident_id else self._active_identity()
 
         def tr(fr, en):
-            return fr if lang != "en" else en
+            return i18n_pick(lang, fr, en)
 
         if ident is None or not (getattr(ident, 'nsec', '') or '').strip():
             return "<html><body><p>No local private key.</p></body></html>"
@@ -5803,7 +5802,7 @@ code{{background:var(--surface2);padding:8px 10px;border-radius:8px;word-break:b
             btc = ""
 
         def tr(fr, en):
-            return fr if lang != "en" else en
+            return i18n_pick(lang, fr, en)
 
         title = tr("Soutenir " + name, "Support " + name)
         intro = tr(
@@ -5999,7 +5998,7 @@ function pbDonateCopy(id){
     # --- le profil est-il publié sur Nostr ? ------------------------------------------------------
     def _zaps_pub_html(self, ident, lang: str = "fr") -> str:
         def tr(fr, en):
-            return fr if lang != "en" else en
+            return i18n_pick(lang, fr, en)
         st = (getattr(self, '_zap_pub', None) or {}).get(ident.id)
         e = html.escape
         if not st:
@@ -6013,7 +6012,7 @@ function pbDonateCopy(id){
             return "<strong>❌ " + e(tr("Pas publié", "Not published")) + "</strong> : " + e(tr(
                 "les autres ne voient ni votre pseudo ni votre adresse Lightning.",
                 "others see neither your nickname nor your Lightning address."))
-        when = time.strftime('%d/%m/%Y' if lang != 'en' else '%Y-%m-%d', time.localtime(st['created_at']))
+        when = time.strftime(i18n_pick(lang, '%d/%m/%Y', '%Y-%m-%d'), time.localtime(st['created_at']))
         out = ("<strong>✅ " + e(tr("Publié", "Published")) + "</strong> " + e(tr(f"le {when}", f"on {when}"))
                + " · " + e(tr("pseudo", "nickname")) + " <strong>" + e(st.get('name') or '—') + "</strong> · Lightning <code>"
                + e(st.get('lud16') or '—') + "</code> · "
@@ -6077,7 +6076,7 @@ function pbDonateCopy(id){
         status_ok = bool(status.get("ok"))
 
         def tr(fr, en):
-            return fr if lang != "en" else en
+            return i18n_pick(lang, fr, en)
 
         def avatar_data_uri(ident_obj):
             try:
@@ -6356,7 +6355,7 @@ function pbDonateCopy(id){
         ok = str(q.get("ok") or "")
 
         def tr(fr, en):
-            return fr if lang != "en" else en
+            return i18n_pick(lang, fr, en)
 
         ident = self._active_identity()
 
@@ -6551,38 +6550,33 @@ function pbDonateCopy(id){
         except Exception:
             subs = []
 
-        title = "Vidéos" if lang != "en" else "Videos"
-        intro = ("Recherchez des vidéos et suivez vos chaînes." if lang != "en"
-                 else "Search videos and follow your channels.")
-        lbl_search = "Rechercher une vidéo..." if lang != "en" else "Search videos..."
-        lbl_search_btn = "Rechercher" if lang != "en" else "Search"
-        lbl_test = "Test support média" if lang != "en" else "Media support test"
-        lbl_ready = "Prêt." if lang != "en" else "Ready."
-        lbl_sources = ("Sources : YouTube, CrowdBunker, Odysee, PeerTube. Abonnements récupérés localement à la demande." if lang != "en"
-                       else "Sources: YouTube, CrowdBunker, Odysee, PeerTube. Subscriptions fetched locally on demand.")
-        lbl_log = "Journal IPC" if lang != "en" else "IPC log"
-        lbl_player = "Lecteur" if lang != "en" else "Player"
-        lbl_fullscreen = "Plein écran" if lang != "en" else "Fullscreen"
-        lbl_exit_fullscreen = "Quitter le plein écran" if lang != "en" else "Exit fullscreen"
-        lbl_close = "Fermer" if lang != "en" else "Close"
-        lbl_results = "Résultats" if lang != "en" else "Results"
-        lbl_no_results = "Aucun résultat." if lang != "en" else "No results."
-        lbl_resolving = "Résolution du flux…" if lang != "en" else "Resolving stream…"
-        lbl_no_stream = "Aucun flux exploitable retourné." if lang != "en" else "No playable stream returned."
-        lbl_embed = "Pas de flux direct lisible. Ouvrir l’embed" if lang != "en" else "No direct playable stream. Open embed"
-        lbl_no_decoder = ("Cette vidéo ne peut pas être lue ici. S’il manque un décodeur (Ubuntu, Debian), tapez dans un terminal : sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-bad, puis relancez le navigateur." if lang != "en"
-                          else "This video cannot play here. If a decoder is missing (Ubuntu, Debian), type in a terminal: sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-bad, then restart the browser.")
-        lbl_save_first = "Les vidéos CrowdBunker ne peuvent pas être lues dans cette version (Windows, Mac). Cliquez sur « ⬇ MP4 » ci-dessus pour enregistrer la vidéo et la regarder." if lang != "en" else "CrowdBunker videos cannot play in this version (Windows, Mac). Click “⬇ MP4” above to save the video and watch it."
-        lbl_yt_old = ("YouTube refuse cette vidéo : le programme yt-dlp de cet ordinateur est trop ancien." if lang != "en"
-                      else "YouTube refuses this video: yt-dlp on this computer is too old.")
-        lbl_yt_update = "Mettre à jour yt-dlp (3 Mo) et relire" if lang != "en" else "Update yt-dlp (3 MB) and play again"
-        lbl_yt_busy = "Mise à jour de yt-dlp…" if lang != "en" else "Updating yt-dlp…"
-        lbl_play_here = "Lire ici" if lang != "en" else "Play here"
-        lbl_open_on = "Ouvrir sur " if lang != "en" else "Open on "
-        lbl_open_site = "Ouvrir le site de la vidéo" if lang != "en" else "Open the video’s website"
-        lbl_how = ("Cliquez sur l’image ou le titre d’une vidéo pour la lire ici. « ↗ Ouvrir sur… » ouvre son site dans un nouvel onglet." if lang != "en"
-                   else "Click a video’s picture or title to play it here. “↗ Open on…” opens its website in a new tab.")
-        lbl_playing = "Lecture en cours (flux localement résolu)." if lang != "en" else "Playing (stream resolved locally)."
+        title = i18n_pick(lang, "Vidéos", "Videos")
+        intro = (i18n_pick(lang, "Recherchez des vidéos et suivez vos chaînes.", "Search videos and follow your channels."))
+        lbl_search = i18n_pick(lang, "Rechercher une vidéo...", "Search videos...")
+        lbl_search_btn = i18n_pick(lang, "Rechercher", "Search")
+        lbl_test = i18n_pick(lang, "Test support média", "Media support test")
+        lbl_ready = i18n_pick(lang, "Prêt.", "Ready.")
+        lbl_sources = (i18n_pick(lang, "Sources : YouTube, CrowdBunker, Odysee, PeerTube. Abonnements récupérés localement à la demande.", "Sources: YouTube, CrowdBunker, Odysee, PeerTube. Subscriptions fetched locally on demand."))
+        lbl_log = i18n_pick(lang, "Journal IPC", "IPC log")
+        lbl_player = i18n_pick(lang, "Lecteur", "Player")
+        lbl_fullscreen = i18n_pick(lang, "Plein écran", "Fullscreen")
+        lbl_exit_fullscreen = i18n_pick(lang, "Quitter le plein écran", "Exit fullscreen")
+        lbl_close = i18n_pick(lang, "Fermer", "Close")
+        lbl_results = i18n_pick(lang, "Résultats", "Results")
+        lbl_no_results = i18n_pick(lang, "Aucun résultat.", "No results.")
+        lbl_resolving = i18n_pick(lang, "Résolution du flux…", "Resolving stream…")
+        lbl_no_stream = i18n_pick(lang, "Aucun flux exploitable retourné.", "No playable stream returned.")
+        lbl_embed = i18n_pick(lang, "Pas de flux direct lisible. Ouvrir l’embed", "No direct playable stream. Open embed")
+        lbl_no_decoder = (i18n_pick(lang, "Cette vidéo ne peut pas être lue ici. S’il manque un décodeur (Ubuntu, Debian), tapez dans un terminal : sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-bad, puis relancez le navigateur.", "This video cannot play here. If a decoder is missing (Ubuntu, Debian), type in a terminal: sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-bad, then restart the browser."))
+        lbl_save_first = i18n_pick(lang, "Les vidéos CrowdBunker ne peuvent pas être lues dans cette version (Windows, Mac). Cliquez sur « ⬇ MP4 » ci-dessus pour enregistrer la vidéo et la regarder.", "CrowdBunker videos cannot play in this version (Windows, Mac). Click “⬇ MP4” above to save the video and watch it.")
+        lbl_yt_old = (i18n_pick(lang, "YouTube refuse cette vidéo : le programme yt-dlp de cet ordinateur est trop ancien.", "YouTube refuses this video: yt-dlp on this computer is too old."))
+        lbl_yt_update = i18n_pick(lang, "Mettre à jour yt-dlp (3 Mo) et relire", "Update yt-dlp (3 MB) and play again")
+        lbl_yt_busy = i18n_pick(lang, "Mise à jour de yt-dlp…", "Updating yt-dlp…")
+        lbl_play_here = i18n_pick(lang, "Lire ici", "Play here")
+        lbl_open_on = i18n_pick(lang, "Ouvrir sur ", "Open on ")
+        lbl_open_site = i18n_pick(lang, "Ouvrir le site de la vidéo", "Open the video’s website")
+        lbl_how = (i18n_pick(lang, "Cliquez sur l’image ou le titre d’une vidéo pour la lire ici. « ↗ Ouvrir sur… » ouvre son site dans un nouvel onglet.", "Click a video’s picture or title to play it here. “↗ Open on…” opens its website in a new tab."))
+        lbl_playing = i18n_pick(lang, "Lecture en cours (flux localement résolu).", "Playing (stream resolved locally).")
 
         # Subscriptions HTML
         sub_notice = ""
@@ -6590,7 +6584,7 @@ function pbDonateCopy(id){
             cls = 'ok' if sub_ok == '1' else 'err'
             sub_notice = f"<div class='v-notice {cls}'>" + html.escape(sub_msg) + "</div>"
         if loading_subs:
-            sub_notice += f"<div class='v-notice'>" + html.escape("Récupération des dernières vidéos..." if lang!='en' else "Fetching latest videos...") + "</div>"
+            sub_notice += f"<div class='v-notice'>" + html.escape(i18n_pick(lang, "Récupération des dernières vidéos...", "Fetching latest videos...")) + "</div>"
         # show last refresh errors (helpful for debugging e.g. outdated yt-dlp)
         cache_errors = list((latest or {}).get('errors') or [])
         if cache_errors and not loading_subs:
@@ -6603,11 +6597,9 @@ function pbDonateCopy(id){
             joined = ' '.join(str((e or {}).get('error') or '') for e in cache_errors).lower()
             if '403' in joined or 'yt-dlp' in joined or 'unable to download json metadata' in joined:
                 hint = "<div class='v-muted' style='margin-top:8px'>" + html.escape(
-                    "Conseil : CrowdBunker/YouTube dépendent de yt-dlp. Si vous voyez 403, mettez yt-dlp à jour (ex: python3 -m pip install -U yt-dlp) puis relancez l'actualisation."
-                    if lang!='en' else
-                    "Tip: CrowdBunker/YouTube depend on yt-dlp. If you see 403, update yt-dlp (e.g. python3 -m pip install -U yt-dlp) then refresh again."
+                    i18n_pick(lang, "Conseil : CrowdBunker/YouTube dépendent de yt-dlp. Si vous voyez 403, mettez yt-dlp à jour (ex: python3 -m pip install -U yt-dlp) puis relancez l'actualisation.", "Tip: CrowdBunker/YouTube depend on yt-dlp. If you see 403, update yt-dlp (e.g. python3 -m pip install -U yt-dlp) then refresh again.")
                 ) + "</div>"
-            sub_notice += "<div class='v-notice err'><div><strong>" + html.escape("Erreurs lors de la dernière actualisation :" if lang!='en' else "Errors during last refresh:") + "</strong></div><ul style='margin:8px 0 0 18px;padding:0'>" + ''.join(err_lines) + "</ul>" + hint + "</div>"
+            sub_notice += "<div class='v-notice err'><div><strong>" + html.escape(i18n_pick(lang, "Erreurs lors de la dernière actualisation :", "Errors during last refresh:")) + "</strong></div><ul style='margin:8px 0 0 18px;padding:0'>" + ''.join(err_lines) + "</ul>" + hint + "</div>"
 
         import re as _re
         import datetime as _dt
@@ -6687,15 +6679,14 @@ function pbDonateCopy(id){
         latest_html = ''.join(latest_html_items) if latest_html_items else f"<p class='v-muted' id='subs-empty'>{html.escape('Aucune vidéo chargée. Cliquez sur “Rafraîchir les abonnements”.' if lang!='en' else 'No videos loaded. Click “Refresh subscriptions”.')}</p>"
         fetched_at = html.escape(str((latest or {}).get('fetched_at') or ''))
 
-        add_lbl = "Ajouter une chaîne (URL)" if lang!='en' else "Add a channel (URL)"
-        add_ph = "https://www.youtube.com/@chaine ou /channel/UC..., https://odysee.com/@Nom:ID, https://crowdbunker.com/@Nom, PeerTube..." if lang!='en' else "https://www.youtube.com/@channel or /channel/UC..., https://odysee.com/@Name:ID, https://crowdbunker.com/@Name, PeerTube..."
-        add_btn = "S'abonner" if lang!='en' else "Subscribe"
-        refresh_lbl = "Rafraîchir les abonnements" if lang!='en' else "Refresh subscriptions"
-        subs_title = "Abonnements" if lang!='en' else "Subscriptions"
-        latest_title = "Dernières vidéos des abonnements" if lang!='en' else "Latest from subscriptions"
-        subs_help = ("Collez l’URL d’une chaîne YouTube, PeerTube, Odysee ou CrowdBunker." if lang!='en'
-                     else "Paste a YouTube, PeerTube, Odysee or CrowdBunker channel URL.")
-        platform_lbl = "Plateforme" if lang!='en' else "Platform"
+        add_lbl = i18n_pick(lang, "Ajouter une chaîne (URL)", "Add a channel (URL)")
+        add_ph = i18n_pick(lang, "https://www.youtube.com/@chaine ou /channel/UC..., https://odysee.com/@Nom:ID, https://crowdbunker.com/@Nom, PeerTube...", "https://www.youtube.com/@channel or /channel/UC..., https://odysee.com/@Name:ID, https://crowdbunker.com/@Name, PeerTube...")
+        add_btn = i18n_pick(lang, "S'abonner", "Subscribe")
+        refresh_lbl = i18n_pick(lang, "Rafraîchir les abonnements", "Refresh subscriptions")
+        subs_title = i18n_pick(lang, "Abonnements", "Subscriptions")
+        latest_title = i18n_pick(lang, "Dernières vidéos des abonnements", "Latest from subscriptions")
+        subs_help = (i18n_pick(lang, "Collez l’URL d’une chaîne YouTube, PeerTube, Odysee ou CrowdBunker.", "Paste a YouTube, PeerTube, Odysee or CrowdBunker channel URL."))
+        platform_lbl = i18n_pick(lang, "Plateforme", "Platform")
 
         _allowed_src = ('youtube', 'crowdbunker', 'odysee', 'peertube')
         saved_sources = [x for x in (getattr(self.settings, 'video_sources', None) or []) if x in _allowed_src]
@@ -7305,7 +7296,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
         attach_wait_html = ''
         if str(q.get('attach_wait') or '') in ('1', 'true', 'yes'):
             attach_wait_html = "<div class='notice'>⏳ " + html.escape(
-                'Envoi de l’image en cours… (quelques secondes)' if lang != 'en' else 'Uploading the image… (a few seconds)'
+                i18n_pick(lang, 'Envoi de l’image en cours… (quelques secondes)', 'Uploading the image… (a few seconds)')
             ) + "</div>"
         reply_to = str(q.get('reply_to') or '').strip()
         reply_pubkey = str(q.get('reply_pubkey') or '').strip().lower()
@@ -7631,7 +7622,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
 </div></body></html>"""
     def _feed_tabs_html(self, lang: str, active: str) -> str:
         def tr(fr, en):
-            return fr if lang != 'en' else en
+            return i18n_pick(lang, fr, en)
         def tab(key, label, href):
             on = (key == active)
             st = ("background:var(--accent);color:var(--accent-text);border-color:var(--accent);" if on else
@@ -7698,7 +7689,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
         from core import follows as fl
 
         def tr(fr, en):
-            return fr if lang != "en" else en
+            return i18n_pick(lang, fr, en)
 
         def short(v, n=18):
             v = str(v or '')
@@ -8091,7 +8082,7 @@ if (qEl.value.trim()) {{ doSearch(); }}
         from core import nostr_listings as nl
 
         def tr(fr, en):
-            return fr if lang != "en" else en
+            return i18n_pick(lang, fr, en)
 
         ident = self._active_identity()
         try:
@@ -8721,7 +8712,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
         from core.storage import list_contacts
 
         def tr(fr, en):
-            return fr if lang != "en" else en
+            return i18n_pick(lang, fr, en)
 
         def short(v, n=20):
             v = str(v or '')
@@ -9155,9 +9146,9 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
         except Exception:
             last_txt = ''
         if last_txt:
-            last_txt = ('Dernière actualisation : ' if lang != 'en' else 'Last refreshed: ') + last_txt
+            last_txt = (i18n_pick(lang, 'Dernière actualisation : ', 'Last refreshed: ')) + last_txt
         else:
-            last_txt = ('Jamais actualisé' if lang != 'en' else 'Not refreshed yet')
+            last_txt = (i18n_pick(lang, 'Jamais actualisé', 'Not refreshed yet'))
         return (
             f"<div class='box' id='feed-{feed_id}'>"
             f"<div class='row'><div><h2>{name}</h2><p class='note'>{esc_url} · {html.escape(last_txt)}</p></div>"
@@ -9219,9 +9210,9 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
             except Exception:
                 pass
         if _last_ts:
-            _last_refresh_txt = ('Dernière actualisation : ' if lang != 'en' else 'Last refreshed: ') + time.strftime('%d/%m/%Y %H:%M', time.localtime(_last_ts))
+            _last_refresh_txt = (i18n_pick(lang, 'Dernière actualisation : ', 'Last refreshed: ')) + time.strftime('%d/%m/%Y %H:%M', time.localtime(_last_ts))
         else:
-            _last_refresh_txt = ('Aucune actualisation enregistrée' if lang != 'en' else 'No refresh recorded yet')
+            _last_refresh_txt = (i18n_pick(lang, 'Aucune actualisation enregistrée', 'No refresh recorded yet'))
         _subscribed = {str(f.get('url') or '').lower() for f in feeds}
         _cat_blocks = []
         for _cat, _items in _cat_map.items():
@@ -9230,26 +9221,25 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
                 _u = str(_f.get('url') or '')
                 _n = str(_f.get('name') or _u)
                 if _u.lower() in _subscribed:
-                    _act = "<span class='note'>" + html.escape('Abonné' if lang != 'en' else 'Subscribed') + "</span>"
+                    _act = "<span class='note'>" + html.escape(i18n_pick(lang, 'Abonné', 'Subscribed')) + "</span>"
                 else:
                     _act = ("<a class='mini-btn' href='pb://action/add-feed?name=" + quote(_n, safe='') +
-                            "&url=" + quote(_u, safe='') + "'>" + html.escape("S'abonner" if lang != 'en' else 'Subscribe') + "</a>")
+                            "&url=" + quote(_u, safe='') + "'>" + html.escape(i18n_pick(lang, "S'abonner", 'Subscribe')) + "</a>")
                 _rows.append(
                     "<div class='cat-row'><div class='cat-meta'><strong>" + html.escape(_n) + "</strong>" +
                     "<div class='note' style='word-break:break-all'>" + html.escape(_u) + "</div></div>" + _act + "</div>"
                 )
             _bulk = ("<div style='margin:8px 0'><a class='mini-btn' href='pb://action/news-catalog-add?category=" +
-                     quote(_cat, safe='') + "'>" + html.escape('Tout ajouter' if lang != 'en' else 'Add all') + "</a></div>")
+                     quote(_cat, safe='') + "'>" + html.escape(i18n_pick(lang, 'Tout ajouter', 'Add all')) + "</a></div>")
             _cat_blocks.append(
                 "<details class='cat'><summary>" + html.escape(_cat) + " (" + str(len(_items)) + ")</summary>" +
                 _bulk + "".join(_rows) + "</details>"
             )
-        catalog_html = ("<div class='box'><h2>" + html.escape('Catalogue de sources' if lang != 'en' else 'Source catalog') + "</h2>" +
+        catalog_html = ("<div class='box'><h2>" + html.escape(i18n_pick(lang, 'Catalogue de sources', 'Source catalog')) + "</h2>" +
                         "<p class='note'>" + html.escape(
-                            'Flux connus, classés par thème. Abonnez-vous à ceux qui vous intéressent ; vous pouvez toujours ajouter un flux personnalisé plus bas. Certains flux peuvent avoir changé ou fermé : un message d’erreur s’affichera à la place des articles.' if lang != 'en' else
-                            'Known feeds by topic. Subscribe to the ones you like; you can still add a custom feed below. Some feeds may have changed or closed: an error message will appear instead of articles.'
+                            i18n_pick(lang, 'Flux connus, classés par thème. Abonnez-vous à ceux qui vous intéressent ; vous pouvez toujours ajouter un flux personnalisé plus bas. Certains flux peuvent avoir changé ou fermé : un message d’erreur s’affichera à la place des articles.', 'Known feeds by topic. Subscribe to the ones you like; you can still add a custom feed below. Some feeds may have changed or closed: an error message will appear instead of articles.')
                         ) + "</p>" +
-                        "<input type='text' id='cat-filter' placeholder='" + html.escape('Filtrer les sources…' if lang != 'en' else 'Filter sources…', quote=True) + "' style='max-width:420px'>" +
+                        "<input type='text' id='cat-filter' placeholder='" + html.escape(i18n_pick(lang, 'Filtrer les sources…', 'Filter sources…'), quote=True) + "' style='max-width:420px'>" +
                         "<div id='cat-list'>" + "".join(_cat_blocks) + "</div></div>")
         catalog_css = """<style>
 .cat{margin:8px 0;border:1px solid var(--border);border-radius:10px;padding:8px 10px;background:var(--surface2)}
@@ -9300,35 +9290,32 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
 <p class='note' style='margin:-4px 0 12px 0'>""" + html.escape(_last_refresh_txt) + """</p>
 
 <details class='box' id='news-search'>
-  <summary style='cursor:pointer'><h2 style='display:inline'>""" + html.escape('Rechercher dans l’actualité' if lang != 'en' else 'Search the news') + """</h2></summary>
+  <summary style='cursor:pointer'><h2 style='display:inline'>""" + html.escape(i18n_pick(lang, 'Rechercher dans l’actualité', 'Search the news')) + """</h2></summary>
   """ + self.news_search_form() + """
   <p class='note' style='margin-top:8px'>""" + html.escape(
-      'La recherche dans vos sources se fait sur cet ordinateur : vos mots ne partent nulle part. Les autres choix ouvrent un site dans un nouvel onglet.' if lang != 'en' else
-      'Searching your sources happens on this computer: your words go nowhere. The other choices open a website in a new tab.'
+      i18n_pick(lang, 'La recherche dans vos sources se fait sur cet ordinateur : vos mots ne partent nulle part. Les autres choix ouvrent un site dans un nouvel onglet.', 'Searching your sources happens on this computer: your words go nowhere. The other choices open a website in a new tab.')
   ) + """</p>
 </details>
 
 """ + body + """
 
 <div class='box'>
-  <h2>""" + html.escape('S’abonner à un flux' if lang != 'en' else 'Subscribe to a feed') + """</h2>
+  <h2>""" + html.escape(i18n_pick(lang, 'S’abonner à un flux', 'Subscribe to a feed')) + """</h2>
   <form method='GET' action='pb://action/subscribe-feed'>
     <input type='hidden' name='back' value='news'>
-    <label>""" + html.escape('Adresse d’un site, d’un article ou d’une chaîne Telegram' if lang != 'en' else 'Site, article or Telegram channel URL') + """</label>
+    <label>""" + html.escape(i18n_pick(lang, 'Adresse d’un site, d’un article ou d’une chaîne Telegram', 'Site, article or Telegram channel URL')) + """</label>
     <input type='text' name='url' placeholder='https://site.fr/article ou https://t.me/s/chaine'>
-    <button type='submit'>""" + html.escape('S’abonner' if lang != 'en' else 'Subscribe') + """</button>
+    <button type='submit'>""" + html.escape(i18n_pick(lang, 'S’abonner', 'Subscribe')) + """</button>
   </form>
   <p class='note' style='margin-top:8px'>""" + html.escape(
-      'Private Browser cherche automatiquement le flux RSS/Atom de la page. Pratique aussi pour une source citée dans un post Nostr.' if lang != 'en' else
-      'Private Browser automatically finds the page RSS/Atom feed. Also useful for a source linked in a Nostr post.'
+      i18n_pick(lang, 'Private Browser cherche automatiquement le flux RSS/Atom de la page. Pratique aussi pour une source citée dans un post Nostr.', 'Private Browser automatically finds the page RSS/Atom feed. Also useful for a source linked in a Nostr post.')
   ) + """</p>
 </div>
 
 <div class='box'>
   <h2>""" + html.escape(i18n_t(lang,'news.add_source')) + """</h2>
   <p class='note' style='margin-top:0'>""" + html.escape(
-      'Flux RSS ou chaîne Telegram publique (ex. @chaine ou https://t.me/s/chaine).' if lang != 'en' else
-      'RSS feed or public Telegram channel (e.g. @channel or https://t.me/s/channel).'
+      i18n_pick(lang, 'Flux RSS ou chaîne Telegram publique (ex. @chaine ou https://t.me/s/chaine).', 'RSS feed or public Telegram channel (e.g. @channel or https://t.me/s/channel).')
   ) + """</p>
   <form method='GET' action='pb://action/add-feed'>
     <label>""" + html.escape(i18n_t(lang,'common.name_optional')) + """</label>
@@ -10907,9 +10894,10 @@ document.addEventListener('play', function(e){
             return
         if action == 'set-lang':
             lang = (qs.get('lang', [''])[0] or '').strip().lower()
-            if lang not in ('fr','en'):
+            if lang not in i18n.languages():
                 lang = 'fr'
             self.settings.language = lang
+            i18n.use(lang)
             self._save_settings_quiet()
             # reload current internal page so language applies immediately
             tab = self.current_tab()
