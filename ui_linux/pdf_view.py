@@ -13,6 +13,7 @@ ne connaît pas les identifiants des documents.
 """
 from __future__ import annotations
 
+from core.i18n import L
 import mimetypes
 import os
 import secrets
@@ -255,16 +256,16 @@ class PdfViewMixin:
         mo = size / (1024 * 1024)
         dlg = Gtk.MessageDialog(transient_for=self, flags=0, message_type=Gtk.MessageType.QUESTION,
                                 buttons=Gtk.ButtonsType.NONE, text=f"Gros fichier PDF ({mo:.0f} Mo)")
-        hint = (f"« {name} » est volumineux : l'afficher dans Private Browser peut être lent et prendre "
-                "beaucoup de mémoire.")
+        hint = (L(f"« {name} » est volumineux : l'afficher dans Private Browser peut être lent et prendre "
+                "beaucoup de mémoire."))
         if app is not None:
             hint += f" {app.get_display_name()} l'ouvrira plus facilement."
         dlg.format_secondary_text(hint)
         dlg.add_button("Ouvrir ici", 1)
         if remote:
-            dlg.add_button("Télécharger", 3)
+            dlg.add_button(L("Télécharger"), 3)
         if app is not None:
-            dlg.add_button(f"Ouvrir avec {app.get_display_name()}", 2)
+            dlg.add_button(L(f"Ouvrir avec {app.get_display_name()}"), 2)
             dlg.set_default_response(2)
         else:
             dlg.set_default_response(1)
@@ -276,7 +277,7 @@ class PdfViewMixin:
         try:
             app.launch([Gio.File.new_for_path(path)], None)
         except Exception as e:
-            self._message("Lecteur PDF", f"Impossible d'ouvrir le fichier avec {app.get_display_name()} : {e}")
+            self._message(L("Lecteur PDF"), L(f"Impossible d'ouvrir le fichier avec {app.get_display_name()} : {e}"))
 
     def _pdf_leave_tab(self, tab) -> None:
         """Le PDF n'est pas affiché ici : un onglet ouvert juste pour lui est refermé."""

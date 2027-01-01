@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html as _html
 import json
 import locale
 import os
@@ -15,8 +16,12 @@ LANG_NAMES = {"fr": "Français", "en": "English"}
 # Autres langues : un fichier data/lang/<code>.json par langue (tools/langues.py), clé = phrase française.
 # Le programme ne connaît que « fr » et « en » ; une autre langue se pose sur l'anglais, qui reste affiché là où une phrase manque.
 LANG_DIR = Path(__file__).resolve().parents[1] / "data" / "lang"
-_extra: Dict[str, str] = {}
+# Phrases écrites une seule fois dans le code : L("français {0}"), et texte des pages internes (page()).
+# data/lang/en.json les donne en anglais ; data/lang/fr.json donne en français celles qui sont écrites en anglais.
+_extra: Dict[str, str] = {}      # langue ajoutée
 _patterns: list = []
+_base: Dict[str, str] = {}       # français ou anglais
+_base_patterns: list = []
 _code = ""
 
 
@@ -31,23 +36,87 @@ def languages() -> Dict[str, str]:
     return out
 
 
+_HOLE = re.compile(r"(\{\d\}|%[sd])")
+
+
+def _load(code: str):
+    """Phrases d'un fichier de langue, et modèles de celles qui contiennent une valeur ({0}, %s)."""
+    try:
+        words = {k: v for k, v in json.loads((LANG_DIR / (code + ".json")).read_text(encoding="utf-8")).items() if isinstance(v, str) and v and k != "_name"}
+    except (OSError, ValueError, AttributeError):
+        return {}, []
+    patterns = []
+    for k, v in words.items():
+        if _HOLE.search(k):
+            rx = "".join("(.*?)" if _HOLE.fullmatch(x) else re.escape(x) for x in _HOLE.split(k))
+            patterns.append((len(_HOLE.sub("", k)), re.compile(rx, re.S), v))
+    patterns.sort(key=lambda x: -x[0])                  # la phrase la plus précise d'abord
+    return words, patterns
+
+
+def _find(words, patterns, text: str, least: int = 0):
+    """Traduction de text, ou None. least : nombre de lettres fixes exigé d'un modèle."""
+    if text in words:
+        return words[text]
+    for n, rx, v in patterns:
+        if n < least:
+            break
+        m = rx.fullmatch(text)
+        if m:
+            g, seq = m.groups(), iter(m.groups())
+            return _HOLE.sub(lambda h: next(seq, h[0]) if h[0][0] == "%" else g[int(h[0][1])] if int(h[0][1]) < len(g) else h[0], v)
+    return None
+
+
+def L(text: str) -> str:
+    """Phrase du programme dans la langue affichée ; inchangée si sa traduction manque."""
+    if not _code:
+        use("fr")
+    if _extra:
+        r = _find(_extra, _patterns, text)
+        if r is not None:
+            return r
+    r = _find(_base, _base_patterns, text)
+    return text if r is None else r
+
+
+_NODE = re.compile(r"""(?is)<(script|style|textarea|pre|code)\b.*?</\1\s*>|<!--.*?-->|<[^<>]*>|[^<]+""")
+_ATTR = re.compile(r"""(\s(?:placeholder|title|aria-label|alt)=)(?:'([^']*)'|"([^"]*)")""")
+
+
+def page(content: str) -> str:
+    """Page interne écrite en français, affichée dans une autre langue : traduit les textes et les bulles d'aide connus."""
+    if _code in ("", "fr"):
+        return content
+
+    def word(raw):
+        t = re.sub(r"\s+", " ", _html.unescape(raw)).strip()
+        if len(t) < 2:
+            return None
+        r = _find(_extra, _patterns, t, 15) if _extra else None
+        return r if r is not None else _find(_base, _base_patterns, t, 15)
+
+    def attr(m):
+        r = word(m[2] if m[2] is not None else m[3])
+        return m[0] if r is None else m[1] + '"' + _html.escape(r) + '"'
+
+    def node(m):
+        s = m[0]
+        if s[0] == "<":
+            return s if m[1] or s[1:2] in "!/" else _ATTR.sub(attr, s)
+        r = word(s)
+        return s if r is None else s[:len(s) - len(s.lstrip())] + _html.escape(r, quote=False) + s[len(s.rstrip()):]
+    return _NODE.sub(node, content)
+
+
 def use(code: str) -> str:
     """Choisit la langue affichée ; renvoie « fr » ou « en », la langue de base des pages."""
-    global _extra, _patterns, _code
+    global _extra, _patterns, _base, _base_patterns, _code
     if code == _code:
         return "fr" if code == "fr" else "en"
-    extra, patterns = {}, []
-    if code not in SUPPORTED_LANGS:
-        try:
-            extra = {k: v for k, v in json.loads((LANG_DIR / (code + ".json")).read_text(encoding="utf-8")).items() if isinstance(v, str) and v}
-        except (OSError, ValueError, AttributeError):
-            extra = {}
-        for k, v in extra.items():
-            if "{0}" in k:
-                rx = "".join("(.*?)" if re.fullmatch(r"\{\d\}", x) else re.escape(x) for x in re.split(r"(\{\d\})", k))
-                patterns.append((len(k), re.compile(rx, re.S), v))
-        patterns.sort(key=lambda x: -x[0])              # la phrase la plus précise d'abord
-    _extra, _patterns, _code = extra, patterns, code
+    _extra, _patterns = _load(code) if code not in SUPPORTED_LANGS else ({}, [])
+    _base, _base_patterns = _load("fr" if code == "fr" else "en")
+    _code = code
     return "fr" if code == "fr" else "en"
 
 
@@ -59,13 +128,8 @@ def translate(fr: str, en: str) -> str:
     """Phrase dans la langue ajoutée ; l'anglais si elle n'y est pas."""
     if not _extra:
         return en
-    if fr in _extra:
-        return _extra[fr]
-    for _n, rx, v in _patterns:
-        m = rx.fullmatch(fr)
-        if m:
-            return re.sub(r"\{(\d)\}", lambda h: m[int(h[1]) + 1] if int(h[1]) < len(m.groups()) else h[0], v)
-    return en
+    r = _find(_extra, _patterns, fr)
+    return en if r is None else r
 
 
 def pick(lang: str | None, fr: str, en: str) -> str:

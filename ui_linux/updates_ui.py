@@ -5,6 +5,7 @@ vérification de signature sont dans core/updates.py.
 """
 from __future__ import annotations
 
+from core.i18n import L
 import html
 import json
 import os
@@ -33,7 +34,7 @@ def _downloads_dir() -> Path:
             return Path(d)
     except Exception:
         pass
-    for name in ('Téléchargements', 'Downloads'):
+    for name in (L('Téléchargements'), 'Downloads'):
         if (Path.home() / name).is_dir():
             return Path.home() / name
     return Path.home()
@@ -317,10 +318,10 @@ class UpdatesMixin:
         def work():
             try:
                 if not path.is_file() or updates.sha256_file(path) != f.sha256:
-                    raise updates.UpdateError('Le fichier a changé depuis le téléchargement : installation annulée.')
+                    raise updates.UpdateError(L('Le fichier a changé depuis le téléchargement : installation annulée.'))
                 new = macos.stage_update(path, info.version)
             except Exception as exc:
-                msg = str(exc) if isinstance(exc, updates.UpdateError) else f'La mise à jour n’a pas pu être préparée ({exc!r}).'
+                msg = str(exc) if isinstance(exc, updates.UpdateError) else L(f'La mise à jour n’a pas pu être préparée ({exc!r}).')
                 job.update(state='error', msg=msg)
                 GLib.idle_add(lambda: (self._update_reload_pages(), False)[1])
                 return
@@ -344,14 +345,14 @@ class UpdatesMixin:
         f = info.files.get('windows-qt')
         # Nouvelle vérification juste avant le lancement (le fichier est dans le dossier temporaire).
         if not f or not path.is_file() or updates.sha256_file(path) != f.sha256:
-            self._update_job = {'state': 'error', 'msg': 'Le fichier a changé depuis le téléchargement : '
-                                                         'installation annulée.'}
+            self._update_job = {'state': 'error', 'msg': L('Le fichier a changé depuis le téléchargement : '
+                                                         'installation annulée.')}
             self.open_url('pb://update')
             return
         try:
             updates.launch_windows_installer(path)
         except Exception as exc:
-            self._update_job = {'state': 'error', 'msg': f"L'installeur n'a pas pu être lancé ({exc})."}
+            self._update_job = {'state': 'error', 'msg': L(f"L'installeur n'a pas pu être lancé ({exc}).")}
             self.open_url('pb://update')
             return
         self._quit()

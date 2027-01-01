@@ -19,6 +19,8 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from core import i18n
+
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 AIR_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
@@ -181,7 +183,7 @@ def geocode(query: str, count: int = 5) -> Optional[Dict[str, object]]:
     url = GEOCODE_URL + "?" + urllib.parse.urlencode({
         "name": q,
         "count": max(1, min(int(count), 10)),
-        "language": "fr",
+        "language": i18n.current(),
         "format": "json",
     })
     data = _get_json(url, timeout=8.0)

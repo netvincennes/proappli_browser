@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from core.i18n import L
 import re
 
 # Langue des pages internes qui n'en déclarent pas (mise à jour par l'application).
@@ -91,10 +92,11 @@ SHORTCUTS = [
 def shortcuts_text() -> str:
     from core import macos
     fix = macos.label if macos.MAC else (lambda t: t)
+    key = (lambda k: fix(k) if fix(k) != k else L(k)) if macos.MAC else L
     out = []
     for section, rows in SHORTCUTS:
-        out.append(section)
-        out.extend(f"  {fix(k)} : {fix(v)}" for k, v in rows)
+        out.append(L(section))
+        out.extend(f"  {key(k)} : {fix(L(v))}" for k, v in rows)
         out.append("")
     return "\n".join(out).strip()
 

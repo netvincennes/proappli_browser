@@ -5,6 +5,7 @@ import json
 import fnmatch
 import sys
 import threading
+import re
 import time
 import datetime
 from pathlib import Path
@@ -122,7 +123,7 @@ def pb_sign_internal_html(content):
     if isinstance(content, str):
         content = content.replace(PB_ACTION_PREFIX, PB_SIGNED_PREFIX)
         try:  # langue + contour de focus visible (clavier, lecteurs d'écran)
-            content = a11y.internal_html(content)
+            content = i18n.page(a11y.internal_html(content))
         except Exception:
             pass
         return content
@@ -188,7 +189,7 @@ from core import blossom  # noqa: E402
 from core.rss import feeds_path, load_feeds, save_feeds, add_feed, remove_feed, fetch_feed  # noqa: E402
 from core.themes import get_theme, list_themes, import_theme_file, export_theme, gtk_css, page_css  # noqa: E402
 from core import i18n  # noqa: E402
-from core.i18n import t as i18n_t, pick as i18n_pick, normalize_lang, detect_lang  # noqa: E402
+from core.i18n import L, t as i18n_t, pick as i18n_pick, normalize_lang, detect_lang  # noqa: E402
 from core.radios import radios_path, load_radios, preset_radios, add_radio, remove_radio, fetch_radio_logo, set_radio_logo, set_radio_logo_checked  # noqa: E402
 from core.nav_icons import nav_icon  # noqa: E402
 from core.weather import (  # noqa: E402
@@ -424,7 +425,7 @@ class BrowserTab:
         except Exception:
             pass
         feedback_script = WebKit2.UserScript(
-            CLICK_FEEDBACK_JS,
+            re.sub(r"(t:')([^']+)'", lambda m: m[1] + L(m[2]).replace("'", '’') + "'", CLICK_FEEDBACK_JS),
             WebKit2.UserContentInjectedFrames.ALL_FRAMES,
             WebKit2.UserScriptInjectionTime.START,
             None,
@@ -605,13 +606,13 @@ class BrowserTab:
         try:
             dlg = Gtk.MessageDialog(transient_for=self.app, flags=0, message_type=Gtk.MessageType.QUESTION,
                                     buttons=Gtk.ButtonsType.NONE,
-                                    text=("Mettre à jour le mot de passe pour " if mode == 'update'
-                                          else "Enregistrer le mot de passe pour ") + host + " ?")
-            dlg.format_secondary_text(("Identifiant : " + user if user else "Sans identifiant") +
-                                      "\n\nIl sera chiffré sur cet ordinateur (pb://passwords).")
-            dlg.add_button("Jamais pour ce site", 1)
-            dlg.add_button("Pas maintenant", Gtk.ResponseType.CANCEL)
-            dlg.add_button("Mettre à jour" if mode == 'update' else "Enregistrer", Gtk.ResponseType.OK)
+                                    text=(L("Mettre à jour le mot de passe pour ") if mode == 'update'
+                                          else L("Enregistrer le mot de passe pour ")) + host + " ?")
+            dlg.format_secondary_text((L("Identifiant : ") + user if user else L("Sans identifiant")) +
+                                      L("\n\nIl sera chiffré sur cet ordinateur (pb://passwords)."))
+            dlg.add_button(L("Jamais pour ce site"), 1)
+            dlg.add_button(L("Pas maintenant"), Gtk.ResponseType.CANCEL)
+            dlg.add_button(L("Mettre à jour") if mode == 'update' else L("Enregistrer"), Gtk.ResponseType.OK)
             dlg.set_default_response(Gtk.ResponseType.OK)
             r = dlg.run()
             dlg.destroy()
@@ -715,10 +716,10 @@ class BrowserTab:
     def _on_context_menu(self, _webview, menu, _event, hit):
         """« Ouvrir le lien dans une nouvelle fenêtre » devient « dans un nouvel onglet »."""
         targets = {
-            WebKit2.ContextMenuAction.OPEN_LINK_IN_NEW_WINDOW: ('Ouvrir le lien dans un nouvel onglet', hit.get_link_uri),
-            WebKit2.ContextMenuAction.OPEN_IMAGE_IN_NEW_WINDOW: ("Ouvrir l'image dans un nouvel onglet", hit.get_image_uri),
-            WebKit2.ContextMenuAction.OPEN_VIDEO_IN_NEW_WINDOW: ('Ouvrir la vidéo dans un nouvel onglet', hit.get_media_uri),
-            WebKit2.ContextMenuAction.OPEN_AUDIO_IN_NEW_WINDOW: ("Ouvrir l'audio dans un nouvel onglet", hit.get_media_uri),
+            WebKit2.ContextMenuAction.OPEN_LINK_IN_NEW_WINDOW: (L('Ouvrir le lien dans un nouvel onglet'), hit.get_link_uri),
+            WebKit2.ContextMenuAction.OPEN_IMAGE_IN_NEW_WINDOW: (L("Ouvrir l'image dans un nouvel onglet"), hit.get_image_uri),
+            WebKit2.ContextMenuAction.OPEN_VIDEO_IN_NEW_WINDOW: (L('Ouvrir la vidéo dans un nouvel onglet'), hit.get_media_uri),
+            WebKit2.ContextMenuAction.OPEN_AUDIO_IN_NEW_WINDOW: (L("Ouvrir l'audio dans un nouvel onglet"), hit.get_media_uri),
             WebKit2.ContextMenuAction.OPEN_FRAME_IN_NEW_WINDOW: ('', None),
         }
         for pos, item in enumerate(list(menu.get_items())):
@@ -1001,9 +1002,9 @@ class BrowserTab:
         # Support HTML file inputs in WebKitGTK.
         try:
             try:
-                title = request.get_title() or "Choisir un fichier"
+                title = request.get_title() or L("Choisir un fichier")
             except Exception:
-                title = "Choisir un fichier"
+                title = L("Choisir un fichier")
             try:
                 select_multiple = bool(request.get_select_multiple())
             except Exception:
@@ -1027,11 +1028,11 @@ class BrowserTab:
                         gfilter.add_mime_type(m)
                     for p in (filt.get_patterns() or []):
                         gfilter.add_pattern(p)
-                    gfilter.set_name("Fichiers acceptés")
+                    gfilter.set_name(L("Fichiers acceptés"))
                     dialog.add_filter(gfilter)
             except Exception:
                 pass
-            allf = Gtk.FileFilter(); allf.set_name("Tous les fichiers"); allf.add_pattern("*")
+            allf = Gtk.FileFilter(); allf.set_name(L("Tous les fichiers")); allf.add_pattern("*")
             dialog.add_filter(allf)
             resp = dialog.run()
             files = dialog.get_filenames() if resp == Gtk.ResponseType.OK else []
@@ -1164,7 +1165,7 @@ class BrowserTab:
             GLib.idle_add(self.app.sync_url_entry, self)
             return
         if ul.startswith("pb://about"):
-            lang = "en" if "lang=en" in ul else "fr"
+            lang = "en" if "lang=en" in ul else "fr" if "lang=fr" in ul else self.app._effective_lang()
             self._internal_uri = f"pb://about?lang={lang}"
             self.webview.load_html(self.app.render_about_page(lang=lang, credits="credits=1" in ul, company="entreprise=1" in ul), None)
             GLib.idle_add(self.app.sync_url_entry, self)
@@ -1558,7 +1559,7 @@ def blossom_upload_file(server, path, sk, pk):
     res = blossom.upload_file(server, path, sk, pk)
     if res.ok and res.url:
         name = Path(path).name
-        name = {'pb_dm_': 'Image (message privé)', 'pb_forum_': 'Image (forum)', 'pb_share_': 'Image partagée'}.get(name[:name.rfind('_') + 1], name)
+        name = {'pb_dm_': L('Image (message privé)'), 'pb_forum_': 'Image (forum)', 'pb_share_': L('Image partagée')}.get(name[:name.rfind('_') + 1], name)
         try:
             blossom.remember(BASE_DIR, [{'url': res.url, 'name': name, 'size': res.size, 'ts': int(time.time()), 'pk': pk}])
         except OSError as e:
@@ -1605,7 +1606,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             boxwrap.show_all()
         account, _accounts = self._mail_sidebar_account()
         if account is None:
-            row = Gtk.ListBoxRow(); row.add(Gtk.Label(label='Aucun compte mail', xalign=0)); lb.add(row); lb.show_all(); return
+            row = Gtk.ListBoxRow(); row.add(Gtk.Label(label=L('Aucun compte mail'), xalign=0)); lb.add(row); lb.show_all(); return
         folders = []
         try:
             st = (getattr(self, 'mail_status', {}) or {}).get(account.id, {})
@@ -1653,7 +1654,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             try:
                 password = mail.get_secret(self.base_dir, account.id)
                 if not password:
-                    raise mail.MailError("Mot de passe absent pour ce compte.")
+                    raise mail.MailError(L("Mot de passe absent pour ce compte."))
                 folders = mail.list_folders(account, password)
                 ok = True
                 msg = ''
@@ -1892,10 +1893,10 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             try:
                 nc, ident, keys = self._nostr_ctx()
                 if not keys.get('privhex') or not keys.get('pubhex'):
-                    raise RuntimeError('Aucune clé Nostr active')
+                    raise RuntimeError(L('Aucune clé Nostr active'))
                 res = nc.sync_dms(self.base_dir, keys['privhex'], keys['pubhex'], limit=100)
                 ok=True
-                msg = f"DM synchronisés ({res.get('count',0)} événements)."
+                msg = L(f"DM synchronisés ({res.get('count',0)} événements).")
             except Exception as e:
                 msg = str(e)
             def done():
@@ -1916,15 +1917,15 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             try:
                 nc, ident, keys = self._nostr_ctx()
                 if not keys.get('privhex') or not keys.get('pubhex'):
-                    raise RuntimeError('Aucune clé Nostr active')
+                    raise RuntimeError(L('Aucune clé Nostr active'))
                 res = nc.send_dm(self.base_dir, keys['privhex'], keys['pubhex'], to_value, text)
                 oks = [r for r in (res.get('results') or []) if r.get('ok')]
                 if oks:
                     ok=True
-                    msg = f"Message envoyé ({len(oks)} relais)."
+                    msg = L(f"Message envoyé ({len(oks)} relais).")
                 else:
                     reasons = '; '.join(str(r.get('reason') or r.get('url')) for r in (res.get('results') or [])[:3])
-                    msg = "Échec d'envoi. " + (reasons or '')
+                    msg = L("Échec d'envoi. ") + (reasons or '')
             except Exception as e:
                 msg = str(e)
             def done():
@@ -1947,10 +1948,10 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                 from core.nostr_nip import pubhex_from_npub
                 peer = pubhex_from_npub(peer)
             except Exception:
-                self._message("Zap", "Identifiant Nostr invalide.")
+                self._message("Zap", L("Identifiant Nostr invalide."))
                 return
         if len(peer) != 64:
-            self._message("Zap", "Contact invalide pour un zap.")
+            self._message("Zap", L("Contact invalide pour un zap."))
             return
         try:
             prof = nc.get_profiles(self.base_dir, [peer]).get(peer, {}) or {}
@@ -1960,39 +1961,39 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             name = peer[:12] + '…'
             lud16 = ''
         if not lud16:
-            self._message("Zap", "Ce contact n'a pas d'adresse Lightning publique (lud16) dans son profil Nostr. Demandez-lui de publier son profil avec une adresse Lightning.")
+            self._message("Zap", L("Ce contact n'a pas d'adresse Lightning publique (lud16) dans son profil Nostr. Demandez-lui de publier son profil avec une adresse Lightning."))
             return
         try:
             _nc, ident, keys = self._nostr_ctx()
         except Exception:
             keys = {}
         if not (keys or {}).get('privhex'):
-            self._message("Zap", "Aucune clé privée Nostr active : impossible de signer le zap.")
+            self._message("Zap", L("Aucune clé privée Nostr active : impossible de signer le zap."))
             return
 
         dialog = Gtk.Dialog(title="Zapper " + name, transient_for=self, flags=0)
-        dialog.add_button("Annuler", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Demander la facture", Gtk.ResponseType.OK)
+        dialog.add_button(L("Annuler"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Demander la facture"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
         info = Gtk.Label(label=(
-            f"Destinataire : {name}\n"
+            L(f"Destinataire : {name}\n"
             f"Adresse Lightning : {lud16}\n\n"
             "Choisissez le montant. Le wallet du destinataire va générer une facture, "
-            "et vous la paierez avec votre wallet (Blink, Wallet of Satoshi, Phoenix…)."
+            "et vous la paierez avec votre wallet (Blink, Wallet of Satoshi, Phoenix…).")
         ))
         info.set_xalign(0)
         info.set_line_wrap(True)
         box.pack_start(info, False, False, 0)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        row.pack_start(Gtk.Label(label="Montant (sats)"), False, False, 0)
+        row.pack_start(Gtk.Label(label=L("Montant (sats)")), False, False, 0)
         spin = Gtk.SpinButton.new_with_range(1, 1_000_000, 1)
         spin.set_value(21)
         row.pack_start(spin, False, False, 0)
         box.pack_start(row, False, False, 0)
         comment = Gtk.Entry()
-        comment.set_placeholder_text("Commentaire (optionnel)")
+        comment.set_placeholder_text(L("Commentaire (optionnel)"))
         box.pack_start(comment, False, False, 0)
         dialog.show_all()
         resp = dialog.run()
@@ -2023,21 +2024,21 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
     def _show_zap_invoice_dialog(self, res, name):
         pr = str((res or {}).get('invoice') or '')
         if not pr:
-            self._message("Zap", "Aucune facture reçue.")
+            self._message("Zap", L("Aucune facture reçue."))
             return
         amount = int((res or {}).get('amount_sats') or 0)
         lud16 = str((res or {}).get('lud16') or '')
-        dialog = Gtk.Dialog(title="Facture de zap", transient_for=self, flags=0)
-        dialog.add_button("Fermer", Gtk.ResponseType.CLOSE)
-        dialog.add_button("Copier la facture", 100)
+        dialog = Gtk.Dialog(title=L("Facture de zap"), transient_for=self, flags=0)
+        dialog.add_button(L("Fermer"), Gtk.ResponseType.CLOSE)
+        dialog.add_button(L("Copier la facture"), 100)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
         info = Gtk.Label(label=(
-            f"Facture de {amount} sats générée par le wallet de {name}\n"
+            L(f"Facture de {amount} sats générée par le wallet de {name}\n"
             f"Adresse : {lud16}\n\n"
             "Payez cette facture avec votre wallet (Blink, Wallet of Satoshi, Phoenix…), "
-            "en scannant le QR ou en copiant la facture. Le zap sera publié après paiement."
+            "en scannant le QR ou en copiant la facture. Le zap sera publié après paiement.")
         ))
         info.set_xalign(0)
         info.set_line_wrap(True)
@@ -2088,10 +2089,10 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         dialog.destroy()
 
     def _forum_attach_image(self, channel: str = 'nostrfr'):
-        chooser = Gtk.FileChooserDialog(title="Joindre une image (max 300px)", parent=self, action=Gtk.FileChooserAction.OPEN)
+        chooser = Gtk.FileChooserDialog(title=L("Joindre une image (max 300px)"), parent=self, action=Gtk.FileChooserAction.OPEN)
         chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
         f = Gtk.FileFilter()
-        f.set_name("Images")
+        f.set_name(L("Images"))
         for m in ("image/png", "image/jpeg", "image/gif", "image/webp"):
             f.add_mime_type(m)
         chooser.add_filter(f)
@@ -2111,7 +2112,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             out = Path(tempfile.gettempdir()) / ("pb_forum_" + hashlib.sha256((filename + str(time.time())).encode("utf-8")).hexdigest()[:12] + ".png")
             img.save(out, format="PNG")
         except Exception as e:
-            self._message("Image", f"Impossible de préparer l’image : {e}")
+            self._message("Image", L(f"Impossible de préparer l’image : {e}"))
             return
         server = getattr(self.settings, 'blossom_server_url', '') or 'https://blossom.primal.net'
         try:
@@ -2135,10 +2136,10 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
 
     def _dm_attach_image(self, peer: str = ''):
         peer = (peer or '').strip()
-        chooser = Gtk.FileChooserDialog(title="Joindre une image au message (max 300px)", parent=self, action=Gtk.FileChooserAction.OPEN)
+        chooser = Gtk.FileChooserDialog(title=L("Joindre une image au message (max 300px)"), parent=self, action=Gtk.FileChooserAction.OPEN)
         chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
         f = Gtk.FileFilter()
-        f.set_name("Images")
+        f.set_name(L("Images"))
         for m in ("image/png", "image/jpeg", "image/gif", "image/webp"):
             f.add_mime_type(m)
         chooser.add_filter(f)
@@ -2158,7 +2159,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             out = Path(tempfile.gettempdir()) / ("pb_dm_" + hashlib.sha256((filename + str(time.time())).encode("utf-8")).hexdigest()[:12] + ".png")
             img.save(out, format="PNG")
         except Exception as e:
-            self._message("Image", f"Impossible de préparer l’image : {e}")
+            self._message("Image", L(f"Impossible de préparer l’image : {e}"))
             return
         server = getattr(self.settings, 'blossom_server_url', '') or 'https://blossom.primal.net'
         try:
@@ -2187,7 +2188,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                 nc, ident, keys = self._nostr_ctx()
                 res = nc.sync_forum_posts(self.base_dir, channel=channel or 'public', limit=100)
                 ok=True
-                msg = f"Forum synchronisé ({res.get('count',0)} événements)."
+                msg = L(f"Forum synchronisé ({res.get('count',0)} événements).")
             except Exception as e:
                 msg = str(e)
             def done():
@@ -2237,15 +2238,15 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                     ))
                     ok = True
                     msg = (
-                        f"Annonces à proximité synchronisées ({res.get('count', 0)} événements, "
-                        f"{nearby} à moins de {int(radius)} km)."
+                        L(f"Annonces à proximité synchronisées ({res.get('count', 0)} événements, "
+                        f"{nearby} à moins de {int(radius)} km).")
                     )
                 else:
                     res = nl.sync_listings(self.base_dir, limit=150)
                     ok = True
                     msg = (
-                        f"Annonces synchronisées ({res.get('count', 0)} événements, "
-                        f"{nl.count_listings(self.base_dir)} en cache)."
+                        L(f"Annonces synchronisées ({res.get('count', 0)} événements, "
+                        f"{nl.count_listings(self.base_dir)} en cache).")
                     )
             except Exception as e:
                 msg = str(e)
@@ -2299,15 +2300,15 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                 if mode == 'following' or (not mode and fl.count(self.base_dir)):
                     authors = fl.list_pubkeys(self.base_dir)
                     if not authors:
-                        raise RuntimeError('Vous ne suivez aucun compte pour le moment.')
+                        raise RuntimeError(L('Vous ne suivez aucun compte pour le moment.'))
                     res = nf.sync_following(self.base_dir, authors, limit=200)
-                    msg = f"Fil des abonnements synchronisé ({res.get('count', 0)} événements)."
+                    msg = L(f"Fil des abonnements synchronisé ({res.get('count', 0)} événements).")
                 elif mode == 'articles':
                     res = nf.sync_articles(self.base_dir, limit=60)
-                    msg = f"Articles synchronisés ({res.get('count', 0)} événements)."
+                    msg = L(f"Articles synchronisés ({res.get('count', 0)} événements).")
                 else:
                     res = nf.sync_discover(self.base_dir, limit=150, tag=tag)
-                    msg = f"Fil public synchronisé ({res.get('count', 0)} événements)."
+                    msg = L(f"Fil public synchronisé ({res.get('count', 0)} événements).")
                 ok = True
             except Exception as e:
                 msg = str(e)
@@ -2338,17 +2339,17 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                     acc_txt = f"±{int(round(acc))} m"
                 place_txt = str(pos.get('place') or '')
                 if mode == 'weather':
-                    msg = f"Position basée sur votre ville météo ({place_txt or 'ville'}, {acc_txt})."
+                    msg = L(f"Position basée sur votre ville météo ({place_txt or 'ville'}, {acc_txt}).")
                 elif mode == 'ip':
-                    msg = f"Position approximative enregistrée ({place_txt or 'via IP'}, {acc_txt}, service IP)."
+                    msg = L(f"Position approximative enregistrée ({place_txt or 'via IP'}, {acc_txt}, service IP).")
                 else:
-                    msg = f"Position enregistrée localement ({acc_txt})."
+                    msg = L(f"Position enregistrée localement ({acc_txt}).")
             except Exception as e:
                 msg = str(e)
                 if mode == 'geoclue':
-                    msg += " Essayez « Ma ville météo », « Pays via IP » ou la saisie manuelle."
+                    msg += L(" Essayez « Ma ville météo », « Pays via IP » ou la saisie manuelle.")
                 elif mode == 'ip':
-                    msg += " Vous pouvez utiliser votre ville météo ou la saisie manuelle."
+                    msg += L(" Vous pouvez utiliser votre ville météo ou la saisie manuelle.")
 
             def done():
                 self._nostr_set_status('ads', ok, msg)
@@ -2369,15 +2370,15 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                 from core import nostr_listings as nl
                 nc, ident, keys = self._nostr_ctx()
                 if not keys.get('privhex') or not keys.get('pubhex'):
-                    raise RuntimeError('Aucune clé Nostr active')
+                    raise RuntimeError(L('Aucune clé Nostr active'))
                 res = nl.publish_listing(self.base_dir, keys['privhex'], keys['pubhex'], fields)
                 oks = [r for r in (res.get('results') or []) if r.get('ok')]
                 ok = bool(oks)
                 if ok:
-                    msg = f"Annonce publiée ({len(oks)} relais)."
+                    msg = L(f"Annonce publiée ({len(oks)} relais).")
                 else:
                     reasons = '; '.join(str(r.get('reason') or r.get('url')) for r in (res.get('results') or [])[:3])
-                    msg = "Échec de publication. " + (reasons or '')
+                    msg = L("Échec de publication. ") + (reasons or '')
             except Exception as e:
                 msg = str(e)
 
@@ -2400,10 +2401,10 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                 from core import nostr_listings as nl
                 nc, ident, keys = self._nostr_ctx()
                 if not keys.get('privhex') or not keys.get('pubhex'):
-                    raise RuntimeError('Aucune clé Nostr active')
+                    raise RuntimeError(L('Aucune clé Nostr active'))
                 listing = nl.get_listing(self.base_dir, keys['pubhex'], d)
                 if not listing:
-                    raise RuntimeError('Annonce introuvable localement (synchronisez d’abord).')
+                    raise RuntimeError(L('Annonce introuvable localement (synchronisez d’abord).'))
                 if action == 'delete':
                     res = nl.delete_listing(self.base_dir, keys['privhex'], keys['pubhex'], listing)
                 else:
@@ -2411,9 +2412,9 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                 oks = [r for r in (res.get('results') or []) if r.get('ok')]
                 ok = bool(oks)
                 if action == 'delete':
-                    msg = f"Annonce supprimée ({len(oks)} relais)." if ok else "Échec de la suppression."
+                    msg = L(f"Annonce supprimée ({len(oks)} relais).") if ok else L("Échec de la suppression.")
                 else:
-                    msg = ("Annonce marquée vendue." if status == 'sold' else "Annonce réactivée.") if ok else "Échec du changement de statut."
+                    msg = (L("Annonce marquée vendue.") if status == 'sold' else L("Annonce réactivée.")) if ok else L("Échec du changement de statut.")
             except Exception as e:
                 msg = str(e)
 
@@ -2448,16 +2449,16 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             except Exception:
                 npub = ''
 
-        dialog = Gtk.Dialog(title="Contact Nostr", transient_for=self, flags=0)
-        dialog.add_button("Annuler", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Enregistrer", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Contact Nostr"), transient_for=self, flags=0)
+        dialog.add_button(L("Annuler"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Enregistrer"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
         grid = Gtk.Grid(column_spacing=8, row_spacing=8)
         name_entry = Gtk.Entry()
         name_entry.set_text(preset)
-        name_entry.set_placeholder_text("Surnom (ex: Marcel le réparateur)")
+        name_entry.set_placeholder_text(L("Surnom (ex: Marcel le réparateur)"))
         npub_label = Gtk.Label(label=npub or pk)
         npub_label.set_selectable(True)
         try:
@@ -2470,14 +2471,14 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         scroller = Gtk.ScrolledWindow()
         scroller.set_min_content_height(110)
         scroller.add(note_view)
-        grid.attach(Gtk.Label(label="Compte"), 0, 0, 1, 1)
+        grid.attach(Gtk.Label(label=L("Compte")), 0, 0, 1, 1)
         grid.attach(npub_label, 1, 0, 1, 1)
-        grid.attach(Gtk.Label(label="Surnom"), 0, 1, 1, 1)
+        grid.attach(Gtk.Label(label=L("Surnom")), 0, 1, 1, 1)
         grid.attach(name_entry, 1, 1, 1, 1)
         box.pack_start(grid, False, False, 0)
-        box.pack_start(Gtk.Label(label="Note libre (pour vous souvenir qui c’est)"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Note libre (pour vous souvenir qui c’est)")), False, False, 0)
         box.pack_start(scroller, True, True, 0)
-        box.pack_start(Gtk.Label(label="Tout reste local. Le score de confiance se calcule depuis les données publiques."), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Tout reste local. Le score de confiance se calcule depuis les données publiques.")), False, False, 0)
         dialog.set_default_size(520, 360)
         dialog.show_all()
         resp = dialog.run()
@@ -2508,9 +2509,9 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                     ok += 1
                 except Exception as e:
                     errors.append(str(e))
-            msg = f"Scores recalculés ({ok} compte(s))."
+            msg = L(f"Scores recalculés ({ok} compte(s)).")
             if errors:
-                msg += f" {len(errors)} échec(s)."
+                msg += L(f" {len(errors)} échec(s).")
             tab = self.current_tab()
 
             def done():
@@ -2530,13 +2531,13 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             transient_for=self, flags=0,
             message_type=Gtk.MessageType.QUESTION,
             buttons=Gtk.ButtonsType.OK_CANCEL,
-            text="Localiser approximativement par adresse IP ?",
+            text=L("Localiser approximativement par adresse IP ?"),
         )
         dlg.format_secondary_text(
-            "Votre adresse IP sera envoyée à un service tiers (ipwho.is, puis ipinfo.io en secours) "
+            L("Votre adresse IP sera envoyée à un service tiers (ipwho.is, puis ipinfo.io en secours) "
             "pour obtenir une position approximative (pays / région).\n\n"
             "Vous pouvez aussi utiliser votre ville météo (pb://weather), la géolocalisation système, "
-            "ou saisir des coordonnées vous-même. La position obtenue reste stockée localement."
+            "ou saisir des coordonnées vous-même. La position obtenue reste stockée localement.")
         )
         resp = dlg.run()
         dlg.destroy()
@@ -2549,15 +2550,15 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             try:
                 nc, ident, keys = self._nostr_ctx()
                 if not keys.get('privhex') or not keys.get('pubhex'):
-                    raise RuntimeError('Aucune clé Nostr active')
+                    raise RuntimeError(L('Aucune clé Nostr active'))
                 res = nc.publish_forum_post(self.base_dir, keys['privhex'], keys['pubhex'], text, channel=channel or 'public', reply_to=reply_to, root_id=root_id, reply_pubkey=reply_pubkey)
                 oks = [r for r in (res.get('results') or []) if r.get('ok')]
                 if oks:
                     ok=True
-                    msg = f"Message publié ({len(oks)} relais)."
+                    msg = L(f"Message publié ({len(oks)} relais).")
                 else:
                     reasons = '; '.join(str(r.get('reason') or r.get('url')) for r in (res.get('results') or [])[:3])
-                    msg = "Échec de publication. " + (reasons or '')
+                    msg = L("Échec de publication. ") + (reasons or '')
             except Exception as e:
                 msg = str(e)
             def done():
@@ -2578,7 +2579,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             try:
                 nc, ident, keys = self._nostr_ctx()
                 if not keys.get('privhex') or not keys.get('pubhex'):
-                    raise RuntimeError('Aucune clé Nostr active')
+                    raise RuntimeError(L('Aucune clé Nostr active'))
                 if kind == 'article' and not reply_to:
                     res = nc.publish_article(self.base_dir, keys['privhex'], keys['pubhex'], title=title, summary=summary, content=text, image=image)
                 else:
@@ -2586,10 +2587,10 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                 oks = [r for r in (res.get('results') or []) if r.get('ok')]
                 ok = bool(oks)
                 if ok:
-                    msg = (f"Article publié ({len(oks)} relais)." if kind == 'article' and not reply_to else f"Message publié ({len(oks)} relais).")
+                    msg = (L(f"Article publié ({len(oks)} relais).") if kind == 'article' and not reply_to else L(f"Message publié ({len(oks)} relais)."))
                 else:
                     reasons = '; '.join(str(r.get('reason') or r.get('url')) for r in (res.get('results') or [])[:3])
-                    msg = "Échec de publication. " + (reasons or '')
+                    msg = L("Échec de publication. ") + (reasons or '')
             except Exception as e:
                 msg = str(e)
             def done():
@@ -2611,11 +2612,11 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             try:
                 nc, ident, keys = self._nostr_ctx()
                 if not keys.get('privhex') or not keys.get('pubhex'):
-                    raise RuntimeError('Aucune clé Nostr active')
+                    raise RuntimeError(L('Aucune clé Nostr active'))
                 res = nc.publish_reaction(self.base_dir, keys['privhex'], keys['pubhex'], event_id, target_pubkey, content=content)
                 oks = [r for r in (res.get('results') or []) if r.get('ok')]
                 ok = bool(oks)
-                msg = f"Réaction envoyée ({len(oks)} relais)." if ok else "Échec d'envoi de la réaction."
+                msg = L(f"Réaction envoyée ({len(oks)} relais).") if ok else L("Échec d'envoi de la réaction.")
             except Exception as e:
                 msg = str(e)
             def done():
@@ -2636,12 +2637,12 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             try:
                 nc, ident, keys = self._nostr_ctx()
                 if not keys.get('privhex') or not keys.get('pubhex'):
-                    raise RuntimeError('Aucune clé Nostr active')
+                    raise RuntimeError(L('Aucune clé Nostr active'))
                 target = nc.get_forum_event(self.base_dir, event_id) or {'id': event_id}
                 res = nc.publish_repost(self.base_dir, keys['privhex'], keys['pubhex'], target, channel=channel or 'public')
                 oks = [r for r in (res.get('results') or []) if r.get('ok')]
                 ok = bool(oks)
-                msg = f"Message republié ({len(oks)} relais)." if ok else "Échec de republication."
+                msg = L(f"Message republié ({len(oks)} relais).") if ok else L("Échec de republication.")
             except Exception as e:
                 msg = str(e)
             def done():
@@ -2662,7 +2663,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             try:
                 nc, ident, keys = self._nostr_ctx()
                 if not keys.get('privhex') or not keys.get('pubhex'):
-                    raise RuntimeError('Aucune clé Nostr active')
+                    raise RuntimeError(L('Aucune clé Nostr active'))
                 ident = self._active_identity()
                 lud16 = (getattr(ident, 'lud16', '') or '').strip()
                 meta = {}
@@ -2683,10 +2684,10 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                 oks = [r for r in (res.get('results') or []) if r.get('ok')]
                 ok = bool(oks)
                 if ok:
-                    msg = f"Profil Nostr publié ({len(oks)} relais)." + (" Adresse Lightning incluse." if lud16 else "")
+                    msg = L(f"Profil Nostr publié ({len(oks)} relais).") + (L(" Adresse Lightning incluse.") if lud16 else "")
                 else:
                     reasons = [str(r.get('reason') or '') for r in (res.get('results') or []) if r.get('reason')]
-                    msg = "Échec de publication du profil." + ((" " + reasons[0]) if reasons else "")
+                    msg = L("Échec de publication du profil.") + ((" " + reasons[0]) if reasons else "")
             except Exception as e:
                 msg = str(e)
             def done():
@@ -2736,7 +2737,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                     sub['name'] = name
                 vsub.add_subscription(self.base_dir, sub)
                 ok = True
-                msg = 'Abonnement ajouté : ' + (sub.get('name') or sub.get('url') or '')
+                msg = L('Abonnement ajouté : ') + (sub.get('name') or sub.get('url') or '')
             except Exception as e:
                 msg = str(e)
             def done():
@@ -2776,7 +2777,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                 targets = []
         if not targets:
             self._radio_fetching = False
-            self._message("Logos", "Aucun logo à rechercher. Ajoutez d’abord des radios aux favoris.")
+            self._message("Logos", L("Aucun logo à rechercher. Ajoutez d’abord des radios aux favoris."))
             return
 
         def work():
@@ -2809,7 +2810,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                     pass
                 if found == 0:
                     try:
-                        self._message("Logos", "Aucun logo trouvé pour ces radios.")
+                        self._message("Logos", L("Aucun logo trouvé pour ces radios."))
                     except Exception:
                         pass
                 return False
@@ -2821,7 +2822,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         from pathlib import Path as _P
         url = (url or '').strip()
         if not url:
-            self._message("Téléchargement", "Aucune adresse vidéo.")
+            self._message(L("Téléchargement"), L("Aucune adresse vidéo."))
             return
         fmt = 'mp3' if fmt == 'mp3' else 'mp4'
         default_dir = os.path.expanduser('~/Music' if fmt == 'mp3' else '~/Videos')
@@ -2831,7 +2832,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         if mine.name in ('music', 'videos'):
             default_dir = str(mine)
         chooser = Gtk.FileChooserDialog(
-            title=("Choisir le dossier pour le MP3" if fmt == 'mp3' else "Choisir le dossier pour le MP4"),
+            title=(L("Choisir le dossier pour le MP3") if fmt == 'mp3' else L("Choisir le dossier pour le MP4")),
             parent=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
         chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
         try:
@@ -2846,14 +2847,14 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
 
         def end(msg):
             self._dl_wait(-1)
-            self._message("Téléchargement", msg)
+            self._message(L("Téléchargement"), msg)
             return False
 
         def work():
             try:
                 from core.videos import download_media
                 res = download_media(url, fmt, folder)
-                msg = "Téléchargement terminé : " + str(res.get('path') or folder)
+                msg = L("Téléchargement terminé : ") + str(res.get('path') or folder)
             except Exception as e:
                 msg = str(e)
             GLib.idle_add(end, msg)
@@ -2878,7 +2879,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                 data = vsub.fetch_all_latest(self.base_dir, limit_per_channel=5, max_channels=30)
                 ok = not (data.get('errors')) or (data.get('count',0) > 0)
                 errs = data.get('errors') or []
-                msg = f"{data.get('count',0)} vidéo(s) récupérée(s) depuis {data.get('subs',0)} abonnement(s)."
+                msg = L(f"{data.get('count',0)} vidéo(s) récupérée(s) depuis {data.get('subs',0)} abonnement(s).")
                 if errs:
                     names = ', '.join(str((e or {}).get('name') or '?') for e in errs[:3])
                     msg += f" — {len(errs)} erreur(s): {names}."
@@ -2994,14 +2995,14 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         return ''
 
     def _nostr_scan_qr_dialog(self):
-        dialog = Gtk.FileChooserDialog(title="Scanner/importer un QR Nostr (image)", parent=self, action=Gtk.FileChooserAction.OPEN)
+        dialog = Gtk.FileChooserDialog(title=L("Scanner/importer un QR Nostr (image)"), parent=self, action=Gtk.FileChooserAction.OPEN)
         dialog.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
         try:
-            f = Gtk.FileFilter(); f.set_name("Images"); 
+            f = Gtk.FileFilter(); f.set_name(L("Images")); 
             for p in ["*.png","*.jpg","*.jpeg","*.webp","*.bmp"]:
                 f.add_pattern(p)
             dialog.add_filter(f)
-            allf = Gtk.FileFilter(); allf.set_name("Tous les fichiers"); allf.add_pattern("*"); dialog.add_filter(allf)
+            allf = Gtk.FileFilter(); allf.set_name(L("Tous les fichiers")); allf.add_pattern("*"); dialog.add_filter(allf)
         except Exception:
             pass
         resp = dialog.run()
@@ -3012,7 +3013,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         decoded = self._nostr_decode_qr_image(filename)
         if decoded:
             return decoded
-        self._message("QR Nostr", "Impossible de décoder ce QR automatiquement sur ce système (décodeur QR non installé).\n\nCopiez/collez plutôt le npub, nprofile ou la clé hex du contact.")
+        self._message("QR Nostr", L("Impossible de décoder ce QR automatiquement sur ce système (décodeur QR non installé).\n\nCopiez/collez plutôt le npub, nprofile ou la clé hex du contact."))
         return ''
 
     def _linkify_text(self, text: str, tag_base: str = 'pb://forums?channel=') -> str:
@@ -3051,7 +3052,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
 
     def _local_footer(self, lang=None) -> str:
         lang = normalize_lang(lang or getattr(self.settings, 'language', None) or 'fr')
-        text = "Créé par l'Espace Informatique de Vincennes : dépannage, formation, sites web"
+        text = L("Créé par l'Espace Informatique de Vincennes : dépannage, formation, sites web")
         if lang == "en":
             text = "Made by Espace Informatique de Vincennes: IT support, training, websites"
         donate = i18n_pick(lang, "Soutenir le projet", "Support the project")
@@ -3207,11 +3208,11 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
     def _active_nostr_keypair(self):
         ident = self._active_identity()
         if not ident:
-            raise RuntimeError('Aucune identité Nostr active')
+            raise RuntimeError(L('Aucune identité Nostr active'))
         from core.nostr_nip import ensure_nostr_keys
         from core.nostr import ensure_real_nostr_keys, save_identity_store, unlock_identity, upsert_identity
         if ident.nsec_locked and not unlock_identity(self.base_dir, ident):
-            raise RuntimeError('Clé Nostr verrouillée : déverrouillez le trousseau de la session.')
+            raise RuntimeError(L('Clé Nostr verrouillée : déverrouillez le trousseau de la session.'))
         changed = False
         try:
             changed = ensure_real_nostr_keys(ident)
@@ -3228,7 +3229,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             except Exception:
                 pass
         if not sk or not pk:
-            raise RuntimeError('Clé Nostr privée indisponible')
+            raise RuntimeError(L('Clé Nostr privée indisponible'))
         return ident, sk, pk
 
     def handle_videos_bridge(self, method: str, params: dict):
@@ -3252,7 +3253,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             page = int(params.get('page') or 1)
             provider = str(params.get('provider') or 'all')
             if not q:
-                return {"version": version, "ok": True, "items": [], "page": page, "note": "Requête vide."}
+                return {"version": version, "ok": True, "items": [], "page": page, "note": L("Requête vide.")}
             return pv.search_videos(q, page=page, limit=18, provider=provider)
         if method == 'video.detail':
             ref = params.get('ref') or {}
@@ -3300,15 +3301,15 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                 bits.append('DASH')
             return {"version": version, "ok": True, "support": {
                 "mp4": True, "hls": hls, "dash": dash,
-                "summary": "Lecture disponible : " + ', '.join(bits) + ".",
+                "summary": L("Lecture disponible : ") + ', '.join(bits) + ".",
             }}
         if method == 'video.providers':
             return {"version": version, "ok": True, "items": [
                 {"id": "youtube", "name": "YouTube (yt-dlp)", "enabled": True},
-                {"id": "crowdbunker", "name": "CrowdBunker (API locale/à la demande)", "enabled": True},
+                {"id": "crowdbunker", "name": L("CrowdBunker (API locale/à la demande)"), "enabled": True},
                 {"id": "peertube", "name": "PeerTube (SepiaSearch)", "enabled": True},
             ]}
-        raise RuntimeError('Méthode vidéo non supportée: ' + method)
+        raise RuntimeError(L('Méthode vidéo non supportée: ') + method)
 
     # ------------------------------------------------------------ NIP-07 : autorisations par site
     def _nip07_perm_path(self) -> Path:
@@ -3345,14 +3346,14 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             return True
         dlg = Gtk.MessageDialog(transient_for=self, flags=0, message_type=Gtk.MessageType.QUESTION,
                                 buttons=Gtk.ButtonsType.NONE,
-                                text=f"Le site « {site or 'inconnu'} » demande : {what}")
+                                text=L(f"Le site « {site or 'inconnu'} » demande : {what}"))
         dlg.format_secondary_text(
             (detail + "\n\n" if detail else "")
-            + "Votre clé privée ne quitte jamais Private Browser. Refusez si vous ne connaissez pas ce site.")
-        dlg.add_button("Refuser", Gtk.ResponseType.CANCEL)
-        dlg.add_button("Autoriser une fois", Gtk.ResponseType.OK)
+            + L("Votre clé privée ne quitte jamais Private Browser. Refusez si vous ne connaissez pas ce site."))
+        dlg.add_button(L("Refuser"), Gtk.ResponseType.CANCEL)
+        dlg.add_button(L("Autoriser une fois"), Gtk.ResponseType.OK)
         if allow_always:
-            dlg.add_button("Toujours pour ce site", Gtk.ResponseType.ACCEPT)
+            dlg.add_button(L("Toujours pour ce site"), Gtk.ResponseType.ACCEPT)
         dlg.set_default_response(Gtk.ResponseType.CANCEL)
         resp = dlg.run()
         dlg.destroy()
@@ -3389,40 +3390,40 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         site = self._nip07_site(tab)
         if is_anonymous(self.identity_store) and method in ('getPublicKey', 'signEvent', 'nip04.encrypt',
                                                             'nip04.decrypt', 'nip44.encrypt', 'nip44.decrypt'):
-            raise RuntimeError('Mode anonyme : aucun profil Nostr partagé')
+            raise RuntimeError(L('Mode anonyme : aucun profil Nostr partagé'))
         if method == 'getPublicKey':
             if not self._nip07_trusted_site(site) and not self._nip07_ask(
-                    site, "connaître votre identité Nostr (clé publique)",
-                    "Le site pourra reconnaître votre profil Nostr d'une visite à l'autre.",
+                    site, L("connaître votre identité Nostr (clé publique)"),
+                    L("Le site pourra reconnaître votre profil Nostr d'une visite à l'autre."),
                     allow_always=self._nip07_can_remember(site)):
-                raise RuntimeError('Refusé par l’utilisateur')
+                raise RuntimeError(L('Refusé par l’utilisateur'))
             ident, sk, pk = self._active_nostr_keypair()
             if not pk:
-                raise RuntimeError('Aucune identité Nostr configurée')
+                raise RuntimeError(L('Aucune identité Nostr configurée'))
             return pk
         if method == 'signEvent':
             ev = params.get('event') or {}
             if not isinstance(ev, dict):
-                raise RuntimeError('Événement Nostr invalide')
+                raise RuntimeError(L('Événement Nostr invalide'))
             try:
                 kind = int(ev.get('kind'))
             except Exception:
-                raise RuntimeError('Événement Nostr invalide (kind)')
+                raise RuntimeError(L('Événement Nostr invalide (kind)'))
             sensitive = kind in NIP07_ALWAYS_CONFIRM_KINDS
             # Pages internes : signature directe (l'utilisateur agit dans le navigateur lui-même),
             # sauf actions sensibles. Tout site web : confirmation.
             if site != 'pb' or sensitive:
                 content = str(ev.get('content') or '')
                 excerpt = content[:400] + ('…' if len(content) > 400 else '')
-                labels = {0: 'modifier votre profil Nostr', 1: 'publier une note en votre nom',
-                          3: 'remplacer votre liste d’abonnements', 4: 'envoyer un message privé',
-                          5: 'supprimer des publications', 7: 'réagir à une publication',
-                          10002: 'modifier votre liste de relais', 9734: 'préparer un zap (paiement)',
+                labels = {0: L('modifier votre profil Nostr'), 1: L('publier une note en votre nom'),
+                          3: L('remplacer votre liste d’abonnements'), 4: L('envoyer un message privé'),
+                          5: L('supprimer des publications'), 7: L('réagir à une publication'),
+                          10002: L('modifier votre liste de relais'), 9734: L('préparer un zap (paiement)'),
                           22242: 'vous connecter (authentification relais)'}
-                what = 'signer en votre nom : ' + labels.get(kind, f'un événement de type {kind}')
-                if not self._nip07_ask(site, what, ('Contenu : ' + excerpt) if excerpt else '',
+                what = L('signer en votre nom : ') + labels.get(kind, f'un événement de type {kind}')
+                if not self._nip07_ask(site, what, (L('Contenu : ') + excerpt) if excerpt else '',
                                        allow_always=not sensitive and self._nip07_can_remember(site, ev)):
-                    raise RuntimeError('Signature refusée par l’utilisateur')
+                    raise RuntimeError(L('Signature refusée par l’utilisateur'))
             ident, sk, pk = self._active_nostr_keypair()
             # Never trust remote pubkey
             ev['pubkey'] = pk
@@ -3430,10 +3431,10 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             signed = sign_event(ev, sk, pk)
             return signed
         if method == 'nip04.encrypt':
-            raise RuntimeError('nip04.encrypt non implémenté')
+            raise RuntimeError(L('nip04.encrypt non implémenté'))
         if method == 'nip04.decrypt':
-            raise RuntimeError('nip04.decrypt non implémenté')
-        raise RuntimeError('Méthode Nostr non supportée: ' + method)
+            raise RuntimeError(L('nip04.decrypt non implémenté'))
+        raise RuntimeError(L('Méthode Nostr non supportée: ') + method)
 
     def _active_identity(self):
         ident = get_active_identity(self.identity_store)
@@ -3445,11 +3446,11 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         """(texte du bouton, nom pour les lecteurs d'écran / infobulle)."""
         store = self.identity_store
         if is_anonymous(store) or not store.identities:
-            return "🕶", "Profil Nostr : anonyme (aucune clé exposée)"
+            return "🕶", L("Profil Nostr : anonyme (aucune clé exposée)")
         ident = get_active_identity(store)
-        name = ((ident.label if ident else "") or "Profil").strip()
+        name = ((ident.label if ident else "") or L("Profil")).strip()
         short = name if len(name) <= 14 else name[:13] + "…"
-        return f"👤 {short}", f"Profil Nostr : {name}"
+        return f"👤 {short}", L(f"Profil Nostr : {name}")
 
     def _refresh_profile_button(self) -> None:
         btn = getattr(self, 'profile_btn', None)
@@ -3458,7 +3459,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         text, name = self._profile_button_state()
         try:
             btn.set_label(text)
-            btn.set_tooltip_text(name + " — cliquer pour changer")
+            btn.set_tooltip_text(name + L(" — cliquer pour changer"))
             self._a11y_name(btn, name)
         except Exception:
             pass
@@ -3480,13 +3481,13 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             short = (npub[:12] + "…" + npub[-4:]) if len(npub) > 20 else npub
             mark = "✓ " if current is not None and ident.id == current.id else "    "
             add(f"{mark}{ident.label or 'Profil'}  ({short})", lambda i=ident.id: self._set_nostr_profile(i))
-        add(("✓ " if anon else "    ") + "🕶 Anonyme : aucun profil, aucune clé exposée",
+        add(("✓ " if anon else "    ") + L("🕶 Anonyme : aucun profil, aucune clé exposée"),
             lambda: self._set_nostr_profile(ANON_ID))
         sep = Gtk.SeparatorMenuItem()
         sep.show()
         menu.append(sep)
-        add("Créer ou importer un profil…", lambda: self.open_url_in_new_tab('pb://welcome'))
-        add("Gérer les identités…", self._show_identities_dialog)
+        add(L("Créer ou importer un profil…"), lambda: self.open_url_in_new_tab('pb://welcome'))
+        add(L("Gérer les identités…"), self._show_identities_dialog)
         _popup_menu(menu, button)
 
     def _set_nostr_profile(self, ident_id: str) -> None:
@@ -3705,32 +3706,32 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         vbox.pack_start(toolbar, False, False, 0)
 
         back_btn = Gtk.Button.new_from_icon_name("go-previous-symbolic", Gtk.IconSize.BUTTON)
-        back_btn.set_tooltip_text("Page précédente (Alt+←)")
-        back_btn.get_accessible().set_name("Page précédente")
+        back_btn.set_tooltip_text(L("Page précédente (Alt+←)"))
+        back_btn.get_accessible().set_name(L("Page précédente"))
         back_btn.connect("clicked", self._go_back)
         toolbar.pack_start(back_btn, False, False, 0)
 
         fwd_btn = Gtk.Button.new_from_icon_name("go-next-symbolic", Gtk.IconSize.BUTTON)
-        fwd_btn.set_tooltip_text("Page suivante (Alt+→)")
-        fwd_btn.get_accessible().set_name("Page suivante")
+        fwd_btn.set_tooltip_text(L("Page suivante (Alt+→)"))
+        fwd_btn.get_accessible().set_name(L("Page suivante"))
         fwd_btn.connect("clicked", lambda *_: self.current_webview().go_forward())
         toolbar.pack_start(fwd_btn, False, False, 0)
 
         reload_btn = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
-        reload_btn.set_tooltip_text("Recharger (F5)")
-        reload_btn.get_accessible().set_name("Recharger")
+        reload_btn.set_tooltip_text(L("Recharger (F5)"))
+        reload_btn.get_accessible().set_name(L("Recharger"))
         reload_btn.connect("clicked", lambda *_: self.current_webview().reload())
         toolbar.pack_start(reload_btn, False, False, 0)
 
         home_btn = Gtk.Button.new_from_icon_name("go-home-symbolic", Gtk.IconSize.BUTTON)
-        home_btn.set_tooltip_text("Accueil (Alt+Début)")
-        home_btn.get_accessible().set_name("Accueil")
+        home_btn.set_tooltip_text(L("Accueil (Alt+Début)"))
+        home_btn.get_accessible().set_name(L("Accueil"))
         home_btn.connect("clicked", lambda *_: self.open_url(self.settings.home_url or "pb://home"))
         toolbar.pack_start(home_btn, False, False, 0)
 
         self.shield_btn = Gtk.Button(label="🛡 0")
-        self.shield_btn.set_tooltip_text("Protections de ce site")
-        self._a11y_name(self.shield_btn, "Protections de ce site, 0 élément bloqué")
+        self.shield_btn.set_tooltip_text(L("Protections de ce site"))
+        self._a11y_name(self.shield_btn, L("Protections de ce site, 0 élément bloqué"))
         self.shield_btn.connect("clicked", self._show_site_menu)
         toolbar.pack_start(self.shield_btn, False, False, 0)
 
@@ -3741,7 +3742,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         self._refresh_profile_button()
 
         self.yt_alt_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        self.yt_alt_label = Gtk.Label(label="Vidéo:")
+        self.yt_alt_label = Gtk.Label(label=L("Vidéo:"))
         self.yt_alt_box.pack_start(self.yt_alt_label, False, False, 2)
         self.yt_alt_buttons_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.yt_alt_box.pack_start(self.yt_alt_buttons_box, False, False, 0)
@@ -3750,14 +3751,14 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         self.yt_alt_box.hide()
 
         self.url_entry = Gtk.Entry()
-        self.url_entry.set_placeholder_text("Rechercher ou saisir une adresse")
-        self._a11y_name(self.url_entry, "Barre d'adresse")
+        self.url_entry.set_placeholder_text(L("Rechercher ou saisir une adresse"))
+        self._a11y_name(self.url_entry, L("Barre d'adresse"))
         self.url_entry.connect("activate", self._on_url_activate)
         self.url_entry.connect("key-press-event", self._on_url_entry_key)
         stop_btn = Gtk.Button.new_from_icon_name("process-stop-symbolic", Gtk.IconSize.BUTTON)
-        stop_btn.set_tooltip_text("Arrêter le chargement")
+        stop_btn.set_tooltip_text(L("Arrêter le chargement"))
         try:
-            stop_btn.get_accessible().set_name("Arrêter le chargement")
+            stop_btn.get_accessible().set_name(L("Arrêter le chargement"))
         except Exception:
             pass
         stop_btn.connect("clicked", self._stop_loading)
@@ -3767,9 +3768,9 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         toolbar.pack_start(self.url_entry, True, True, 0)
 
         new_tab_btn = Gtk.Button.new_from_icon_name("tab-new-symbolic", Gtk.IconSize.BUTTON)
-        new_tab_btn.set_tooltip_text("Nouvel onglet (Ctrl+T)")
+        new_tab_btn.set_tooltip_text(L("Nouvel onglet (Ctrl+T)"))
         try:
-            new_tab_btn.get_accessible().set_name("Nouvel onglet")
+            new_tab_btn.get_accessible().set_name(L("Nouvel onglet"))
         except Exception:
             pass
         new_tab_btn.connect("clicked", lambda *_: self.new_tab(self.settings.home_url))
@@ -3777,40 +3778,40 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
 
         # Visible seulement sur la page d'une vidéo.
         self.transcript_btn = Gtk.Button(label="📝")
-        self.transcript_btn.set_tooltip_text("Enregistrer la transcription de la vidéo")
-        self._a11y_name(self.transcript_btn, "Enregistrer la transcription de la vidéo")
+        self.transcript_btn.set_tooltip_text(L("Enregistrer la transcription de la vidéo"))
+        self._a11y_name(self.transcript_btn, L("Enregistrer la transcription de la vidéo"))
         self.transcript_btn.connect("clicked", lambda *_: self.save_transcript())
         self.transcript_btn.set_no_show_all(True)
         toolbar.pack_start(self.transcript_btn, False, False, 0)
 
         self.dl_btn = Gtk.Button(label="⬇")
-        self.dl_btn.set_tooltip_text("Télécharger : vidéo, musique, images, texte, page ; liste des téléchargements")
-        self._a11y_name(self.dl_btn, "Téléchargements")
+        self.dl_btn.set_tooltip_text(L("Télécharger : vidéo, musique, images, texte, page ; liste des téléchargements"))
+        self._a11y_name(self.dl_btn, L("Téléchargements"))
         self.dl_btn.connect("clicked", lambda b: self._show_download_menu(b))
         toolbar.pack_start(self.dl_btn, False, False, 0)
 
         priv_btn = Gtk.Button.new_from_icon_name("security-high-symbolic", Gtk.IconSize.BUTTON)
-        priv_btn.set_tooltip_text("Nouvel onglet privé (Ctrl+Maj+P)")
+        priv_btn.set_tooltip_text(L("Nouvel onglet privé (Ctrl+Maj+P)"))
         try:
-            priv_btn.get_accessible().set_name("Nouvel onglet privé")
+            priv_btn.get_accessible().set_name(L("Nouvel onglet privé"))
         except Exception:
             pass
         priv_btn.connect("clicked", lambda *_: self.new_tab(self.settings.home_url, private=True))
         toolbar.pack_start(priv_btn, False, False, 0)
 
         bm_btn = Gtk.Button(label="★")
-        bm_btn.set_tooltip_text("Afficher/masquer les favoris (Ctrl+B)")
+        bm_btn.set_tooltip_text(L("Afficher/masquer les favoris (Ctrl+B)"))
         try:
-            bm_btn.get_accessible().set_name("Afficher ou masquer les favoris")
+            bm_btn.get_accessible().set_name(L("Afficher ou masquer les favoris"))
         except Exception:
             pass
         bm_btn.connect("clicked", lambda *_: self._toggle_bookmarks_sidebar())
         toolbar.pack_start(bm_btn, False, False, 0)
 
         menu_btn = Gtk.Button.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON)
-        menu_btn.set_tooltip_text("Menu (Alt ou F10)")
+        menu_btn.set_tooltip_text(L("Menu (Alt ou F10)"))
         try:
-            menu_btn.get_accessible().set_name("Menu principal")
+            menu_btn.get_accessible().set_name(L("Menu principal"))
         except Exception:
             pass
         menu_btn.connect("clicked", self._show_menu)
@@ -3818,9 +3819,9 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         toolbar.pack_start(menu_btn, False, False, 0)
 
         fs_btn = Gtk.Button.new_from_icon_name("view-fullscreen-symbolic", Gtk.IconSize.BUTTON)
-        fs_btn.set_tooltip_text("Plein écran (F11) — utile pour les jeux")
+        fs_btn.set_tooltip_text(L("Plein écran (F11) — utile pour les jeux"))
         try:
-            fs_btn.get_accessible().set_name("Plein écran")
+            fs_btn.get_accessible().set_name(L("Plein écran"))
         except Exception:
             pass
         fs_btn.connect("clicked", lambda *_: self.set_game_fullscreen(not self._fs_mode))
@@ -3838,11 +3839,11 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
 
         side_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         sidebar.pack_start(side_header, False, False, 0)
-        self.side_tabs_btn = Gtk.ToggleButton(label="Onglets")
-        self.side_bm_btn = Gtk.ToggleButton(label="Favoris")
+        self.side_tabs_btn = Gtk.ToggleButton(label=L("Onglets"))
+        self.side_bm_btn = Gtk.ToggleButton(label=L("Favoris"))
         self.side_ai_btn = Gtk.ToggleButton(label="IA")
-        self.side_ai_btn.set_tooltip_text("Carnet IA : questions, résumés, quiz (Ctrl+Maj+I)")
-        self._a11y_name(self.side_ai_btn, "Carnet IA")
+        self.side_ai_btn.set_tooltip_text(L("Carnet IA : questions, résumés, quiz (Ctrl+Maj+I)"))
+        self._a11y_name(self.side_ai_btn, L("Carnet IA"))
         try:
             self.side_tabs_btn.set_name("pb-side-tabs")
             self.side_bm_btn.set_name("pb-side-bookmarks")
@@ -3868,7 +3869,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         self.tab_list = Gtk.TreeView(model=self.tab_store)
         self.tab_list.set_headers_visible(False)
         self.tab_list.set_name("pb-tab-list")
-        self._a11y_name(self.tab_list, "Onglets ouverts")
+        self._a11y_name(self.tab_list, L("Onglets ouverts"))
         renderer = Gtk.CellRendererText()
         renderer.set_property("ellipsize", 3)
         col = Gtk.TreeViewColumn("Tab")
@@ -3906,14 +3907,14 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         tab_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         tabs_box.pack_start(tab_btns, False, False, 0)
         side_new = Gtk.Button(label="+")
-        side_new.set_tooltip_text("Nouvel onglet (Ctrl+T)")
+        side_new.set_tooltip_text(L("Nouvel onglet (Ctrl+T)"))
         side_new.set_size_request(-1, 38)
         try:
             side_new.get_style_context().add_class("sidebar-newtab")
         except Exception:
             pass
         try:
-            side_new.get_accessible().set_name("Nouvel onglet")
+            side_new.get_accessible().set_name(L("Nouvel onglet"))
         except Exception:
             pass
         side_new.connect("clicked", lambda *_: self.new_tab(self.settings.home_url))
@@ -3926,10 +3927,10 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         self.bm_store = Gtk.TreeStore(str, str, str, str, GdkPixbuf.Pixbuf)  # …, icône
         self.bm_tree = Gtk.TreeView(model=self.bm_store)
         self.bm_tree.set_headers_visible(False)
-        self._a11y_name(self.bm_tree, "Favoris")
+        self._a11y_name(self.bm_tree, L("Favoris"))
         renderer2 = Gtk.CellRendererText()
         renderer2.set_property("ellipsize", 3)
-        col2 = Gtk.TreeViewColumn("Favori")
+        col2 = Gtk.TreeViewColumn(L("Favori"))
         icon_r2 = Gtk.CellRendererPixbuf()
         icon_r2.set_padding(4, 0)
         col2.pack_start(icon_r2, False)
@@ -3949,20 +3950,20 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         bm_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         bm_box.pack_start(bm_btns, False, False, 0)
         for label, tip, cb in [
-            ("＋", "Ajouter la page actuelle (dans le dossier ou le projet choisi)", self._add_bookmark_here),
-            ("✎", "Modifier le favori (F2)", self._edit_selected_bookmark),
-            ("🗑", "Supprimer le favori (Suppr)", self._delete_selected_bookmark),
-            ("↑", "Monter le favori", lambda *_: self._move_selected_bookmark(-1)),
-            ("↓", "Descendre le favori", lambda *_: self._move_selected_bookmark(1)),
-            ("📁", "Dossier / classer", self._new_bookmark_folder),
+            ("＋", L("Ajouter la page actuelle (dans le dossier ou le projet choisi)"), self._add_bookmark_here),
+            ("✎", L("Modifier le favori (F2)"), self._edit_selected_bookmark),
+            ("🗑", L("Supprimer le favori (Suppr)"), self._delete_selected_bookmark),
+            ("↑", L("Monter le favori"), lambda *_: self._move_selected_bookmark(-1)),
+            ("↓", L("Descendre le favori"), lambda *_: self._move_selected_bookmark(1)),
+            ("📁", L("Dossier / classer"), self._new_bookmark_folder),
         ]:
             b = Gtk.Button(label=label)
             b.set_tooltip_text(tip)
             self._a11y_name(b, tip)
             b.connect("clicked", cb)
             bm_btns.pack_start(b, True, True, 0)
-        bm_close = Gtk.Button(label="Fermer favoris")
-        bm_close.set_tooltip_text("Fermer les favoris et revenir aux onglets")
+        bm_close = Gtk.Button(label=L("Fermer favoris"))
+        bm_close.set_tooltip_text(L("Fermer les favoris et revenir aux onglets"))
         bm_close.connect("clicked", lambda *_: self._set_sidebar_mode("tabs"))
         bm_box.pack_start(bm_close, False, False, 0)
 
@@ -3974,16 +3975,16 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         mail_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         mail_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         mail_box.pack_start(mail_hdr, False, False, 0)
-        self.mail_sidebar_label = Gtk.Label(label="Dossiers mail", xalign=0)
+        self.mail_sidebar_label = Gtk.Label(label=L("Dossiers mail"), xalign=0)
         mail_hdr.pack_start(self.mail_sidebar_label, True, True, 0)
         mail_refresh = Gtk.Button(label="↻")
-        mail_refresh.set_tooltip_text("Rafraîchir les dossiers")
-        self._a11y_name(mail_refresh, "Rafraîchir les dossiers mail")
+        mail_refresh.set_tooltip_text(L("Rafraîchir les dossiers"))
+        self._a11y_name(mail_refresh, L("Rafraîchir les dossiers mail"))
         mail_refresh.connect("clicked", lambda *_: self._mail_refresh_folders_async())
         mail_hdr.pack_start(mail_refresh, False, False, 0)
         self.mail_folder_listbox = Gtk.ListBox()
         self.mail_folder_listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
-        self._a11y_name(self.mail_folder_listbox, "Dossiers mail")
+        self._a11y_name(self.mail_folder_listbox, L("Dossiers mail"))
         self.mail_folder_listbox.connect("row-activated", self._on_mail_folder_activated)
         mail_scroll = Gtk.ScrolledWindow()
         mail_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -4008,8 +4009,8 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         self.fs_exit_revealer.set_valign(Gtk.Align.START)
         self.fs_exit_revealer.set_margin_top(10)
         self.fs_exit_revealer.set_margin_end(14)
-        fs_exit_btn = Gtk.Button(label="✕ Quitter le plein écran (F11)")
-        fs_exit_btn.set_tooltip_text("Revenir à l'affichage normal")
+        fs_exit_btn = Gtk.Button(label=L("✕ Quitter le plein écran (F11)"))
+        fs_exit_btn.set_tooltip_text(L("Revenir à l'affichage normal"))
         fs_exit_btn.connect("clicked", lambda *_: self.set_game_fullscreen(False))
         self.fs_exit_revealer.add(fs_exit_btn)
         self.content_overlay.add_overlay(self.fs_exit_revealer)
@@ -4032,7 +4033,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         main_h.pack_start(self.content_overlay, True, True, 0)
         self._refresh_sidebar()
 
-        self.status = Gtk.Label(label="Prêt")
+        self.status = Gtk.Label(label=L("Prêt"))
         self.status.set_selectable(True)     # lisible au clavier (Tab) par les lecteurs d'écran
         self.status.set_can_focus(False)
         self.status.set_xalign(0)
@@ -4058,13 +4059,13 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         self.loading_revealer.add(loading_box)
         vbox.pack_start(self.loading_revealer, False, False, 0)
         self._loading_msgs = [
-            ("🐢", "Ça arrive, on charge la page..."),
-            ("🚀", "Décollage en cours..."),
-            ("🦆", "La page traverse le réseau..."),
-            ("☕", "Petite pause café pendant le chargement..."),
-            ("🛸", "Contact avec le serveur..."),
-            ("🐇", "On fonce récupérer la page..."),
-            ("🎈", "Presque là..."),
+            ("🐢", L("Ça arrive, on charge la page...")),
+            ("🚀", L("Décollage en cours...")),
+            ("🦆", L("La page traverse le réseau...")),
+            ("☕", L("Petite pause café pendant le chargement...")),
+            ("🛸", L("Contact avec le serveur...")),
+            ("🐇", L("On fonce récupérer la page...")),
+            ("🎈", L("Presque là...")),
         ]
         self._loading_msg_index = 0
         self._loading_timer_id = None
@@ -4220,7 +4221,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         self._show_menu(getattr(self, 'menu_btn', None))
 
     def _show_shortcuts(self):
-        self._message("Raccourcis clavier", a11y.shortcuts_text())
+        self._message(L("Raccourcis clavier"), a11y.shortcuts_text())
 
     def _on_window_key_press(self, _win, event):
         key = event.keyval
@@ -4299,7 +4300,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
     def _update_window_title(self):
         tab = self.current_tab()
         title = (tab.title or '').strip() if tab else ''
-        prefix = 'Onglet privé — ' if (tab and tab.private) else ''
+        prefix = L('Onglet privé — ') if (tab and tab.private) else ''
         try:
             if title == 'Private Browser':
                 title = ''
@@ -4360,7 +4361,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
     def new_tab(self, url: str, private: bool = False, background: bool = False, context=None, opener=None):
         tab = BrowserTab(self, private=private, context=context, opener=opener)
         tab.scrolled._pb_tab = tab
-        label = Gtk.Label(label=("🔒 Private Tab" if private else "New Tab"))
+        label = Gtk.Label(label=(L("🔒 Private Tab") if private else "New Tab"))
         idx = self.notebook.append_page(tab.scrolled, label)
         self.notebook.show_all()
         if not background:
@@ -4494,7 +4495,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
     def _dl_button_update(self, active) -> None:
         self.dl_btn.set_label(self._dl_button_text(active))
         n = len(active) + getattr(self, '_dl_waiting', 0)
-        name = 'Téléchargements' + (f', {n} en cours' if n else '')
+        name = L('Téléchargements') + (f', {n} en cours' if n else '')
         if name != getattr(self, '_dl_name', ''):       # le nom lu par Orca ne change pas à chaque tour du cercle
             self._dl_name = name
             self._a11y_name(self.dl_btn, name)
@@ -4510,7 +4511,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         self.web_context.download_uri(url)
 
     def _dl_ask_path(self, name: str, private: bool = False):
-        chooser = Gtk.FileChooserDialog(title="Enregistrer le fichier", parent=self, action=Gtk.FileChooserAction.SAVE)
+        chooser = Gtk.FileChooserDialog(title=L("Enregistrer le fichier"), parent=self, action=Gtk.FileChooserAction.SAVE)
         chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
         chooser.set_do_overwrite_confirmation(True)
         chooser.set_current_folder(str(self.download_folder(name, private)))
@@ -4730,9 +4731,9 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         host = host or "-"
         try:
             self.shield_btn.set_label(f"🛡 {tab.blocked_requests}")
-            self.shield_btn.set_tooltip_text(f"Bloqués sur cet onglet : {tab.blocked_requests}. Cliquer pour les réglages du site.")
+            self.shield_btn.set_tooltip_text(L(f"Bloqués sur cet onglet : {tab.blocked_requests}. Cliquer pour les réglages du site."))
             n = tab.blocked_requests
-            self._a11y_name(self.shield_btn, f"Protections de ce site, {n} élément{'s' if n > 1 else ''} bloqué{'s' if n > 1 else ''}")
+            self._a11y_name(self.shield_btn, L(f"Protections de ce site, {n} élément{'s' if n > 1 else ''} bloqué{'s' if n > 1 else ''}"))
         except Exception:
             pass
         self._update_window_title()
@@ -4762,115 +4763,115 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             return sub
 
         # Fichier
-        m_file = add_submenu(menu, "Fichier")
-        add_item(m_file, "Nouvel onglet", lambda: self.new_tab(self.settings.home_url))
-        add_item(m_file, "Nouvel onglet privé", lambda: self.new_tab(self.settings.home_url, private=True))
-        add_item(m_file, "Ouvrir l'accueil (favoris)", lambda: self.open_url('pb://home'))
-        add_item(m_file, "Imprimer...", self._print_page)
-        add_item(m_file, "Exporter en PDF...", self._export_page_pdf)
-        add_item(m_file, "Enregistrer la page (snapshot MHTML)...", self._save_page_snapshot)
-        add_item(m_file, "Enregistrer la transcription de la vidéo...", self.save_transcript)
-        add_item(m_file, "Télécharger la vidéo, la musique, les images ou le texte...", self.save_social)
-        add_item(m_file, "Partager sur Nostr (nouvelle note)...", self._share_page_nostr)
-        add_item(m_file, "Fermer l'onglet", self._close_current_tab)
-        add_item(m_file, "Quitter", self._quit)
+        m_file = add_submenu(menu, L("Fichier"))
+        add_item(m_file, L("Nouvel onglet"), lambda: self.new_tab(self.settings.home_url))
+        add_item(m_file, L("Nouvel onglet privé"), lambda: self.new_tab(self.settings.home_url, private=True))
+        add_item(m_file, L("Ouvrir l'accueil (favoris)"), lambda: self.open_url('pb://home'))
+        add_item(m_file, L("Imprimer..."), self._print_page)
+        add_item(m_file, L("Exporter en PDF..."), self._export_page_pdf)
+        add_item(m_file, L("Enregistrer la page (snapshot MHTML)..."), self._save_page_snapshot)
+        add_item(m_file, L("Enregistrer la transcription de la vidéo..."), self.save_transcript)
+        add_item(m_file, L("Télécharger la vidéo, la musique, les images ou le texte..."), self.save_social)
+        add_item(m_file, L("Partager sur Nostr (nouvelle note)..."), self._share_page_nostr)
+        add_item(m_file, L("Fermer l'onglet"), self._close_current_tab)
+        add_item(m_file, L("Quitter"), self._quit)
 
         # Édition
-        m_edit = add_submenu(menu, "Édition")
-        add_item(m_edit, "Copier l'URL de la page", self._copy_current_url)
-        add_item(m_edit, "Partager la page sur Nostr...", self._share_page_nostr)
-        add_item(m_edit, "Définir la page actuelle comme accueil", self._set_home_current)
+        m_edit = add_submenu(menu, L("Édition"))
+        add_item(m_edit, L("Copier l'URL de la page"), self._copy_current_url)
+        add_item(m_edit, L("Partager la page sur Nostr..."), self._share_page_nostr)
+        add_item(m_edit, L("Définir la page actuelle comme accueil"), self._set_home_current)
 
         # Affichage
-        m_view = add_submenu(menu, "Affichage")
-        add_item(m_view, "Recharger la page", lambda: self.current_webview().reload())
-        add_item(m_view, "Aller à l'accueil", lambda: self.open_url(self.settings.home_url))
-        add_item(m_view, "Page actualités (RSS)", lambda: self.open_url('pb://news'))
-        add_item(m_view, "Page météo", lambda: self.open_url('pb://weather'))
-        add_item(m_view, "Mes fichiers : liens, projets, recherche (Ctrl+Maj+E)", lambda: self.open_url('pb://files'))
-        add_item(m_view, "Carnet IA : questions, résumés, quiz, podcast (Ctrl+Maj+I)", lambda: self.toggle_ask(True))
-        add_item(m_view, "Atelier : créer un cours, un podcast ou un plan avec l’IA", lambda: self.open_url('pb://studio'))
-        add_item(m_view, "Livres : chercher, lire, écouter (Ctrl+Maj+B)", lambda: self.open_url('pb://books'))
-        add_item(m_view, "Images : albums, étiquettes, diaporama", lambda: self.open_url('pb://images'))
-        add_item(m_view, "Page musique (radios)", lambda: self.open_url('pb://music'))
-        add_item(m_view, "Page jeux (Play)", lambda: self.open_url('pb://play'))
-        add_item(m_view, "Page messagerie (Mail)", lambda: self.open_url('pb://mail'))
-        add_item(m_view, "DM Nostr (messages privés)", lambda: self.open_url('pb://dm'))
-        add_item(m_view, "Forums Nostr (publics)", lambda: self.open_url('pb://forums'))
-        add_item(m_view, "Fil public Nostr (notes, articles, abonnements)", lambda: self.open_url('pb://feed'))
-        add_item(m_view, "Petites annonces Nostr (NIP-99)", lambda: self.open_url('pb://ads'))
-        add_item(m_view, "Contacts (notes + score de confiance)", lambda: self.open_url('pb://contacts'))
-        add_item(m_view, "Mots de passe (importer, exporter)", lambda: self.open_url('pb://passwords'))
-        add_item(m_view, "Téléchargements (Ctrl+J)", self._show_downloads)
-        add_item(m_view, "Soutenir le projet", lambda: self.open_url('pb://donate'))
-        add_item(m_view, "Vidéos (pb://videos, expérimental)", lambda: self.open_url('pb://videos'))
-        add_item(m_view, "TV en direct (pb://tv)", lambda: self.open_url('pb://tv'))
-        add_item(m_view, "Plein écran (F11)", lambda: self.set_game_fullscreen(not self._fs_mode))
-        add_item(m_view, "Zoom avant (Ctrl+)", lambda: self._adjust_zoom(0.1))
-        add_item(m_view, "Zoom arrière (Ctrl-)", lambda: self._adjust_zoom(-0.1))
-        add_item(m_view, "Zoom par défaut (Ctrl+0)", lambda: self._reset_zoom())
-        add_item(m_view, "Taille du texte, zoom et contraste...", self._readability_dialog)
+        m_view = add_submenu(menu, L("Affichage"))
+        add_item(m_view, L("Recharger la page"), lambda: self.current_webview().reload())
+        add_item(m_view, L("Aller à l'accueil"), lambda: self.open_url(self.settings.home_url))
+        add_item(m_view, L("Page actualités (RSS)"), lambda: self.open_url('pb://news'))
+        add_item(m_view, L("Page météo"), lambda: self.open_url('pb://weather'))
+        add_item(m_view, L("Mes fichiers : liens, projets, recherche (Ctrl+Maj+E)"), lambda: self.open_url('pb://files'))
+        add_item(m_view, L("Carnet IA : questions, résumés, quiz, podcast (Ctrl+Maj+I)"), lambda: self.toggle_ask(True))
+        add_item(m_view, L("Atelier : créer un cours, un podcast ou un plan avec l’IA"), lambda: self.open_url('pb://studio'))
+        add_item(m_view, L("Livres : chercher, lire, écouter (Ctrl+Maj+B)"), lambda: self.open_url('pb://books'))
+        add_item(m_view, L("Images : albums, étiquettes, diaporama"), lambda: self.open_url('pb://images'))
+        add_item(m_view, L("Page musique (radios)"), lambda: self.open_url('pb://music'))
+        add_item(m_view, L("Page jeux (Play)"), lambda: self.open_url('pb://play'))
+        add_item(m_view, L("Page messagerie (Mail)"), lambda: self.open_url('pb://mail'))
+        add_item(m_view, L("DM Nostr (messages privés)"), lambda: self.open_url('pb://dm'))
+        add_item(m_view, L("Forums Nostr (publics)"), lambda: self.open_url('pb://forums'))
+        add_item(m_view, L("Fil public Nostr (notes, articles, abonnements)"), lambda: self.open_url('pb://feed'))
+        add_item(m_view, L("Petites annonces Nostr (NIP-99)"), lambda: self.open_url('pb://ads'))
+        add_item(m_view, L("Contacts (notes + score de confiance)"), lambda: self.open_url('pb://contacts'))
+        add_item(m_view, L("Mots de passe (importer, exporter)"), lambda: self.open_url('pb://passwords'))
+        add_item(m_view, L("Téléchargements (Ctrl+J)"), self._show_downloads)
+        add_item(m_view, L("Soutenir le projet"), lambda: self.open_url('pb://donate'))
+        add_item(m_view, L("Vidéos (pb://videos, expérimental)"), lambda: self.open_url('pb://videos'))
+        add_item(m_view, L("TV en direct (pb://tv)"), lambda: self.open_url('pb://tv'))
+        add_item(m_view, L("Plein écran (F11)"), lambda: self.set_game_fullscreen(not self._fs_mode))
+        add_item(m_view, L("Zoom avant (Ctrl+)"), lambda: self._adjust_zoom(0.1))
+        add_item(m_view, L("Zoom arrière (Ctrl-)"), lambda: self._adjust_zoom(-0.1))
+        add_item(m_view, L("Zoom par défaut (Ctrl+0)"), lambda: self._reset_zoom())
+        add_item(m_view, L("Taille du texte, zoom et contraste..."), self._readability_dialog)
 
         # Historique
-        m_hist = add_submenu(menu, "Historique")
-        add_item(m_hist, "Afficher l'historique...", self._show_history)
-        add_item(m_hist, "Effacer historique et stats de blocage", self._clear_history_stats)
+        m_hist = add_submenu(menu, L("Historique"))
+        add_item(m_hist, L("Afficher l'historique..."), self._show_history)
+        add_item(m_hist, L("Effacer historique et stats de blocage"), self._clear_history_stats)
 
         # Marque-pages
-        m_bm = add_submenu(menu, "Marque-pages")
-        add_item(m_bm, "Ajouter la page actuelle", self._add_bookmark_current)
-        add_item(m_bm, "Gérer les marque-pages...", self._manage_bookmarks)
-        add_item(m_bm, "Importer favoris et mots de passe...", lambda: self.open_url('pb://import'))
-        add_item(m_bm, "Ouvrir le fichier des marque-pages (JSON)", self._open_bookmarks_file)
+        m_bm = add_submenu(menu, L("Marque-pages"))
+        add_item(m_bm, L("Ajouter la page actuelle"), self._add_bookmark_current)
+        add_item(m_bm, L("Gérer les marque-pages..."), self._manage_bookmarks)
+        add_item(m_bm, L("Importer favoris et mots de passe..."), lambda: self.open_url('pb://import'))
+        add_item(m_bm, L("Ouvrir le fichier des marque-pages (JSON)"), self._open_bookmarks_file)
 
         # Profils
-        m_profiles = add_submenu(menu, "Profils")
-        add_item(m_profiles, "Identités / comptes (Nostr + I2P)...", self._show_identities_dialog)
-        add_item(m_profiles, "Créer un compte (Nostr + I2P + avatar)...", self._create_identity_dialog)
-        add_item(m_profiles, "Ouvrir le dossier du profil", self._open_profile_folder)
-        add_item(m_profiles, "Exporter paramètres/marque-pages/historique...", self._export_data)
+        m_profiles = add_submenu(menu, L("Profils"))
+        add_item(m_profiles, L("Identités / comptes (Nostr + I2P)..."), self._show_identities_dialog)
+        add_item(m_profiles, L("Créer un compte (Nostr + I2P + avatar)..."), self._create_identity_dialog)
+        add_item(m_profiles, L("Ouvrir le dossier du profil"), self._open_profile_folder)
+        add_item(m_profiles, L("Exporter paramètres/marque-pages/historique..."), self._export_data)
 
         # Outils
-        m_tools = add_submenu(menu, "Outils")
-        add_item(m_tools, "Autoriser ce site (liste blanche)", self._allow_current_site)
-        add_item(m_tools, "Bloquer ce site (liste noire)", self._block_current_site)
-        add_item(m_tools, "Gérer les listes blocage/autorisation...", self._manage_lists)
-        add_item(m_tools, "Mettre à jour la blocklist en ligne...", self._update_blocklists)
-        add_item(m_tools, "Mettre à jour liste phishing (URL)...", self._update_phishing_list)
-        add_item(m_tools, "Redirections frontends alternatifs (on/off)...", self._toggle_alt_frontends)
-        add_item(m_tools, "Partager un petit fichier (Blossom)...", self._share_file_blossom)
-        add_item(m_tools, "Partager une petite image (Blossom, max 300px)...", self._share_image_blossom)
-        add_item(m_tools, "Partager un gros fichier (Torrent, manuel)...", self._share_file_torrent)
+        m_tools = add_submenu(menu, L("Outils"))
+        add_item(m_tools, L("Autoriser ce site (liste blanche)"), self._allow_current_site)
+        add_item(m_tools, L("Bloquer ce site (liste noire)"), self._block_current_site)
+        add_item(m_tools, L("Gérer les listes blocage/autorisation..."), self._manage_lists)
+        add_item(m_tools, L("Mettre à jour la blocklist en ligne..."), self._update_blocklists)
+        add_item(m_tools, L("Mettre à jour liste phishing (URL)..."), self._update_phishing_list)
+        add_item(m_tools, L("Redirections frontends alternatifs (on/off)..."), self._toggle_alt_frontends)
+        add_item(m_tools, L("Partager un petit fichier (Blossom)..."), self._share_file_blossom)
+        add_item(m_tools, L("Partager une petite image (Blossom, max 300px)..."), self._share_image_blossom)
+        add_item(m_tools, L("Partager un gros fichier (Torrent, manuel)..."), self._share_file_torrent)
         if not on_mac:
-            add_item(m_tools, "Configurer I2P (local, optionnel)...", self._configure_i2p)
-        add_item(m_tools, "Ouvrir le fichier des flux RSS (JSON)", self._open_feeds_file)
-        add_item(m_tools, "Ouvrir le fichier radios (JSON)", self._open_radios_file)
+            add_item(m_tools, L("Configurer I2P (local, optionnel)..."), self._configure_i2p)
+        add_item(m_tools, L("Ouvrir le fichier des flux RSS (JSON)"), self._open_feeds_file)
+        add_item(m_tools, L("Ouvrir le fichier radios (JSON)"), self._open_radios_file)
         if not on_mac:
-            add_item(m_tools, "Activer/désactiver filtres WebKit (avancé)", self._toggle_content_filter_store)
-        add_item(m_tools, "Recharger listes/filtres", self._rebuild_blocker_and_filters)
-        add_item(m_tools, "Tester le résolveur DNS (site courant)", self._test_doh_current_site)
-        add_item(m_tools, "Voir les domaines bloqués (stats)", self._show_blocked_stats)
-        add_item(m_tools, "Nettoyer les données de ce site", self._clear_data_for_current_site)
-        add_item(m_tools, "Nettoyer les données de navigation (global)", self._clear_data)
+            add_item(m_tools, L("Activer/désactiver filtres WebKit (avancé)"), self._toggle_content_filter_store)
+        add_item(m_tools, L("Recharger listes/filtres"), self._rebuild_blocker_and_filters)
+        add_item(m_tools, L("Tester le résolveur DNS (site courant)"), self._test_doh_current_site)
+        add_item(m_tools, L("Voir les domaines bloqués (stats)"), self._show_blocked_stats)
+        add_item(m_tools, L("Nettoyer les données de ce site"), self._clear_data_for_current_site)
+        add_item(m_tools, L("Nettoyer les données de navigation (global)"), self._clear_data)
 
         # Paramètres
         m_settings = add_submenu(menu, self.t('menu.settings'))
-        add_item(m_settings, "Niveau de protection (Standard/Strict/Off)", self._set_protection_level)
-        add_item(m_settings, "Thème visuel...", self._choose_theme)
-        add_item(m_settings, "Taille du texte, zoom et contraste...", self._readability_dialog)
+        add_item(m_settings, L("Niveau de protection (Standard/Strict/Off)"), self._set_protection_level)
+        add_item(m_settings, L("Thème visuel..."), self._choose_theme)
+        add_item(m_settings, L("Taille du texte, zoom et contraste..."), self._readability_dialog)
         if not on_mac:
-            add_item(m_settings, "Voix de lecture (belles voix Piper)...", lambda: self.open_url_in_new_tab('pb://books?voices=1'))
-        add_item(m_settings, "Activer/Désactiver l'adblock", self._toggle_adblock)
-        add_item(m_settings, "Activer/Désactiver HTTPS-only", self._toggle_https_only)
-        add_item(m_settings, "Choisir le moteur de recherche", self._choose_search_engine)
-        add_item(m_settings, "Navigateur par défaut (liens et fichiers HTML)...", self._default_browser_dialog)
-        add_item(m_settings, "Lire les PDF avec Private Browser...", self._default_pdf_dialog)
-        add_item(m_settings, "Lire les livres EPUB avec Private Browser...", self._default_epub_dialog)
-        add_item(m_settings, "Choisir le résolveur DNS (DoH)", self._choose_dns_resolver)
-        add_item(m_settings, "Nettoyer les données à la fermeture (on/off)", self._toggle_clean_on_exit)
+            add_item(m_settings, L("Voix de lecture (belles voix Piper)..."), lambda: self.open_url_in_new_tab('pb://books?voices=1'))
+        add_item(m_settings, L("Activer/Désactiver l'adblock"), self._toggle_adblock)
+        add_item(m_settings, L("Activer/Désactiver HTTPS-only"), self._toggle_https_only)
+        add_item(m_settings, L("Choisir le moteur de recherche"), self._choose_search_engine)
+        add_item(m_settings, L("Navigateur par défaut (liens et fichiers HTML)..."), self._default_browser_dialog)
+        add_item(m_settings, L("Lire les PDF avec Private Browser..."), self._default_pdf_dialog)
+        add_item(m_settings, L("Lire les livres EPUB avec Private Browser..."), self._default_epub_dialog)
+        add_item(m_settings, L("Choisir le résolveur DNS (DoH)"), self._choose_dns_resolver)
+        add_item(m_settings, L("Nettoyer les données à la fermeture (on/off)"), self._toggle_clean_on_exit)
         # Expérimental, GTK seulement : absent de la version Qt (Windows, macOS).
         with_gestures = not getattr(sys.modules.get('gi'), '_pb_stub', False)
-        m_gest = add_submenu(m_settings, "Gestes VigiRing (bague)") if with_gestures else None
+        m_gest = add_submenu(m_settings, L("Gestes VigiRing (bague)")) if with_gestures else None
         gestures_on = bool(getattr(self.settings, "gestures_enabled", False))
 
         def add_gesture_choice(label, enabled):
@@ -4882,20 +4883,20 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             m_gest.append(item)
 
         if with_gestures:
-            add_gesture_choice("ON — activer les gestes", True)
-            add_gesture_choice("OFF — désactiver les gestes", False)
-        add_item(m_settings, "Identités / comptes (Nostr + I2P)...", self._show_identities_dialog)
-        add_item(m_settings, "Comptes mail (IMAP / SMTP)...", self._mail_account_dialog)
-        add_item(m_settings, "Enregistrer les paramètres", self._save_settings)
+            add_gesture_choice(L("ON — activer les gestes"), True)
+            add_gesture_choice(L("OFF — désactiver les gestes"), False)
+        add_item(m_settings, L("Identités / comptes (Nostr + I2P)..."), self._show_identities_dialog)
+        add_item(m_settings, L("Comptes mail (IMAP / SMTP)..."), self._mail_account_dialog)
+        add_item(m_settings, L("Enregistrer les paramètres"), self._save_settings)
 
         # Aide
-        m_help = add_submenu(menu, "Aide")
-        add_item(m_help, "Raccourcis clavier (F1)", self._show_shortcuts)
-        add_item(m_help, "Esprit du projet (FR/EN)", lambda: self.open_url('pb://about?lang=fr'))
-        add_item(m_help, "About / Project vision (EN)", lambda: self.open_url('pb://about?lang=en'))
-        add_item(m_help, "Assistant de démarrage (Nostr, Lightning, e-mail)", lambda: self.open_url('pb://welcome'))
-        add_item(m_help, "Mises à jour", lambda: self.open_url('pb://update'))
-        add_item(m_help, "Statut technique", self._show_about)
+        m_help = add_submenu(menu, L("Aide"))
+        add_item(m_help, L("Raccourcis clavier (F1)"), self._show_shortcuts)
+        add_item(m_help, L("Esprit du projet (FR/EN)"), lambda: self.open_url('pb://about?lang=fr'))
+        add_item(m_help, L("About / Project vision (EN)"), lambda: self.open_url('pb://about?lang=en'))
+        add_item(m_help, L("Assistant de démarrage (Nostr, Lightning, e-mail)"), lambda: self.open_url('pb://welcome'))
+        add_item(m_help, L("Mises à jour"), lambda: self.open_url('pb://update'))
+        add_item(m_help, L("Statut technique"), self._show_about)
         return menu
 
     def _show_site_menu(self, button):
@@ -4908,11 +4909,11 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             item.show()
             menu.append(item)
 
-        add(f"Allow {host}", self._allow_current_site)
-        add(f"Block {host}", self._block_current_site)
-        add("Manage block/allow lists...", self._manage_lists)
-        add("Clear data for this site", self._clear_data_for_current_site)
-        add("Test AdGuard DoH (current site)", self._test_doh_current_site)
+        add(L(f"Allow {host}"), self._allow_current_site)
+        add(L(f"Block {host}"), self._block_current_site)
+        add(L("Manage block/allow lists..."), self._manage_lists)
+        add(L("Clear data for this site"), self._clear_data_for_current_site)
+        add(L("Test AdGuard DoH (current site)"), self._test_doh_current_site)
         _popup_menu(menu, button)
 
     def _show_download_menu(self, button):
@@ -4934,8 +4935,8 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             item.show()
             menu.append(item)
 
-        add("Add current page to bookmarks", self._add_bookmark_current)
-        add("Manage bookmarks...", self._manage_bookmarks)
+        add(L("Add current page to bookmarks"), self._add_bookmark_current)
+        add(L("Manage bookmarks..."), self._manage_bookmarks)
 
         bookmarks = load_bookmarks(self.base_dir)[:12]
         if bookmarks:
@@ -4953,7 +4954,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         sep2 = Gtk.SeparatorMenuItem()
         sep2.show()
         menu.append(sep2)
-        add("Open bookmarks file (JSON)", self._open_bookmarks_file)
+        add(L("Open bookmarks file (JSON)"), self._open_bookmarks_file)
         _popup_menu(menu, button)
 
     def _current_host(self) -> str:
@@ -4971,7 +4972,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         save_list_file(self.data_dir / "whitelist.txt", wl, "# Domain whitelist (one domain per line). Overrides blacklist.")
         save_list_file(self.data_dir / "blacklist.txt", bl, "# Domain blacklist (one domain per line). Subdomains are matched.")
         self._rebuild_blocker_and_filters()
-        self._message("Site allowed", f"{host} was added to whitelist.")
+        self._message(L("Site allowed"), f"{host} was added to whitelist.")
 
     def _block_current_site(self):
         host = self._current_host()
@@ -4984,17 +4985,17 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         save_list_file(self.data_dir / "blacklist.txt", bl, "# Domain blacklist (one domain per line). Subdomains are matched.")
         save_list_file(self.data_dir / "whitelist.txt", wl, "# Domain whitelist (one domain per line). Overrides blacklist.")
         self._rebuild_blocker_and_filters()
-        self._message("Site blocked", f"{host} was added to blacklist.")
+        self._message(L("Site blocked"), f"{host} was added to blacklist.")
 
     def _manage_lists(self):
-        dialog = Gtk.Dialog(title="Block/Allow lists", transient_for=self, flags=0)
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Save", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Block/Allow lists"), transient_for=self, flags=0)
+        dialog.add_button(L("Cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Save"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_spacing(6)
         box.set_border_width(8)
 
-        box.pack_start(Gtk.Label(label="Blacklist (one domain per line)"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Blacklist (one domain per line)")), False, False, 0)
         bl_buf = Gtk.TextBuffer()
         bl_buf.set_text("\n".join(load_list_file(self.data_dir / "blacklist.txt")))
         bl_view = Gtk.TextView(buffer=bl_buf)
@@ -5003,7 +5004,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         bl_scroll.add(bl_view)
         box.pack_start(bl_scroll, True, True, 0)
 
-        box.pack_start(Gtk.Label(label="Whitelist (one domain per line)"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Whitelist (one domain per line)")), False, False, 0)
         wl_buf = Gtk.TextBuffer()
         wl_buf.set_text("\n".join(load_list_file(self.data_dir / "whitelist.txt")))
         wl_view = Gtk.TextView(buffer=wl_buf)
@@ -5038,27 +5039,27 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
     def _default_browser_dialog(self):
         """Paramètres › Navigateur par défaut : liens http/https et fichiers HTML."""
         from core import default_browser as dfb
-        title = "Navigateur par défaut"
+        title = L("Navigateur par défaut")
         try:
             if dfb.status().get('is_default'):
-                self._message(title, "Private Browser est déjà votre navigateur par défaut.")
+                self._message(title, L("Private Browser est déjà votre navigateur par défaut."))
                 return
             ok, msg = dfb.make_default()
         except Exception as e:
-            ok, msg = False, f"Erreur : {e}"
+            ok, msg = False, L(f"Erreur : {e}")
         self._message(title, msg)
 
     def _default_pdf_dialog(self):
         """Paramètres › Lire les PDF avec Private Browser (choix séparé du navigateur par défaut)."""
         from core import default_browser as dfb
-        title = "Lecteur PDF"
+        title = L("Lecteur PDF")
         try:
             if dfb.status().get('pdf_default'):
-                self._message(title, "Private Browser ouvre déjà vos fichiers PDF.")
+                self._message(title, L("Private Browser ouvre déjà vos fichiers PDF."))
                 return
             ok, msg = dfb.make_pdf_default()
         except Exception as e:
-            ok, msg = False, f"Erreur : {e}"
+            ok, msg = False, L(f"Erreur : {e}")
         self._message(title, msg)
 
     def _default_epub_dialog(self):
@@ -5071,7 +5072,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                 return
             ok, msg = dfb.make_epub_default()
         except Exception as e:
-            ok, msg = False, f"Erreur : {e}"
+            ok, msg = False, L(f"Erreur : {e}")
         self._message(title, msg)
 
     def _toggle_https_only(self):
@@ -5086,7 +5087,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             return
         self.settings.home_url = tab.uri
         self._save_settings_quiet()
-        self._message("Home page set", f"Home page is now:\n{self.settings.home_url}")
+        self._message(L("Home page set"), L(f"Home page is now:\n{self.settings.home_url}"))
 
     SUPPORT_FIRST, SUPPORT_LATER, SUPPORT_DONE = 3 * 86400, 30 * 86400, 365 * 86400
 
@@ -9340,13 +9341,13 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
             try:
                 from core.rss import discover_feed, add_feed
                 if not url:
-                    raise RuntimeError('Adresse vide.')
+                    raise RuntimeError(L('Adresse vide.'))
                 feed = discover_feed(url)
                 if not feed:
-                    raise RuntimeError('Aucun flux RSS/Atom détecté pour cette adresse. Vous pouvez ajouter le flux manuellement ci-dessous.')
+                    raise RuntimeError(L('Aucun flux RSS/Atom détecté pour cette adresse. Vous pouvez ajouter le flux manuellement ci-dessous.'))
                 add_feed(self.base_dir, feed, feed)
                 ok = True
-                msg = 'Abonnement ajouté : ' + feed
+                msg = L('Abonnement ajouté : ') + feed
             except Exception as e:
                 msg = str(e)
             def done():
@@ -9366,7 +9367,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
                         pass
                 else:
                     try:
-                        self._message('Flux RSS', msg)
+                        self._message(L('Flux RSS'), msg)
                     except Exception:
                         pass
                     try:
@@ -9785,10 +9786,10 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
                 need_geocode = lat is None or lon is None or (query and resolved != query)
                 if need_geocode:
                     if not query:
-                        raise ValueError("Choisissez une ville pour afficher la météo.")
+                        raise ValueError(L("Choisissez une ville pour afficher la météo."))
                     result = geocode(query)
                     if not result:
-                        raise ValueError("Ville introuvable : " + query)
+                        raise ValueError(L("Ville introuvable : ") + query)
                     lat = float(result.get("latitude"))
                     lon = float(result.get("longitude"))
                     label = pretty_place(result)
@@ -9802,7 +9803,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
                 snap = build_snapshot(float(lat), float(lon), label or query)
                 self.weather_cache["current"] = snap
             except Exception as e:
-                err = str(e) or "Erreur inconnue"
+                err = str(e) or L("Erreur inconnue")
             self.weather_cache["error"] = err
             GLib.idle_add(self._apply_weather_html, tab)
 
@@ -10668,7 +10669,7 @@ document.addEventListener('play', function(e){
             try:
                 self._mail_account_dialog((qs.get('account', [''])[0] or ''))
             except Exception as exc:
-                self._message("Compte mail", str(exc))
+                self._message(L("Compte mail"), str(exc))
             return
         if action == 'mail-clear-cache':
             try:
@@ -10770,9 +10771,9 @@ document.addEventListener('play', function(e){
             import os
             ident = self._active_identity()
             if ident is None or not (getattr(ident, 'nsec', '') or '').strip():
-                self._message("Sauvegarde", "Aucune clé privée locale à exporter.")
+                self._message(L("Sauvegarde"), L("Aucune clé privée locale à exporter."))
                 return
-            chooser = Gtk.FileChooserDialog(title="Exporter pour KeePassXC (CSV)", parent=self, action=Gtk.FileChooserAction.SAVE)
+            chooser = Gtk.FileChooserDialog(title=L("Exporter pour KeePassXC (CSV)"), parent=self, action=Gtk.FileChooserAction.SAVE)
             chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
             chooser.set_current_name("private-browser-recovery.csv")
             try:
@@ -10792,22 +10793,22 @@ document.addEventListener('play', function(e){
                 name = (getattr(ident, 'name', '') or '')
                 with open(filename, 'w', encoding='utf-8', newline='') as fh:
                     w = csv.writer(fh)
-                    w.writerow(["Group", "Title", "Username", "Password", "URL", "Notes"])
+                    w.writerow(["Group", L("Title"), "Username", "Password", "URL", "Notes"])
                     w.writerow([
                         "Private Browser",
-                        "Private Browser — Clé de récupération",
+                        L("Private Browser — Clé de récupération"),
                         name or npub,
                         ident.nsec,
                         "",
-                        "npub: " + npub + "\nProfil: " + name + "\nConservez cette clé hors ligne. Importez ce fichier dans KeePassXC puis supprimez-le.",
+                        "npub: " + npub + "\nProfil: " + name + L("\nConservez cette clé hors ligne. Importez ce fichier dans KeePassXC puis supprimez-le."),
                     ])
                 try:
                     os.chmod(filename, 0o600)
                 except Exception:
                     pass
-                self._message("Sauvegarde", "Fichier créé : " + filename + "\n\nDans KeePassXC : Base de données → Importer → CSV, puis supprimez le fichier CSV.")
+                self._message(L("Sauvegarde"), L("Fichier créé : ") + filename + L("\n\nDans KeePassXC : Base de données → Importer → CSV, puis supprimez le fichier CSV."))
             except Exception as e:
-                self._message("Sauvegarde", str(e))
+                self._message(L("Sauvegarde"), str(e))
             return
         if action == 'backup-mark-done':
             try:
@@ -10924,28 +10925,28 @@ document.addEventListener('play', function(e){
             lud16 = (qs.get('lud16', [''])[0] or '').strip()
             ident = self._active_identity()
             if ident is None:
-                _zback(False, 'Aucune identité Nostr active.')
+                _zback(False, L('Aucune identité Nostr active.'))
                 return
             if action == 'zaps-save-publish' and not lud16:
-                _zback(False, "Saisissez votre adresse Lightning (exemple : prenom@blink.sv).")
+                _zback(False, L("Saisissez votre adresse Lightning (exemple : prenom@blink.sv)."))
                 return
             if lud16 and (('@' not in lud16) or (' ' in lud16) or ('/' in lud16) or len(lud16) > 200 or lud16.count('@') != 1):
-                _zback(False, "Cette adresse Lightning ne semble pas valide. Exemple : prenom@blink.sv")
+                _zback(False, L("Cette adresse Lightning ne semble pas valide. Exemple : prenom@blink.sv"))
                 return
             if lud16:
                 local, domain = lud16.split('@', 1)
                 if not local or not domain or '.' not in domain:
-                    _zback(False, "Cette adresse Lightning ne semble pas valide. Exemple : prenom@blink.sv")
+                    _zback(False, L("Cette adresse Lightning ne semble pas valide. Exemple : prenom@blink.sv"))
                     return
             ident.lud16 = lud16
             try:
                 upsert_identity(self.identity_store, ident)
                 save_identity_store(self.base_dir, self.identity_store)
                 if action == 'zaps-save-publish':
-                    _zback(True, 'Adresse enregistrée. Publication sur Nostr…')
+                    _zback(True, L('Adresse enregistrée. Publication sur Nostr…'))
                     self._nostr_publish_profile_async()
                 else:
-                    msg = 'Adresse Lightning enregistrée localement.' if lud16 else 'Adresse Lightning supprimée localement.'
+                    msg = L('Adresse Lightning enregistrée localement.') if lud16 else L('Adresse Lightning supprimée localement.')
                     _zback(True, msg)
             except Exception as e:
                 _zback(False, str(e))
@@ -11006,7 +11007,7 @@ document.addEventListener('play', function(e){
             try:
                 from core import video_subscriptions as vsub
                 vsub.remove_subscription(self.base_dir, sub_id=sub_id, feed_url=feed_url)
-                self.open_url('pb://videos?sub_ok=1&sub_msg=' + quote('Abonnement supprimé.'))
+                self.open_url('pb://videos?sub_ok=1&sub_msg=' + quote(L('Abonnement supprimé.')))
             except Exception as e:
                 self.open_url('pb://videos?sub_ok=0&sub_msg=' + quote(str(e)))
             return
@@ -11085,7 +11086,7 @@ document.addEventListener('play', function(e){
             to = (qs.get('to', [''])[0] or '').strip()
             msg = (qs.get('msg', [''])[0] or '').strip()
             if not to or not msg:
-                self._nostr_set_status('dm', False, 'Destinataire et message requis.')
+                self._nostr_set_status('dm', False, L('Destinataire et message requis.'))
                 self.open_url('pb://dm' + ('?peer=' + quote(to, safe='') if to else ''))
                 return
             tab = self.current_tab()
@@ -11138,7 +11139,7 @@ document.addEventListener('play', function(e){
                 try:
                     self._forum_add_follow(account, label=label)
                 except Exception as e:
-                    self._nostr_set_status('forums', False, f'Compte invalide: {e}')
+                    self._nostr_set_status('forums', False, L(f'Compte invalide: {e}'))
             self.open_url('pb://forums?channel=' + quote(channel, safe=''))
             return
         if action == 'forum-follow-remove':
@@ -11181,7 +11182,7 @@ document.addEventListener('play', function(e){
             reply_pubkey = (qs.get('reply_pubkey', [''])[0] or '').strip()
             root_id = (qs.get('root_id', [''])[0] or '').strip()
             if not msg:
-                self._nostr_set_status('forums', False, 'Message requis.')
+                self._nostr_set_status('forums', False, L('Message requis.'))
                 q = 'pb://forums?channel=' + quote(channel, safe='')
                 if reply_to:
                     q += '&reply_to=' + quote(reply_to, safe='') + '&reply_pubkey=' + quote(reply_pubkey, safe='') + '&root_id=' + quote(root_id or reply_to, safe='')
@@ -11194,7 +11195,7 @@ document.addEventListener('play', function(e){
             self._nostr_post_forum_async(msg, channel=channel, reply_to=reply_to, root_id=root_id, reply_pubkey=reply_pubkey)
             return
         if action == 'feed-publish':
-            kind = (qs.get('kind', [''])[0] or 'note').strip().lower()
+            kind = (qs.get('kind', [''])[0] or L('note')).strip().lower()
             msg = (qs.get('msg', [''])[0] or '').strip()
             title = (qs.get('title', [''])[0] or '').strip()
             summary = (qs.get('summary', [''])[0] or '').strip()
@@ -11206,10 +11207,10 @@ document.addEventListener('play', function(e){
             if back_mode not in ('discover', 'following', 'articles', 'forums', 'ads'):
                 back_mode = 'following'
             if kind == 'article' and not reply_to and not title:
-                self.open_url('pb://feed?mode=articles&ok=0&msg=' + quote('Titre requis pour un article.'))
+                self.open_url('pb://feed?mode=articles&ok=0&msg=' + quote(L('Titre requis pour un article.')))
                 return
             if not msg:
-                self.open_url('pb://feed?mode=' + quote(back_mode, safe='') + '&ok=0&msg=' + quote('Message requis.'))
+                self.open_url('pb://feed?mode=' + quote(back_mode, safe='') + '&ok=0&msg=' + quote(L('Message requis.')))
                 return
             tab = self.current_tab()
             if tab:
@@ -11263,7 +11264,7 @@ document.addEventListener('play', function(e){
                 else:
                     fl.remove_follow(self.base_dir, pk)
             except Exception as e:
-                self._message('Abonnements', str(e))
+                self._message(L('Abonnements'), str(e))
             self._feed_reload(q)
             return
         if action == 'contact-add':
@@ -11274,13 +11275,13 @@ document.addEventListener('play', function(e){
             name = pseudo or (qs.get('name', [''])[0] or '').strip()
             note = (qs.get('note', [''])[0] or '').strip()
             if not account:
-                self.open_url('pb://contacts?ok=0&msg=' + quote('Compte requis (npub, nprofile ou hex).', safe=''))
+                self.open_url('pb://contacts?ok=0&msg=' + quote(L('Compte requis (npub, nprofile ou hex).'), safe=''))
                 return
             try:
                 from core import nostr_client as nc
                 pk = nc.normalize_pubkey(account)
             except Exception as e:
-                self.open_url('pb://contacts?ok=0&msg=' + quote(f'Compte invalide : {e}', safe=''))
+                self.open_url('pb://contacts?ok=0&msg=' + quote(L(f'Compte invalide : {e}'), safe=''))
                 return
             npub = ''
             try:
@@ -11301,7 +11302,7 @@ document.addEventListener('play', function(e){
             from core.storage import set_contact_details
             set_contact_details(self.base_dir, pk, nickname=nickname or None, notes=note, npub=npub,
                                 display_name=(display_name or None))
-            self.open_url('pb://contacts?ok=1&msg=' + quote('Contact ajouté.', safe=''))
+            self.open_url('pb://contacts?ok=1&msg=' + quote(L('Contact ajouté.'), safe=''))
             return
         if action == 'contact-edit':
             pk = (qs.get('pubkey', [''])[0] or '').strip()
@@ -11310,13 +11311,13 @@ document.addEventListener('play', function(e){
             try:
                 saved = self._contact_edit_dialog(pk, hint=hint)
             except Exception as e:
-                self._message('Contact', str(e))
+                self._message(L('Contact'), str(e))
             if saved:
                 tab = self.current_tab()
                 uri = getattr(tab, '_internal_uri', '') if tab else ''
                 try:
                     if (uri or '').startswith('pb://contacts'):
-                        tab.webview.load_html(self.render_contacts_page(query={'ok': '1', 'msg': 'Contact enregistré.'}), None)
+                        tab.webview.load_html(self.render_contacts_page(query={'ok': '1', 'msg': L('Contact enregistré.')}), None)
                     elif (uri or '').startswith('pb://feed'):
                         tab.webview.load_html(self.render_feed_unified(query={'mode': 'ads'}), None)
                 except Exception:
@@ -11331,7 +11332,7 @@ document.addEventListener('play', function(e){
             except Exception as e:
                 self.open_url('pb://contacts?ok=0&msg=' + quote(str(e), safe=''))
                 return
-            self.open_url('pb://contacts?ok=1&msg=' + quote('Contact supprimé.' if ok else 'Contact introuvable.', safe=''))
+            self.open_url('pb://contacts?ok=1&msg=' + quote(L('Contact supprimé.') if ok else L('Contact introuvable.'), safe=''))
             return
         if action == 'trust-refresh':
             pk = (qs.get('pubkey', [''])[0] or '').strip()
@@ -11345,9 +11346,9 @@ document.addEventListener('play', function(e){
                 except Exception:
                     keys = []
             if not keys:
-                self.open_url('pb://contacts?ok=0&msg=' + quote('Aucun contact Nostr à recalculer.', safe=''))
+                self.open_url('pb://contacts?ok=0&msg=' + quote(L('Aucun contact Nostr à recalculer.'), safe=''))
                 return
-            self._nostr_set_status('contacts', True, 'Calcul des scores de confiance…')
+            self._nostr_set_status('contacts', True, L('Calcul des scores de confiance…'))
             tab = self.current_tab()
             if tab:
                 tab._internal_uri = 'pb://contacts'
@@ -11392,8 +11393,8 @@ document.addEventListener('play', function(e){
             tab = self.current_tab()
             if tab:
                 tab._internal_uri = 'pb://feed'
-                label = 'Recherche de votre position (IP)…' if mode == 'ip' else (
-                    'Utilisation de votre ville météo…' if mode == 'weather' else 'Recherche de votre position…'
+                label = L('Recherche de votre position (IP)…') if mode == 'ip' else (
+                    L('Utilisation de votre ville météo…') if mode == 'weather' else L('Recherche de votre position…')
                 )
                 tab.webview.load_html(
                     self.render_feed_unified(query={'mode': 'ads', 'ok': '1', 'msg': label}, loading=True),
@@ -11420,7 +11421,7 @@ document.addEventListener('play', function(e){
             if tab:
                 tab._internal_uri = 'pb://feed'
                 tab.webview.load_html(
-                    self.render_feed_unified(query={'mode': 'ads', 'ok': '1', 'msg': 'Recherche de votre position…'}, loading=True),
+                    self.render_feed_unified(query={'mode': 'ads', 'ok': '1', 'msg': L('Recherche de votre position…')}, loading=True),
                     None,
                 )
             self._ads_locate_async(nxt)
@@ -11431,7 +11432,7 @@ document.addEventListener('play', function(e){
             for k in ('my_lat', 'my_lon', 'my_accuracy', 'my_at', 'my_mode', 'my_place', 'my_city', 'my_country', 'my_country_code', 'my_region'):
                 prefs.pop(k, None)
             nl.save_ads_prefs(self.base_dir, prefs)
-            self.open_url('pb://ads?ok=1&msg=' + quote('Position oubliée (elle reste dans les annonces déjà publiées).', safe=''))
+            self.open_url('pb://ads?ok=1&msg=' + quote(L('Position oubliée (elle reste dans les annonces déjà publiées).'), safe=''))
             return
         if action == 'ads-publish':
             def ads_field(name):
@@ -11473,19 +11474,19 @@ document.addEventListener('play', function(e){
             }
             err = ''
             if not fields['title'] or not fields['content']:
-                err = 'Titre et description sont requis.'
+                err = L('Titre et description sont requis.')
             elif image and not image.startswith(('https://', 'http://')):
                 err = "L'URL de l'image doit commencer par https://."
             elif coords and (lat is None or lon is None):
-                err = 'Position invalide. Format attendu : 48.8566, 2.3522'
+                err = L('Position invalide. Format attendu : 48.8566, 2.3522')
             elif lat is not None and not (-90.0 <= lat <= 90.0):
-                err = 'Latitude invalide (entre -90 et 90).'
+                err = L('Latitude invalide (entre -90 et 90).')
             elif lon is not None and not (-180.0 <= lon <= 180.0):
-                err = 'Longitude invalide (entre -180 et 180).'
+                err = L('Longitude invalide (entre -180 et 180).')
             elif geohash_in:
                 from core import geohash as _gh
                 if not _gh.is_geohash(geohash_in):
-                    err = 'Geohash invalide (exemple : u09tv).'
+                    err = L('Geohash invalide (exemple : u09tv).')
             if err:
                 self._nostr_set_status('ads', False, err)
                 self.open_url('pb://ads?ok=0&msg=' + quote(err, safe='') + '&compose=1')
@@ -11569,9 +11570,9 @@ document.addEventListener('play', function(e){
             return
 
     def _set_protection_level(self):
-        dialog = Gtk.Dialog(title="Protection level", transient_for=self, flags=0)
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Apply", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Protection level"), transient_for=self, flags=0)
+        dialog.add_button(L("Cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Apply"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
@@ -11579,9 +11580,9 @@ document.addEventListener('play', function(e){
         for level in ["standard", "strict", "off"]:
             combo.append(level, level.capitalize())
         combo.set_active_id(self.settings.protection_level if self.settings.protection_level in {"standard","strict","off"} else "standard")
-        box.pack_start(Gtk.Label(label="Choose protection level:"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Choose protection level:")), False, False, 0)
         box.pack_start(combo, False, False, 0)
-        box.pack_start(Gtk.Label(label="Standard: block ads/trackers.\nStrict: block + HTTPS-only.\nOff: no blocking."), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Standard: block ads/trackers.\nStrict: block + HTTPS-only.\nOff: no blocking.")), False, False, 0)
         dialog.show_all()
         resp = dialog.run()
         level = combo.get_active_id() or "standard"
@@ -11598,12 +11599,12 @@ document.addEventListener('play', function(e){
             self.settings.https_only = True
         self._rebuild_blocker_and_filters()
         self._save_settings_quiet()
-        self._message("Protection level", f"Protection level set to: {level.capitalize()}")
+        self._message(L("Protection level"), L(f"Protection level set to: {level.capitalize()}"))
 
     def _choose_search_engine(self):
-        dialog = Gtk.Dialog(title="Search engine", transient_for=self, flags=0)
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Apply", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Search engine"), transient_for=self, flags=0)
+        dialog.add_button(L("Cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Apply"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
@@ -11611,7 +11612,7 @@ document.addEventListener('play', function(e){
         for name in SEARCH_ENGINES.keys():
             combo.append(name, name)
         combo.set_active_id(self.settings.search_name if self.settings.search_name in SEARCH_ENGINES else "ProAppli Search")
-        box.pack_start(Gtk.Label(label="Default search engine:"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Default search engine:")), False, False, 0)
         box.pack_start(combo, False, False, 0)
         dialog.show_all()
         resp = dialog.run()
@@ -11622,22 +11623,22 @@ document.addEventListener('play', function(e){
         self.settings.search_name = name
         self.settings.search_url = SEARCH_ENGINES.get(name, SEARCH_ENGINES["ProAppli Search"])
         self._save_settings_quiet()
-        self._message("Search engine", f"Default search engine: {name}")
+        self._message(L("Search engine"), L(f"Default search engine: {name}"))
 
     def _update_blocklists(self):
         # Use configured URL or ask user.
-        dialog = Gtk.Dialog(title="Update blocklist", transient_for=self, flags=0)
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Update", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Update blocklist"), transient_for=self, flags=0)
+        dialog.add_button(L("Cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Update"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
-        box.pack_start(Gtk.Label(label="Blocklist URL (hosts or ABP domain rules):"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Blocklist URL (hosts or ABP domain rules):")), False, False, 0)
         entry = Gtk.Entry()
         entry.set_text(self.settings.custom_blocklist_url or "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts")
         entry.set_width_chars(60)
         box.pack_start(entry, False, False, 0)
-        box.pack_start(Gtk.Label(label="The list is downloaded and cached locally."), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("The list is downloaded and cached locally.")), False, False, 0)
         dialog.show_all()
         resp = dialog.run()
         url = entry.get_text().strip()
@@ -11657,21 +11658,21 @@ document.addEventListener('play', function(e){
                 GLib.idle_add(self._after_blocklist_update, 0, url, str(e))
 
         threading.Thread(target=work, daemon=True).start()
-        self._message("Updating blocklist", "Downloading blocklist in background. You will be notified when done.")
+        self._message(L("Updating blocklist"), L("Downloading blocklist in background. You will be notified when done."))
 
     def _after_blocklist_update(self, count, src, err):
         if err:
-            self._message("Blocklist update failed", f"{src}\n\n{err}")
+            self._message(L("Blocklist update failed"), f"{src}\n\n{err}")
             return False
         self._rebuild_blocker_and_filters()
         self._save_settings_quiet()
-        self._message("Blocklist updated", f"Loaded {count} domains from:\n{src}")
+        self._message(L("Blocklist updated"), L(f"Loaded {count} domains from:\n{src}"))
         return False
 
     def _choose_dns_resolver(self):
         dialog = Gtk.Dialog(title="DNS resolver (DoH)", transient_for=self, flags=0)
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Apply", Gtk.ResponseType.OK)
+        dialog.add_button(L("Cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Apply"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
@@ -11695,7 +11696,7 @@ document.addEventListener('play', function(e){
         entry = Gtk.Entry()
         entry.set_text(current)
         entry.set_placeholder_text("https://dns.example.com/dns-query")
-        box.pack_start(Gtk.Label(label="Custom endpoint (used when Custom is selected):"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Custom endpoint (used when Custom is selected):")), False, False, 0)
         box.pack_start(entry, False, False, 0)
         dialog.show_all()
         resp = dialog.run()
@@ -11719,18 +11720,18 @@ document.addEventListener('play', function(e){
     def _show_blocked_stats(self):
         rows = blocked_stats(self.base_dir, limit=100)
         if not rows:
-            self._message("Blocked domains", "No blocked requests recorded yet.")
+            self._message(L("Blocked domains"), L("No blocked requests recorded yet."))
             return
-        lines = ["Top blocked domains (local stats):", ""]
+        lines = [L("Top blocked domains (local stats):"), ""]
         for host, count in rows[:50]:
             lines.append(f"{count:>5}  {host}")
-        self._message("Blocked domains", "\n".join(lines))
+        self._message(L("Blocked domains"), "\n".join(lines))
 
     def _show_history(self):
-        dialog = Gtk.Dialog(title="History (local)", transient_for=self, flags=0)
-        dialog.add_button("Close", Gtk.ResponseType.CLOSE)
-        dialog.add_button("Clear history", Gtk.ResponseType.REJECT)
-        dialog.add_button("Open selected", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("History (local)"), transient_for=self, flags=0)
+        dialog.add_button(L("Close"), Gtk.ResponseType.CLOSE)
+        dialog.add_button(L("Clear history"), Gtk.ResponseType.REJECT)
+        dialog.add_button(L("Open selected"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(8)
         box.set_spacing(6)
@@ -11740,7 +11741,7 @@ document.addEventListener('play', function(e){
             store.append([when, title, url])
         tree = Gtk.TreeView(model=store)
         tree.set_headers_visible(True)
-        for i, col_title in enumerate(["When", "Title", "URL"]):
+        for i, col_title in enumerate([L("When"), L("Title"), "URL"]):
             renderer = Gtk.CellRendererText()
             col = Gtk.TreeViewColumn(col_title, renderer, text=i)
             col.set_resizable(True)
@@ -11751,7 +11752,7 @@ document.addEventListener('play', function(e){
         scroll.set_min_content_width(760)
         scroll.add(tree)
         box.pack_start(scroll, True, True, 0)
-        box.pack_start(Gtk.Label(label="History is stored locally (SQLite). Private tabs are not recorded."), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("History is stored locally (SQLite). Private tabs are not recorded.")), False, False, 0)
         dialog.show_all()
         while True:
             resp = dialog.run()
@@ -11770,18 +11771,18 @@ document.addEventListener('play', function(e){
         dialog.destroy()
 
     def _export_data(self):
-        dialog = Gtk.Dialog(title="Export data", transient_for=self, flags=0)
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Export", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Export data"), transient_for=self, flags=0)
+        dialog.add_button(L("Cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Export"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
         folder = str(self.base_dir / "exports")
-        box.pack_start(Gtk.Label(label="Export folder:"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Export folder:")), False, False, 0)
         entry = Gtk.Entry()
         entry.set_text(folder)
         box.pack_start(entry, False, False, 0)
-        box.pack_start(Gtk.Label(label="Exports settings.json, bookmarks.json and history.json (open formats)."), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Exports settings.json, bookmarks.json and history.json (open formats).")), False, False, 0)
         dialog.show_all()
         resp = dialog.run()
         out_dir = Path(entry.get_text().strip() or folder)
@@ -11794,27 +11795,27 @@ document.addEventListener('play', function(e){
             (out_dir / "bookmarks.json").write_text(json.dumps(as_dicts(load_bookmarks(self.base_dir)), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             hist = [{"visited_at": a, "title": b, "url": c} for a, b, c in list_history(self.base_dir, limit=5000)]
             (out_dir / "history.json").write_text(json.dumps(hist, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            self._message("Export complete", f"Exported to:\n{out_dir}")
+            self._message(L("Export complete"), L(f"Exported to:\n{out_dir}"))
         except Exception as e:
-            self._message("Export failed", str(e))
+            self._message(L("Export failed"), str(e))
 
     def _test_doh_current_site(self):
         host = self._current_host()
         if not host:
-            self._message("DNS test", "No site loaded.")
+            self._message("DNS test", L("No site loaded."))
             return
         endpoint = self.settings.doh_endpoint
 
         def work():
             res = DohResolver(endpoint).resolve(host)
-            GLib.idle_add(self._message, "AdGuard DoH test", f"Host: {host}\nEndpoint: {endpoint}\nSource: {res.source}\nBlocked: {res.blocked}\nAddresses: {', '.join(res.addresses) or '(none)'}")
+            GLib.idle_add(self._message, L("AdGuard DoH test"), f"Host: {host}\nEndpoint: {endpoint}\nSource: {res.source}\nBlocked: {res.blocked}\nAddresses: {', '.join(res.addresses) or '(none)'}")
 
         threading.Thread(target=work, daemon=True).start()
 
     def _clear_data_for_current_site(self):
         host = self._current_host()
         if not host:
-            self._message("Clear site data", "No site loaded.")
+            self._message(L("Clear site data"), L("No site loaded."))
             return
         manager = self.web_context.get_website_data_manager()
         types = (
@@ -11830,7 +11831,7 @@ document.addEventListener('play', function(e){
             try:
                 records = mgr.fetch_finish(result)
             except Exception as e:
-                self._message("Clear site data", f"Could not fetch site data: {e}")
+                self._message(L("Clear site data"), L(f"Could not fetch site data: {e}"))
                 return
             matched = []
             for rec in records:
@@ -11841,25 +11842,25 @@ document.addEventListener('play', function(e){
                 if name == host or name.endswith('.' + host):
                     matched.append(rec)
             if not matched:
-                self._message("Clear site data", f"No stored data found for {host}.")
+                self._message(L("Clear site data"), L(f"No stored data found for {host}."))
                 return
             try:
                 mgr.remove(types, matched, None, self._on_site_data_removed, host)
             except Exception as e:
-                self._message("Clear site data", f"Could not remove site data: {e}")
+                self._message(L("Clear site data"), L(f"Could not remove site data: {e}"))
 
         try:
             manager.fetch(types, None, on_fetch)
         except Exception as e:
             # fallback
-            self._message("Clear site data", f"Per-site clear unavailable ({e}). Use global clear from menu.")
+            self._message(L("Clear site data"), L(f"Per-site clear unavailable ({e}). Use global clear from menu."))
 
     def _on_site_data_removed(self, mgr, result, host):
         try:
             mgr.remove_finish(result)
-            self._message("Clear site data", f"Stored data cleared for {host}.")
+            self._message(L("Clear site data"), L(f"Stored data cleared for {host}."))
         except Exception as e:
-            self._message("Clear site data", f"Could not clear data for {host}: {e}")
+            self._message(L("Clear site data"), L(f"Could not clear data for {host}: {e}"))
 
     def _show_nostr_identity(self):
         # Backward-compatible entry point now opens identity manager.
@@ -11912,17 +11913,17 @@ document.addEventListener('play', function(e){
             return None
 
     def _create_identity_dialog(self):
-        dialog = Gtk.Dialog(title="Créer un compte (Nostr + I2P)", transient_for=self, flags=0)
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Créer", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Créer un compte (Nostr + I2P)"), transient_for=self, flags=0)
+        dialog.add_button(L("Cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Créer"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
 
         name_entry = Gtk.Entry()
-        name_entry.set_placeholder_text("Nom (ex: Camille)")
+        name_entry.set_placeholder_text(L("Nom (ex: Camille)"))
         role_entry = Gtk.Entry()
-        role_entry.set_placeholder_text("Rôle / libellé (ex: perso, famille, anonyme)")
+        role_entry.set_placeholder_text(L("Rôle / libellé (ex: perso, famille, anonyme)"))
         preview = Gtk.Image()
         preview.set_pixel_size(64)
 
@@ -11953,14 +11954,14 @@ document.addEventListener('play', function(e){
         _update_preview()
 
         grid = Gtk.Grid(column_spacing=8, row_spacing=8)
-        grid.attach(Gtk.Label(label="Nom"), 0, 0, 1, 1)
+        grid.attach(Gtk.Label(label=L("Nom")), 0, 0, 1, 1)
         grid.attach(name_entry, 1, 0, 1, 1)
-        grid.attach(Gtk.Label(label="Rôle"), 0, 1, 1, 1)
+        grid.attach(Gtk.Label(label=L("Rôle")), 0, 1, 1, 1)
         grid.attach(role_entry, 1, 1, 1, 1)
-        grid.attach(Gtk.Label(label="Aperçu avatar"), 0, 2, 1, 1)
+        grid.attach(Gtk.Label(label=L("Aperçu avatar")), 0, 2, 1, 1)
         grid.attach(preview, 1, 2, 1, 1)
         box.pack_start(grid, False, False, 0)
-        box.pack_start(Gtk.Label(label="Crée simultanément: identité Nostr locale + compte I2P local (enregistrement).\nAvatar généré localement (sans réseau)."), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Crée simultanément: identité Nostr locale + compte I2P local (enregistrement).\nAvatar généré localement (sans réseau).")), False, False, 0)
         dialog.show_all()
         resp = dialog.run()
         name = name_entry.get_text().strip()
@@ -11970,7 +11971,7 @@ document.addEventListener('play', function(e){
         if resp != Gtk.ResponseType.OK:
             return
         if not name:
-            self._message("Compte", "Nom requis.")
+            self._message(L("Compte"), L("Nom requis."))
             return
         ident = create_identity(name=name, role=role, avatar_style=style)
         if pre_npub and pre_nsec:
@@ -11985,16 +11986,16 @@ document.addEventListener('play', function(e){
         self.identity_store.active_id = ident.id
         save_identity_store(self.base_dir, self.identity_store)
         self.identity = ident
-        self._message("Compte créé", f"{ident.label}\n\nNostr: {ident.npub}\nI2P: {ident.i2p_name} ({'créé' if ident.i2p_created else 'non créé'})\nAvatar: {ident.avatar_path or '(non généré)'}")
+        self._message(L("Compte créé"), f"{ident.label}\n\nNostr: {ident.npub}\nI2P: {ident.i2p_name} ({'créé' if ident.i2p_created else 'non créé'})\nAvatar: {ident.avatar_path or '(non généré)'}")
 
     def _show_identities_dialog(self):
-        dialog = Gtk.Dialog(title="Identités / comptes (Nostr + I2P)", transient_for=self, flags=0)
-        dialog.add_button("Fermer", Gtk.ResponseType.CLOSE)
-        dialog.add_button("Activer", Gtk.ResponseType.OK)
-        dialog.add_button("Copier npub", 100)
-        dialog.add_button("Importer nsec", 101)
-        dialog.add_button("Modifier", 102)
-        dialog.add_button("Supprimer", Gtk.ResponseType.REJECT)
+        dialog = Gtk.Dialog(title=L("Identités / comptes (Nostr + I2P)"), transient_for=self, flags=0)
+        dialog.add_button(L("Fermer"), Gtk.ResponseType.CLOSE)
+        dialog.add_button(L("Activer"), Gtk.ResponseType.OK)
+        dialog.add_button(L("Copier npub"), 100)
+        dialog.add_button(L("Importer nsec"), 101)
+        dialog.add_button(L("Modifier"), 102)
+        dialog.add_button(L("Supprimer"), Gtk.ResponseType.REJECT)
         box = dialog.get_content_area()
         box.set_border_width(8)
         box.set_spacing(6)
@@ -12029,7 +12030,7 @@ document.addEventListener('play', function(e){
         col_pix = Gtk.TreeViewColumn("Avatar", Gtk.CellRendererPixbuf(), pixbuf=6)
         col_pix.set_resizable(False)
         tree.append_column(col_pix)
-        for col_title, src, expand in [("Actif", 5, False), ("Compte", 1, True), ("Nostr (npub)", 2, True), ("I2P destination", 3, True)]:
+        for col_title, src, expand in [("Actif", 5, False), (L("Compte"), 1, True), ("Nostr (npub)", 2, True), ("I2P destination", 3, True)]:
             renderer = Gtk.CellRendererText()
             if col_title == "Actif":
                 renderer.set_property("foreground", "#1a9a4a")
@@ -12077,7 +12078,7 @@ document.addEventListener('play', function(e){
         scroll.set_min_content_width(900)
         scroll.add(tree)
         box.pack_start(scroll, True, True, 0)
-        box.pack_start(Gtk.Label(label="Local uniquement. Nostr = vraie clé locale (npub/nsec) + NIP-07 getPublicKey/signEvent (MVP). I2P = compte local appairé (destination placeholder; intégration router i2pd à brancher)."), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Local uniquement. Nostr = vraie clé locale (npub/nsec) + NIP-07 getPublicKey/signEvent (MVP). I2P = compte local appairé (destination placeholder; intégration router i2pd à brancher).")), False, False, 0)
         dialog.show_all()
 
         while True:
@@ -12091,7 +12092,7 @@ document.addEventListener('play', function(e){
                 set_active_identity(self.identity_store, ident_id)
                 save_identity_store(self.base_dir, self.identity_store)
                 self.identity = get_active_identity(self.identity_store)
-                self._message("Compte actif", f"Compte actif: {self.identity.label if self.identity else '-'}")
+                self._message(L("Compte actif"), L(f"Compte actif: {self.identity.label if self.identity else '-'}"))
                 refill()
                 continue
             if resp == 103 and it is not None:
@@ -12115,9 +12116,9 @@ document.addEventListener('play', function(e){
                 ident_id = model[it][0]
                 ident = next((x for x in self.identity_store.identities if x.id == ident_id), None)
                 if ident:
-                    dlg = Gtk.Dialog(title="Modifier le profil", transient_for=dialog, flags=0)
-                    dlg.add_button("Annuler", Gtk.ResponseType.CANCEL)
-                    dlg.add_button("Enregistrer", Gtk.ResponseType.OK)
+                    dlg = Gtk.Dialog(title=L("Modifier le profil"), transient_for=dialog, flags=0)
+                    dlg.add_button(L("Annuler"), Gtk.ResponseType.CANCEL)
+                    dlg.add_button(L("Enregistrer"), Gtk.ResponseType.OK)
                     area = dlg.get_content_area()
                     area.set_border_width(10)
                     area.set_spacing(8)
@@ -12125,9 +12126,9 @@ document.addEventListener('play', function(e){
                     name_entry.set_text(ident.name or "")
                     role_entry = Gtk.Entry()
                     role_entry.set_text(ident.role or "")
-                    area.pack_start(Gtk.Label(label="Nom / pseudo (publié sur Nostr)"), False, False, 0)
+                    area.pack_start(Gtk.Label(label=L("Nom / pseudo (publié sur Nostr)")), False, False, 0)
                     area.pack_start(name_entry, False, False, 0)
-                    area.pack_start(Gtk.Label(label="Rôle (local, non publié)"), False, False, 0)
+                    area.pack_start(Gtk.Label(label=L("Rôle (local, non publié)")), False, False, 0)
                     area.pack_start(role_entry, False, False, 0)
                     dlg.show_all()
                     r = dlg.run()
@@ -12180,7 +12181,7 @@ document.addEventListener('play', function(e){
                 if ident:
                     npub = (ident.npub or '').strip()
                     if not npub:
-                        self._message("Nostr", "Aucun npub disponible pour ce compte.")
+                        self._message("Nostr", L("Aucun npub disponible pour ce compte."))
                     else:
                         try:
                             cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
@@ -12188,23 +12189,23 @@ document.addEventListener('play', function(e){
                             cb.store()
                         except Exception:
                             pass
-                        self._message("Nostr", "npub copié dans le presse-papiers.\n\n" + npub)
+                        self._message("Nostr", L("npub copié dans le presse-papiers.\n\n") + npub)
                 continue
             if resp == 101 and it is not None:
                 ident_id = model[it][0]
                 ident = next((x for x in self.identity_store.identities if x.id == ident_id), None)
                 if ident:
-                    d2 = Gtk.Dialog(title="Importer une clé Nostr (nsec)", transient_for=dialog, flags=0)
-                    d2.add_button("Annuler", Gtk.ResponseType.CANCEL)
-                    d2.add_button("Importer", Gtk.ResponseType.OK)
+                    d2 = Gtk.Dialog(title=L("Importer une clé Nostr (nsec)"), transient_for=dialog, flags=0)
+                    d2.add_button(L("Annuler"), Gtk.ResponseType.CANCEL)
+                    d2.add_button(L("Importer"), Gtk.ResponseType.OK)
                     b2 = d2.get_content_area(); b2.set_border_width(8); b2.set_spacing(6)
-                    b2.pack_start(Gtk.Label(label="Collez votre clé privée Nostr (nsec1...) depuis votre téléphone.\nElle sera stockée localement sur cet ordinateur.", xalign=0), False, False, 0)
+                    b2.pack_start(Gtk.Label(label=L("Collez votre clé privée Nostr (nsec1...) depuis votre téléphone.\nElle sera stockée localement sur cet ordinateur."), xalign=0), False, False, 0)
                     e = Gtk.Entry()
                     e.set_visibility(False)
                     e.set_placeholder_text("nsec1...")
                     e.set_width_chars(60)
                     b2.pack_start(e, False, False, 0)
-                    show = Gtk.CheckButton(label="Afficher la clé")
+                    show = Gtk.CheckButton(label=L("Afficher la clé"))
                     show.connect("toggled", lambda w: e.set_visibility(w.get_active()))
                     b2.pack_start(show, False, False, 0)
                     d2.show_all()
@@ -12216,7 +12217,7 @@ document.addEventListener('play', function(e){
                             from core.nostr_nip import ensure_nostr_keys
                             npub2, nsec2, sk, pk = ensure_nostr_keys('', val)
                             if not sk or not pk:
-                                raise ValueError("Clé invalide")
+                                raise ValueError(L("Clé invalide"))
                             ident.npub, ident.nsec = npub2, nsec2
                             upsert_identity(self.identity_store, ident)
                             save_identity_store(self.base_dir, self.identity_store)
@@ -12230,14 +12231,14 @@ document.addEventListener('play', function(e){
                                         break
                             except Exception:
                                 pass
-                            self._message("Nostr importé", "Compte Nostr importé.\n\nnpub : " + npub2 + "\n\nOuvrez/rafraîchissez la page Primal puis connectez-vous avec NIP-07.")
+                            self._message(L("Nostr importé"), L("Compte Nostr importé.\n\nnpub : ") + npub2 + L("\n\nOuvrez/rafraîchissez la page Primal puis connectez-vous avec NIP-07."))
                         except Exception as ex:
-                            self._message("Import Nostr impossible", "La clé n'a pas pu être importée.\n\nVérifiez que c'est bien un nsec valide (nsec1...).\n\nDétail: " + str(ex))
+                            self._message(L("Import Nostr impossible"), L("La clé n'a pas pu être importée.\n\nVérifiez que c'est bien un nsec valide (nsec1...).\n\nDétail: ") + str(ex))
                 continue
             if resp == Gtk.ResponseType.REJECT and it is not None:
                 ident_id = model[it][0]
                 if len(self.identity_store.identities) <= 1:
-                    self._message("Suppression", "Impossible de supprimer le dernier compte.")
+                    self._message(L("Suppression"), L("Impossible de supprimer le dernier compte."))
                     continue
                 remove_identity(self.identity_store, ident_id)
                 save_identity_store(self.base_dir, self.identity_store)
@@ -12267,7 +12268,7 @@ document.addEventListener('play', function(e){
         for tab in self._tabs:
             tab.blocked_requests = 0
         self.update_status()
-        self._message("Browsing data cleared", "Cookies, cache and site storage were cleared for the normal profile.\nThe local mail preview cache was cleared too (mail accounts are kept).")
+        self._message(L("Browsing data cleared"), L("Cookies, cache and site storage were cleared for the normal profile.\nThe local mail preview cache was cleared too (mail accounts are kept)."))
 
     def _clear_history_stats(self):
         try:
@@ -12276,12 +12277,12 @@ document.addEventListener('play', function(e){
         except Exception:
             pass
         self.downloads_clear_history()
-        self._message("History cleared", "Local history and blocked-domain stats were cleared.")
+        self._message(L("History cleared"), L("Local history and blocked-domain stats were cleared."))
 
     def _save_settings(self):
         self.settings.save(self.config_path)
         self.update_status()
-        self._message("Settings saved", str(self.config_path))
+        self._message(L("Settings saved"), str(self.config_path))
 
     def _show_about(self):
         self._message(
@@ -12311,10 +12312,10 @@ document.addEventListener('play', function(e){
         self.update_status()
 
     def _manage_bookmarks(self):
-        dialog = Gtk.Dialog(title="Bookmarks", transient_for=self, flags=0)
-        dialog.add_button("Close", Gtk.ResponseType.CLOSE)
-        dialog.add_button("Delete selected", Gtk.ResponseType.APPLY)
-        dialog.add_button("Open selected", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Bookmarks"), transient_for=self, flags=0)
+        dialog.add_button(L("Close"), Gtk.ResponseType.CLOSE)
+        dialog.add_button(L("Delete selected"), Gtk.ResponseType.APPLY)
+        dialog.add_button(L("Open selected"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(8)
         box.set_spacing(6)
@@ -12325,7 +12326,7 @@ document.addEventListener('play', function(e){
 
         tree = Gtk.TreeView(model=store)
         tree.set_headers_visible(True)
-        for i, col_title in enumerate(["Title", "URL"]):
+        for i, col_title in enumerate([L("Title"), "URL"]):
             renderer = Gtk.CellRendererText()
             col = Gtk.TreeViewColumn(col_title, renderer, text=i)
             col.set_resizable(True)
@@ -12339,7 +12340,7 @@ document.addEventListener('play', function(e){
         box.pack_start(scroll, True, True, 0)
 
         path = bookmarks_path(self.base_dir)
-        box.pack_start(Gtk.Label(label=f"File: {path}"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L(f"File: {path}")), False, False, 0)
         dialog.show_all()
 
         while True:
@@ -12367,7 +12368,7 @@ document.addEventListener('play', function(e){
         try:
             Gtk.show_uri_on_window(self, path.as_uri(), GLib.get_current_time())
         except Exception:
-            self._message("Bookmarks file", str(path))
+            self._message(L("Bookmarks file"), str(path))
 
     def _close_current_tab(self):
         tab = self.current_tab()
@@ -12387,7 +12388,7 @@ document.addEventListener('play', function(e){
         """Ouvre une nouvelle note dans le fil avec le titre et l'URL de la page courante."""
         tab = self.current_tab()
         if not tab or not (tab.uri or '').startswith(('http://', 'https://')):
-            self._message("Partager sur Nostr", "Aucune page web à partager.")
+            self._message(L("Partager sur Nostr"), L("Aucune page web à partager."))
             return
         title = (getattr(tab, 'title', '') or '').strip()
         text = (title + "\n" + tab.uri) if title and title != tab.uri else tab.uri
@@ -12399,13 +12400,13 @@ document.addEventListener('play', function(e){
         try:
             Gtk.show_uri_on_window(self, folder.as_uri(), GLib.get_current_time())
         except Exception:
-            self._message("Profile folder", str(folder))
+            self._message(L("Profile folder"), str(folder))
 
     def _save_page_snapshot(self):
         tab = self.current_tab()
         if not tab:
             return
-        dialog = Gtk.FileChooserDialog(title="Save page snapshot (MHTML)", parent=self, action=Gtk.FileChooserAction.SAVE)
+        dialog = Gtk.FileChooserDialog(title=L("Save page snapshot (MHTML)"), parent=self, action=Gtk.FileChooserAction.SAVE)
         dialog.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
         dialog.set_current_name("page.mhtml")
         resp = dialog.run()
@@ -12417,14 +12418,14 @@ document.addEventListener('play', function(e){
             gfile = Gio.File.new_for_path(filename)
             tab.webview.save_to_file(gfile, WebKit2.SaveMode.MHTML, None, self._on_saved_page, filename)
         except Exception as e:
-            self._message("Save page failed", str(e))
+            self._message(L("Save page failed"), str(e))
 
     def _on_saved_page(self, webview, result, filename):
         try:
             webview.save_to_file_finish(result)
-            self._message("Page saved", f"Saved snapshot to:\n{filename}\n\nNote: this is an MHTML web archive (single file).")
+            self._message(L("Page saved"), L(f"Saved snapshot to:\n{filename}\n\nNote: this is an MHTML web archive (single file)."))
         except Exception as e:
-            self._message("Save page failed", str(e))
+            self._message(L("Save page failed"), str(e))
 
     def _print_page(self):
         tab = self.current_tab()
@@ -12434,13 +12435,13 @@ document.addEventListener('play', function(e){
             op = WebKit2.PrintOperation.new(tab.webview)
             op.run_dialog(self)
         except Exception as e:
-            self._message("Print", f"Print failed: {e}")
+            self._message(L("Print"), L(f"Print failed: {e}"))
 
     def _export_page_pdf(self):
         tab = self.current_tab()
         if not tab:
             return
-        dialog = Gtk.FileChooserDialog(title="Exporter en PDF", parent=self, action=Gtk.FileChooserAction.SAVE)
+        dialog = Gtk.FileChooserDialog(title=L("Exporter en PDF"), parent=self, action=Gtk.FileChooserAction.SAVE)
         dialog.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
         dialog.set_current_name("page.pdf")
         resp = dialog.run()
@@ -12462,24 +12463,24 @@ document.addEventListener('play', function(e){
                 pass
             # print() exports using settings; no dialog needed
             op.print_()
-            self._message("Export PDF", f"Export PDF lancé vers:\n{filename}\n\nSi le fichier est vide/absent, utilise Imprimer... puis 'Print to File'.")
+            self._message(L("Export PDF"), L(f"Export PDF lancé vers:\n{filename}\n\nSi le fichier est vide/absent, utilise Imprimer... puis 'Print to File'."))
         except Exception as e:
-            self._message("Export PDF", f"PDF export failed: {e}")
+            self._message(L("Export PDF"), f"PDF export failed: {e}")
 
     def _toggle_alt_frontends(self):
         self.settings.alt_frontends_enabled = not self.settings.alt_frontends_enabled
         self._save_settings_quiet()
         state = "ON" if self.settings.alt_frontends_enabled else "OFF"
-        self._message("Alternative frontends", f"Redirects to privacy frontends: {state}\n\nYouTube -> {self.settings.alt_youtube_instance}\nYouTube Music -> {self.settings.alt_youtube_music_instance}\nReddit -> {self.settings.alt_reddit_instance}\nX/Twitter -> {self.settings.alt_twitter_instance}\nInstagram -> {self.settings.alt_instagram_instance or '(disabled)'}")
+        self._message(L("Alternative frontends"), f"Redirects to privacy frontends: {state}\n\nYouTube -> {self.settings.alt_youtube_instance}\nYouTube Music -> {self.settings.alt_youtube_music_instance}\nReddit -> {self.settings.alt_reddit_instance}\nX/Twitter -> {self.settings.alt_twitter_instance}\nInstagram -> {self.settings.alt_instagram_instance or '(disabled)'}")
 
     def _update_phishing_list(self):
-        dialog = Gtk.Dialog(title="Update phishing list", transient_for=self, flags=0)
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Update", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Update phishing list"), transient_for=self, flags=0)
+        dialog.add_button(L("Cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Update"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
-        box.pack_start(Gtk.Label(label="Phishing blocklist URL (hosts/domains):"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Phishing blocklist URL (hosts/domains):")), False, False, 0)
         entry = Gtk.Entry()
         entry.set_text(self.settings.phishing_blocklist_url or "https://phishing.army/download/phishing_army_blocklist_extended.txt")
         entry.set_width_chars(70)
@@ -12502,7 +12503,7 @@ document.addEventListener('play', function(e){
             except Exception as e:
                 GLib.idle_add(self._after_blocklist_update, 0, url, str(e))
         threading.Thread(target=work, daemon=True).start()
-        self._message("Updating phishing list", "Downloading phishing list in background.")
+        self._message(L("Updating phishing list"), L("Downloading phishing list in background."))
 
     def _open_feeds_file(self):
         path = feeds_path(self.base_dir)
@@ -12511,7 +12512,7 @@ document.addEventListener('play', function(e){
         try:
             Gtk.show_uri_on_window(self, path.as_uri(), GLib.get_current_time())
         except Exception:
-            self._message("Feeds file", str(path))
+            self._message(L("Feeds file"), str(path))
 
     def _open_radios_file(self):
         path = radios_path(self.base_dir)
@@ -12520,22 +12521,22 @@ document.addEventListener('play', function(e){
         try:
             Gtk.show_uri_on_window(self, path.as_uri(), GLib.get_current_time())
         except Exception:
-            self._message("Radios file", str(path))
+            self._message(L("Radios file"), str(path))
 
     def _share_file_blossom(self):
         # Small-file share via Blossom (manual). Real Nostr-auth upload can be added later.
-        dialog = Gtk.Dialog(title="Partager un petit fichier (Blossom)", transient_for=self, flags=0)
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Choisir fichier...", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Partager un petit fichier (Blossom)"), transient_for=self, flags=0)
+        dialog.add_button(L("Cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Choisir fichier..."), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
-        box.pack_start(Gtk.Label(label="Serveur Blossom:"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Serveur Blossom:")), False, False, 0)
         entry = Gtk.Entry()
         entry.set_text(getattr(self.settings, 'blossom_server_url', '') or 'https://blossom.primal.net')
         entry.set_width_chars(60)
         box.pack_start(entry, False, False, 0)
-        box.pack_start(Gtk.Label(label="Lien public, non chiffré. Vous retrouverez vos liens dans Mes fichiers › Liens partagés."), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Lien public, non chiffré. Vous retrouverez vos liens dans Mes fichiers › Liens partagés.")), False, False, 0)
         dialog.show_all()
         resp = dialog.run()
         server = entry.get_text().strip()
@@ -12544,7 +12545,7 @@ document.addEventListener('play', function(e){
             return
         self.settings.blossom_server_url = server
         self._save_settings_quiet()
-        chooser = Gtk.FileChooserDialog(title="Choisir un fichier à partager (Blossom)", parent=self, action=Gtk.FileChooserAction.OPEN)
+        chooser = Gtk.FileChooserDialog(title=L("Choisir un fichier à partager (Blossom)"), parent=self, action=Gtk.FileChooserAction.OPEN)
         chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
         r2 = chooser.run()
         filename = chooser.get_filename()
@@ -12561,16 +12562,16 @@ document.addEventListener('play', function(e){
 
         def work():
             res = blossom_upload_file(server, Path(filename), _sk, _pk)
-            GLib.idle_add(self._message, "Blossom", (f"OK\nURL: {res.url}\n\n{res.message}" if res.ok else f"Échec\n{res.message}"))
+            GLib.idle_add(self._message, "Blossom", (f"OK\nURL: {res.url}\n\n{res.message}" if res.ok else L(f"Échec\n{res.message}")))
 
         threading.Thread(target=work, daemon=True).start()
-        self._message("Blossom", "Upload lancé en arrière-plan.")
+        self._message("Blossom", L("Upload lancé en arrière-plan."))
 
     def _share_image_blossom(self):
-        chooser = Gtk.FileChooserDialog(title="Choisir une petite image (max 300px)", parent=self, action=Gtk.FileChooserAction.OPEN)
+        chooser = Gtk.FileChooserDialog(title=L("Choisir une petite image (max 300px)"), parent=self, action=Gtk.FileChooserAction.OPEN)
         chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
         f = Gtk.FileFilter()
-        f.set_name("Images")
+        f.set_name(L("Images"))
         for m in ("image/png", "image/jpeg", "image/gif", "image/webp"):
             f.add_mime_type(m)
         chooser.add_filter(f)
@@ -12590,7 +12591,7 @@ document.addEventListener('play', function(e){
             out = Path(tempfile.gettempdir()) / ("pb_share_" + hashlib.sha256((filename + str(time.time())).encode("utf-8")).hexdigest()[:12] + ".png")
             img.save(out, format="PNG")
         except Exception as e:
-            self._message("Image", f"Impossible de préparer l’image : {e}")
+            self._message("Image", L(f"Impossible de préparer l’image : {e}"))
             return
         server = getattr(self.settings, 'blossom_server_url', '') or 'https://blossom.primal.net'
         try:
@@ -12603,20 +12604,20 @@ document.addEventListener('play', function(e){
             res = blossom_upload_file(server, out, sk, pk)
             GLib.idle_add(self._show_blossom_result, res)
         threading.Thread(target=work, daemon=True).start()
-        self._message("Blossom", "Envoi de l’image en arrière-plan…")
+        self._message("Blossom", L("Envoi de l’image en arrière-plan…"))
 
     def _show_blossom_result(self, res):
-        dialog = Gtk.Dialog(title="Image partagée (Blossom)", transient_for=self, flags=0)
-        dialog.add_button("Fermer", Gtk.ResponseType.CLOSE)
+        dialog = Gtk.Dialog(title=L("Image partagée (Blossom)"), transient_for=self, flags=0)
+        dialog.add_button(L("Fermer"), Gtk.ResponseType.CLOSE)
         if getattr(res, 'ok', False) and getattr(res, 'url', ''):
-            dialog.add_button("Copier le lien", 100)
+            dialog.add_button(L("Copier le lien"), 100)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
         if getattr(res, 'ok', False) and getattr(res, 'url', ''):
             info = Gtk.Label(label=(
-                "Image envoyée.\n\nCollez ce lien dans un message (forum ou message privé) :\n"
-                f"{res.url}\n\nTaille : {getattr(res, 'size', 0)} octets"
+                L("Image envoyée.\n\nCollez ce lien dans un message (forum ou message privé) :\n"
+                f"{res.url}\n\nTaille : {getattr(res, 'size', 0)} octets")
             ))
             info.set_xalign(0)
             info.set_line_wrap(True)
@@ -12647,18 +12648,18 @@ document.addEventListener('play', function(e){
 
     def _share_file_torrent(self):
         # Large files: manual torrent workflow (no auto-start). We open/create handoff.
-        dialog = Gtk.Dialog(title="Partager un gros fichier (Torrent, manuel)", transient_for=self, flags=0)
-        dialog.add_button("Fermer", Gtk.ResponseType.CLOSE)
-        dialog.add_button("Choisir fichier...", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Partager un gros fichier (Torrent, manuel)"), transient_for=self, flags=0)
+        dialog.add_button(L("Fermer"), Gtk.ResponseType.CLOSE)
+        dialog.add_button(L("Choisir fichier..."), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
-        box.pack_start(Gtk.Label(label="Mode MVP (local, manuel):\n- aucun démarrage auto\n- pas de DHT/seed auto par défaut\n- pas de client torrent embarqué pour l'instant"), False, False, 0)
-        box.pack_start(Gtk.Label(label="Commande client torrent (optionnelle, ex: transmission-gtk %s) :"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Mode MVP (local, manuel):\n- aucun démarrage auto\n- pas de DHT/seed auto par défaut\n- pas de client torrent embarqué pour l'instant")), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Commande client torrent (optionnelle, ex: transmission-gtk %s) :")), False, False, 0)
         cmd_entry = Gtk.Entry()
         cmd_entry.set_text(getattr(self.settings, 'torrent_client_cmd', '') or '')
         box.pack_start(cmd_entry, False, False, 0)
-        box.pack_start(Gtk.Label(label="Si vide: le navigateur affichera le chemin du fichier à ajouter manuellement dans votre client torrent."), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Si vide: le navigateur affichera le chemin du fichier à ajouter manuellement dans votre client torrent.")), False, False, 0)
         dialog.show_all()
         resp = dialog.run()
         self.settings.torrent_client_cmd = cmd_entry.get_text().strip()
@@ -12666,7 +12667,7 @@ document.addEventListener('play', function(e){
         dialog.destroy()
         if resp != Gtk.ResponseType.OK:
             return
-        chooser = Gtk.FileChooserDialog(title="Choisir un gros fichier à partager (torrent manuel)", parent=self, action=Gtk.FileChooserAction.OPEN)
+        chooser = Gtk.FileChooserDialog(title=L("Choisir un gros fichier à partager (torrent manuel)"), parent=self, action=Gtk.FileChooserAction.OPEN)
         chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
         r2 = chooser.run()
         filename = chooser.get_filename()
@@ -12682,24 +12683,24 @@ document.addEventListener('play', function(e){
                 else:
                     argv = shlex.split(cmd) + [filename]
                 subprocess.Popen(argv)
-                self._message("Torrent", f"Client lancé (manuel).\nFichier: {filename}")
+                self._message("Torrent", L(f"Client lancé (manuel).\nFichier: {filename}"))
                 return
             except Exception as e:
-                self._message("Torrent", f"Impossible de lancer la commande:\n{e}\n\nFichier: {filename}")
+                self._message("Torrent", L(f"Impossible de lancer la commande:\n{e}\n\nFichier: {filename}"))
                 return
-        self._message("Torrent (manuel)", f"Aucun client configuré.\n\nAjoutez ce fichier manuellement dans votre client torrent (création de .torrent / magnet selon votre client):\n{filename}")
+        self._message(L("Torrent (manuel)"), L(f"Aucun client configuré.\n\nAjoutez ce fichier manuellement dans votre client torrent (création de .torrent / magnet selon votre client):\n{filename}"))
 
     def _configure_i2p(self):
         ident = self._active_identity()
         dialog = Gtk.Dialog(title="I2P (optionnel, local)", transient_for=self, flags=0)
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Enregistrer", Gtk.ResponseType.OK)
+        dialog.add_button(L("Cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Enregistrer"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
-        box.pack_start(Gtk.Label(label="Configuration I2P locale (préparation). Le navigateur n'impose pas encore le proxy I2P dans WebKit."), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Configuration I2P locale (préparation). Le navigateur n'impose pas encore le proxy I2P dans WebKit.")), False, False, 0)
 
-        enabled = Gtk.CheckButton(label="Activer le mode I2P (préférence locale)")
+        enabled = Gtk.CheckButton(label=L("Activer le mode I2P (préférence locale)"))
         enabled.set_active(bool(getattr(self.settings, 'i2p_enabled', False)))
         host = Gtk.Entry(); host.set_text(str(getattr(self.settings, 'i2p_proxy_host', '127.0.0.1')))
         port = Gtk.Entry(); port.set_text(str(getattr(self.settings, 'i2p_proxy_port', 4444)))
@@ -12712,11 +12713,11 @@ document.addEventListener('play', function(e){
         grid.attach(port, 1, 2, 1, 1)
         box.pack_start(grid, False, False, 0)
 
-        info = "(aucun compte actif)"
+        info = L("(aucun compte actif)")
         if ident:
-            info = f"Compte actif: {ident.label}\nI2P name: {ident.i2p_name}\nI2P destination (local placeholder): {ident.i2p_destination}\nCréé: {'oui' if ident.i2p_created else 'non'}"
+            info = L(f"Compte actif: {ident.label}\nI2P name: {ident.i2p_name}\nI2P destination (local placeholder): {ident.i2p_destination}\nCréé: {'oui' if ident.i2p_created else 'non'}")
         box.pack_start(Gtk.Label(label=info), False, False, 0)
-        box.pack_start(Gtk.Label(label="Note: création I2P réelle via i2pd/router à intégrer ensuite (SAM/I2CP). Pour l'instant: compte local appairé créé automatiquement."), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Note: création I2P réelle via i2pd/router à intégrer ensuite (SAM/I2CP). Pour l'instant: compte local appairé créé automatiquement.")), False, False, 0)
         dialog.show_all()
         resp = dialog.run()
         if resp == Gtk.ResponseType.OK:
@@ -12742,11 +12743,11 @@ document.addEventListener('play', function(e){
                 self.settings.content_filters_enabled = False
                 self._save_settings_quiet()
                 self.filter_store = None
-                self._message("WebKit filters", f"Could not enable WebKit content filters:\n{e}")
+                self._message(L("WebKit filters"), L(f"Could not enable WebKit content filters:\n{e}"))
                 return
         if self.filter_store_enabled:
             self._build_content_filter()
-            self._message("WebKit filters", "WebKit content filters: ON (advanced).\nIf the browser becomes slow or unstable, turn this OFF.\nDomain blocking still works when OFF.")
+            self._message(L("WebKit filters"), L("WebKit content filters: ON (advanced).\nIf the browser becomes slow or unstable, turn this OFF.\nDomain blocking still works when OFF."))
         else:
             self.content_filter = None
             for tab in self._tabs:
@@ -12754,7 +12755,7 @@ document.addEventListener('play', function(e){
                     tab.apply_content_filter(None)
                 except Exception:
                     pass
-            self._message("WebKit filters", "WebKit content filters: OFF.\nDomain-based blocking remains active.")
+            self._message(L("WebKit filters"), L("WebKit content filters: OFF.\nDomain-based blocking remains active."))
 
     # --- zoom et taille du texte ------------------------------------------------------------------
     ZOOM_STEPS = (0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
@@ -12814,7 +12815,7 @@ document.addEventListener('play', function(e){
             else:
                 self.settings.site_zoom[host] = round(level, 2)
             self._save_settings_quiet()
-        self._announce(f"Zoom {round(level * 100)} %" + (f" pour {host}" if host else ""))
+        self._announce(f"Zoom {round(level * 100)} %" + (L(f" pour {host}") if host else ""))
 
     def _adjust_zoom(self, delta: float):
         tab = self.current_tab()
@@ -12858,15 +12859,15 @@ document.addEventListener('play', function(e){
     def _readability_dialog(self):
         """Paramètres › Taille du texte et zoom."""
         st = self.settings
-        dialog = Gtk.Dialog(title="Taille du texte, zoom et contraste", transient_for=self, flags=0)
-        dialog.add_button("Annuler", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Enregistrer", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Taille du texte, zoom et contraste"), transient_for=self, flags=0)
+        dialog.add_button(L("Annuler"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Enregistrer"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(12)
         box.set_spacing(8)
 
         zoom_values = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
-        zoom_lbl = Gtk.Label(label="Zoom par défaut de toutes les pages", xalign=0)
+        zoom_lbl = Gtk.Label(label=L("Zoom par défaut de toutes les pages"), xalign=0)
         zoom_cb = Gtk.ComboBoxText()
         for z in zoom_values:
             zoom_cb.append_text(f"{round(z * 100)} %")
@@ -12875,36 +12876,36 @@ document.addEventListener('play', function(e){
         box.pack_start(zoom_lbl, False, False, 0)
         box.pack_start(zoom_cb, False, False, 0)
 
-        text_only = Gtk.CheckButton(label="Agrandir seulement le texte (pas les images ni la mise en page)")
+        text_only = Gtk.CheckButton(label=L("Agrandir seulement le texte (pas les images ni la mise en page)"))
         text_only.set_active(bool(st.zoom_text_only))
         box.pack_start(text_only, False, False, 0)
         if 'ui_qt' in type(self).__module__ or getattr(sys.modules.get('gi'), '_pb_stub', False):
-            note = Gtk.Label(label="Sous Windows, la page entière est agrandie.", xalign=0)
+            note = Gtk.Label(label=L("Sous Windows, la page entière est agrandie."), xalign=0)
             box.pack_start(note, False, False, 0)
 
         font_values = [0, 12, 14, 16, 18, 20, 24]
-        font_lbl = Gtk.Label(label="Taille minimale des caractères", xalign=0)
+        font_lbl = Gtk.Label(label=L("Taille minimale des caractères"), xalign=0)
         font_cb = Gtk.ComboBoxText()
         for v in font_values:
-            font_cb.append_text("Aucune" if v == 0 else f"{v} pixels")
+            font_cb.append_text(L("Aucune") if v == 0 else f"{v} pixels")
         mf = int(st.min_font_size or 0)
         font_cb.set_active(min(range(len(font_values)), key=lambda i: abs(font_values[i] - mf)))
         box.pack_start(font_lbl, False, False, 0)
         box.pack_start(font_cb, False, False, 0)
 
-        follow_hc = Gtk.CheckButton(label="Suivre le mode « Contraste élevé » du système "
-                                          "(thème contraste élevé automatique)")
+        follow_hc = Gtk.CheckButton(label=L("Suivre le mode « Contraste élevé » du système "
+                                          "(thème contraste élevé automatique)"))
         follow_hc.set_active(bool(getattr(st, 'high_contrast_auto', True)))
         box.pack_start(follow_hc, False, False, 0)
 
         n = len(st.site_zoom)
-        forget = Gtk.CheckButton(label=f"Oublier le zoom retenu pour chaque site ({n} site{'s' if n > 1 else ''})")
+        forget = Gtk.CheckButton(label=L(f"Oublier le zoom retenu pour chaque site ({n} site{'s' if n > 1 else ''})"))
         forget.set_sensitive(n > 0)
         box.pack_start(forget, False, False, 0)
-        hint = Gtk.Label(label="Ctrl+ et Ctrl- changent le zoom du site affiché, qui est retenu. "
+        hint = Gtk.Label(label=L("Ctrl+ et Ctrl- changent le zoom du site affiché, qui est retenu. "
                                "Ctrl+0 revient au zoom par défaut.\n"
                                "Les menus et les fenêtres suivent la taille du texte du système "
-                               "(Accessibilité › Taille du texte).", xalign=0)
+                               "(Accessibilité › Taille du texte)."), xalign=0)
         hint.set_line_wrap(True)
         box.pack_start(hint, False, False, 0)
 
@@ -12923,7 +12924,7 @@ document.addEventListener('play', function(e){
             st.high_contrast_auto = bool(follow_hc.get_active())
             self._save_settings_quiet()
             self._apply_readability_all()
-            self._announce(f"Zoom par défaut {round(st.default_zoom * 100)} %")
+            self._announce(L(f"Zoom par défaut {round(st.default_zoom * 100)} %"))
         dialog.destroy()
 
     def _next_tab(self):
@@ -13255,21 +13256,21 @@ document.addEventListener('play', function(e){
     def _edit_selected_bookmark(self, *_args):
         sel = self._selected_bookmark()
         if not sel or sel['kind'] != 'bookmark':
-            self._message("Favoris", "Sélectionnez un favori à modifier.")
+            self._message(L("Favoris"), L("Sélectionnez un favori à modifier."))
             return
         old_url = sel['url']
-        dialog = Gtk.Dialog(title="Modifier le favori", transient_for=self, flags=0)
-        dialog.add_button("Annuler", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Enregistrer", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Modifier le favori"), transient_for=self, flags=0)
+        dialog.add_button(L("Annuler"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Enregistrer"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
         name_e = Gtk.Entry(); name_e.set_text(sel['display'])
         url_e = Gtk.Entry(); url_e.set_text(sel['url'])
-        folder_e = Gtk.Entry(); folder_e.set_text(sel['folder']); folder_e.set_placeholder_text("Dossier (optionnel)")
-        box.pack_start(Gtk.Label(label="Nom"), False, False, 0); box.pack_start(name_e, False, False, 0)
+        folder_e = Gtk.Entry(); folder_e.set_text(sel['folder']); folder_e.set_placeholder_text(L("Dossier (optionnel)"))
+        box.pack_start(Gtk.Label(label=L("Nom")), False, False, 0); box.pack_start(name_e, False, False, 0)
         box.pack_start(Gtk.Label(label="URL"), False, False, 0); box.pack_start(url_e, False, False, 0)
-        box.pack_start(Gtk.Label(label="Dossier"), False, False, 0); box.pack_start(folder_e, False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Dossier")), False, False, 0); box.pack_start(folder_e, False, False, 0)
         dialog.show_all()
         resp = dialog.run()
         if resp == Gtk.ResponseType.OK:
@@ -13280,20 +13281,20 @@ document.addEventListener('play', function(e){
     def _delete_selected_bookmark(self, *_args):
         sel = self._selected_bookmark()
         if not sel:
-            self._message("Favoris", "Sélectionnez un favori ou un dossier.")
+            self._message(L("Favoris"), L("Sélectionnez un favori ou un dossier."))
             return
         if sel['kind'] == 'folder':
             folder = sel['folder']
             dialog = Gtk.MessageDialog(transient_for=self, flags=0, message_type=Gtk.MessageType.QUESTION,
-                                       buttons=Gtk.ButtonsType.OK_CANCEL, text="Supprimer le dossier ?")
-            dialog.format_secondary_text(f"Les favoris du dossier \"{folder}\" seront conservés (sans dossier).")
+                                       buttons=Gtk.ButtonsType.OK_CANCEL, text=L("Supprimer le dossier ?"))
+            dialog.format_secondary_text(L(f"Les favoris du dossier \"{folder}\" seront conservés (sans dossier)."))
             if dialog.run() == Gtk.ResponseType.OK:
                 dissolve_folder(self.base_dir, folder)
                 self._refresh_bookmarks_sidebar()
             dialog.destroy()
             return
         if sel['kind'] != 'bookmark':
-            self._message("Favoris", "Les projets et leurs fichiers se suppriment dans « Mes fichiers ».")
+            self._message(L("Favoris"), L("Les projets et leurs fichiers se suppriment dans « Mes fichiers »."))
             return
         remove_bookmark(self.base_dir, sel['url'])
         self._refresh_bookmarks_sidebar()
@@ -13306,8 +13307,8 @@ document.addEventListener('play', function(e){
         self._refresh_bookmarks_sidebar()
 
     def _new_bookmark_folder(self, *_args):
-        dialog = Gtk.Dialog(title="Nouveau dossier / classer", transient_for=self, flags=0)
-        dialog.add_button("Annuler", Gtk.ResponseType.CANCEL)
+        dialog = Gtk.Dialog(title=L("Nouveau dossier / classer"), transient_for=self, flags=0)
+        dialog.add_button(L("Annuler"), Gtk.ResponseType.CANCEL)
         dialog.add_button("OK", Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
@@ -13316,14 +13317,14 @@ document.addEventListener('play', function(e){
         combo = Gtk.ComboBoxText.new_with_entry()      # quotidiens, projets et dossiers existants, ou un nouveau nom
         for name in favtree.folders(self.base_dir):
             combo.append_text(name)
-        folder_e = combo.get_child(); folder_e.set_placeholder_text("Choisir ou écrire un nom")
-        self._a11y_name(folder_e, "Dossier ou projet")
+        folder_e = combo.get_child(); folder_e.set_placeholder_text(L("Choisir ou écrire un nom"))
+        self._a11y_name(folder_e, L("Dossier ou projet"))
         sel = self._selected_bookmark()
         if sel and sel.get('folder'):
             folder_e.set_text(sel['folder'])
-        box.pack_start(Gtk.Label(label="Dossier ou projet (daily = quotidiens)"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Dossier ou projet (daily = quotidiens)")), False, False, 0)
         box.pack_start(combo, False, False, 0)
-        box.pack_start(Gtk.Label(label="Astuce : sélectionnez un favori puis OK pour le classer dans ce dossier."), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Astuce : sélectionnez un favori puis OK pour le classer dans ce dossier.")), False, False, 0)
         dialog.show_all()
         resp = dialog.run()
         if resp == Gtk.ResponseType.OK:
@@ -13338,7 +13339,7 @@ document.addEventListener('play', function(e){
                 pass
             self._refresh_bookmarks_sidebar()
             if folder and not (sel and sel['kind'] == 'bookmark'):
-                self._message("Dossier", f"Dossier \"{folder}\" sera visible quand un favori y sera classé.\\n\\nSélectionnez un favori puis cliquez 📁 pour le mettre dans ce dossier.")
+                self._message(L("Dossier"), L(f"Dossier \"{folder}\" sera visible quand un favori y sera classé.\\n\\nSélectionnez un favori puis cliquez 📁 pour le mettre dans ce dossier."))
         dialog.destroy()
 
     def _on_tab_switched(self, *_args):
@@ -13458,7 +13459,7 @@ document.addEventListener('play', function(e){
                 "<div class='mail-from'>%s</div><div class='mail-subject'>%s</div><div class='mail-snippet'>%s</div>"
                 "</div></a>" % (" unread" if not m.get("is_seen") else "", url(account=account.id, read=m["uid"]),
                                 E(mail.format_date(m.get("date_utc", ""))), E(mail.sender_label(m.get("sender", ""))),
-                                E(m.get("subject") or "(sans objet)"), E(m.get("snippet") or "")))
+                                E(m.get("subject") or L("(sans objet)")), E(m.get("snippet") or "")))
         out.append("</div>")
         return "".join(out)
 
@@ -13475,7 +13476,7 @@ document.addEventListener('play', function(e){
             return ("<div class='mail-bar'><a class='btn' href='%s'>← Retour à la liste</a></div>"
                     "<div class='box'><p class='empty'>Ce message n'est plus dans le cache local. Rafraîchissez la liste pour le retrouver.</p></div>"
                     % url(account=account.id))
-        subject = (full or {}).get("subject") or (cached or {}).get("subject") or "(sans objet)"
+        subject = (full or {}).get("subject") or (cached or {}).get("subject") or L("(sans objet)")
         sender = (full or {}).get("sender") or (cached or {}).get("sender") or ""
         recipients = (full or {}).get("recipients") or (cached or {}).get("recipients") or ""
         date_utc = (full or {}).get("date_utc") or (cached or {}).get("date_utc") or ""
@@ -13515,14 +13516,14 @@ document.addEventListener('play', function(e){
                 else:
                     out.append("<p class='note'>Affichage HTML (scripts et contenus actifs supprimés). Aucune image distante chargée.</p>")
                 out.append("<details style='margin-top:10px'><summary class='note' style='cursor:pointer'>Afficher la version texte brut</summary>"
-                           "<div class='mail-body' style='margin-top:8px'>%s</div></details>" % E(full.get("text") or "(message sans texte affichable)"))
+                           "<div class='mail-body' style='margin-top:8px'>%s</div></details>" % E(full.get("text") or L("(message sans texte affichable)")))
             else:
-                out.append("<div class='mail-body'>%s</div>" % E(full.get("text") or "(message sans texte affichable)"))
+                out.append("<div class='mail-body'>%s</div>" % E(full.get("text") or L("(message sans texte affichable)")))
                 out.append("<p class='note'>Message affiché en texte brut.</p>")
             if full.get("attachments"):
                 out.append("<p class='note'>Pièces jointes (non téléchargées) : %s</p>" % E(", ".join(full["attachments"])))
         else:
-            out.append("<div class='mail-body'>%s</div>" % E((cached.get("snippet") or "(aucun aperçu)")))
+            out.append("<div class='mail-body'>%s</div>" % E((cached.get("snippet") or L("(aucun aperçu)"))))
             if loading:
                 if q.get("delete") == "1":
                     out.append("<p class='note'>Suppression du message du serveur…</p>")
@@ -13553,7 +13554,7 @@ document.addEventListener('play', function(e){
             "</form>%s</div>"
             % (E(account.id, quote=True), E(q.get("to", ""), quote=True), disabled, disabled,
                E(q.get("subject", ""), quote=True), disabled, disabled, E(q.get("body", "")),
-               disabled, "Envoi en cours…" if sending else "Envoyer", url(account=account.id),
+               disabled, L("Envoi en cours…") if sending else L("Envoyer"), url(account=account.id),
                E("%s <%s>" % (account.name, account.email)),
                "<p class='note' role='status'>⏳ Envoi du message en cours, veuillez patienter…</p>" if sending else ""))
 
@@ -13570,19 +13571,19 @@ document.addEventListener('play', function(e){
             try:
                 password = mail.get_secret(self.base_dir, account.id)
                 if not password:
-                    raise mail.MailError("Mot de passe absent pour ce compte. Ouvrez « ⚙ Comptes » pour l'ajouter.")
+                    raise mail.MailError(L("Mot de passe absent pour ce compte. Ouvrez « ⚙ Comptes » pour l'ajouter."))
                 if kind == "full":
                     uid = int(q.get("read") or 0)
                     # Reuse already-loaded full message (e.g. toggling remote images) to avoid unnecessary IMAP fetch.
                     if (account.id, uid) not in self.mail_full:
                         self.mail_full[(account.id, uid)] = mail.fetch_full(account, password, uid)
-                        ok, message = True, "Message complet chargé depuis le serveur."
+                        ok, message = True, L("Message complet chargé depuis le serveur.")
                     else:
                         ok, message = True, ""  # silent when only toggling display options
                 elif kind == "delete":
                     uid = int(q.get("read") or 0)
                     if uid <= 0:
-                        raise mail.MailError("Aucun message sélectionné pour la suppression.")
+                        raise mail.MailError(L("Aucun message sélectionné pour la suppression."))
                     try:
                         logp = Path('/tmp/private-browser-mail.log')
                         with logp.open('a', encoding='utf-8') as _f:
@@ -13595,7 +13596,7 @@ document.addEventListener('play', function(e){
                     except Exception:
                         pass
                     self.mail_full.pop((account.id, uid), None)
-                    ok, message = True, "Message %d supprimé du serveur." % uid
+                    ok, message = True, L("Message %d supprimé du serveur.") % uid
                 else:
                     res = mail.fetch_recent(self.base_dir, account, password)
                     # also try to load folders once (on-demand, only during explicit refresh)
@@ -13605,7 +13606,7 @@ document.addEventListener('play', function(e){
                     except Exception:
                         pass
                     ok = True
-                    message = "%d message(s) mis à jour — %d message(s) dans la boîte de réception." % (res["fetched"], res["in_mailbox"])
+                    message = L("%d message(s) mis à jour — %d message(s) dans la boîte de réception.") % (res["fetched"], res["in_mailbox"])
             except mail.MailError as exc:
                 message = str(exc)
                 try:
@@ -13614,7 +13615,7 @@ document.addEventListener('play', function(e){
                 except Exception:
                     pass
             except Exception as exc:
-                message = "Erreur : %s" % exc
+                message = L("Erreur : %s") % exc
                 try:
                     with open('/tmp/private-browser-mail.log','a',encoding='utf-8') as _f:
                         _f.write("UI mail exception kind=%s err=%r\n" % (kind, exc))
@@ -13658,7 +13659,7 @@ document.addEventListener('play', function(e){
         except Exception:
             uid = 0
         if uid <= 0:
-            self.mail_status[account.id] = {"ok": False, "message": "Aucun message sélectionné pour la suppression."}
+            self.mail_status[account.id] = {"ok": False, "message": L("Aucun message sélectionné pour la suppression.")}
             self.open_url("pb://mail?account=%s" % account.id)
             return
         # Explicit user action only: route through pb://mail?delete=1 so tab.load shows loading + runs one async job.
@@ -13697,11 +13698,11 @@ document.addEventListener('play', function(e){
             try:
                 password = mail.get_secret(self.base_dir, account.id)
                 mail.send_mail(account, password, to, cc, subject, body)
-                ok, message = True, "Message envoyé."
+                ok, message = True, L("Message envoyé.")
             except mail.MailError as exc:
                 ok, message = False, str(exc)
             except Exception as exc:
-                ok, message = False, "Envoi impossible : %s" % exc
+                ok, message = False, L("Envoi impossible : %s") % exc
             self.mail_status[account.id] = {"ok": ok, "message": message}
             GLib.idle_add(self._mail_after_action, tab, account.id)
 
@@ -13712,13 +13713,13 @@ document.addEventListener('play', function(e){
     def _mail_account_dialog_build(self, account_id=""):
         mail = self._mail()
         accounts = mail.list_accounts(self.base_dir)
-        dialog = Gtk.Dialog(title="Compte mail (IMAP / SMTP)", transient_for=self, flags=0)
+        dialog = Gtk.Dialog(title=L("Compte mail (IMAP / SMTP)"), transient_for=self, flags=0)
         dialog.set_default_size(680, -1)
-        dialog.add_button("Annuler", Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Annuler"), Gtk.ResponseType.CANCEL)
         W = {}
-        W["test"] = dialog.add_button("Tester la connexion", Gtk.ResponseType.HELP)
-        dialog.add_button("Supprimer ce compte", Gtk.ResponseType.REJECT)
-        dialog.add_button("Enregistrer", Gtk.ResponseType.OK)
+        W["test"] = dialog.add_button(L("Tester la connexion"), Gtk.ResponseType.HELP)
+        dialog.add_button(L("Supprimer ce compte"), Gtk.ResponseType.REJECT)
+        dialog.add_button(L("Enregistrer"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(12)
         box.set_spacing(8)
@@ -13745,25 +13746,25 @@ document.addEventListener('play', function(e){
             return host, port, sec, line
 
         W["account"] = Gtk.ComboBoxText()
-        W["account"].append("", "＋ Nouveau compte")
+        W["account"].append("", L("＋ Nouveau compte"))
         for a in accounts:
             W["account"].append(a.id, "%s <%s>" % (a.name or a.email, a.email))
         W["provider"] = Gtk.ComboBoxText()
         for provider in mail.PROVIDERS:
             W["provider"].append(provider[0], provider[1])
-        W["name"] = entry("Nom affiché pour l'envoi")
+        W["name"] = entry(L("Nom affiché pour l'envoi"))
         W["email"] = entry("vous@example.org")
-        W["username"] = entry("identifiant (par défaut : l'adresse e-mail)")
-        W["password"] = entry("mot de passe ou mot de passe d'application")
+        W["username"] = entry(L("identifiant (par défaut : l'adresse e-mail)"))
+        W["password"] = entry(L("mot de passe ou mot de passe d'application"))
         W["password"].set_visibility(False)
         W["password"].set_invisible_char("•")
         W["imap_host"], W["imap_port"], W["imap_sec"], imap_line = server_line("serveur IMAP", "993")
         W["smtp_host"], W["smtp_port"], W["smtp_sec"], smtp_line = server_line("serveur SMTP", "587")
 
         grid = Gtk.Grid(column_spacing=10, row_spacing=6)
-        rows = [("Compte", W["account"]), ("Nom affiché", W["name"]), ("Adresse e-mail", W["email"]),
-                ("Fournisseur", W["provider"]), ("Utilisateur", W["username"]), ("Mot de passe", W["password"]),
-                ("Serveur IMAP", imap_line), ("Serveur SMTP", smtp_line)]
+        rows = [(L("Compte"), W["account"]), (L("Nom affiché"), W["name"]), (L("Adresse e-mail"), W["email"]),
+                (L("Fournisseur"), W["provider"]), (L("Utilisateur"), W["username"]), (L("Mot de passe"), W["password"]),
+                (L("Serveur IMAP"), imap_line), (L("Serveur SMTP"), smtp_line)]
         for i, (label, widget) in enumerate(rows):
             lab = Gtk.Label(label=label)
             lab.set_xalign(1.0)
@@ -13775,10 +13776,10 @@ document.addEventListener('play', function(e){
         W["status"].set_line_wrap(True)
         box.pack_start(W["status"], False, False, 0)
         box.pack_start(Gtk.Label(label=(
-            "Le mot de passe est enregistré uniquement dans votre profil local (fichier réservé à votre utilisateur).\n"
+            L("Le mot de passe est enregistré uniquement dans votre profil local (fichier réservé à votre utilisateur).\n"
             "Aucune connexion n'est faite sans votre action : rafraîchir, ouvrir un message, envoyer.\n"
             "Gmail / Yahoo : utilisez un « mot de passe d'application ». Les comptes qui exigent une connexion\n"
-            "OAuth (Microsoft / Outlook personnels) ne sont pas pris en charge.")), False, False, 0)
+            "OAuth (Microsoft / Outlook personnels) ne sont pas pris en charge."))), False, False, 0)
 
         def apply_preset(_combo):
             preset = mail.provider_preset(W["provider"].get_active_id() or "custom")
@@ -13822,8 +13823,8 @@ document.addEventListener('play', function(e){
             W["password"].set_text("")
             has_secret = bool(acc and mail.has_secret(self.base_dir, acc.id))
             W["password"].set_placeholder_text(
-                "inchangé (déjà enregistré) — saisissez-en un pour remplacer" if has_secret
-                else "mot de passe ou mot de passe d'application")
+                L("inchangé (déjà enregistré) — saisissez-en un pour remplacer") if has_secret
+                else L("mot de passe ou mot de passe d'application"))
             W["status"].set_text("")
 
         W["account"].connect("changed", lambda combo: fill(combo.get_active_id() or ""))
@@ -13839,16 +13840,16 @@ document.addEventListener('play', function(e){
         previous = mail.get_account(self.base_dir, existing_id) if existing_id else None
         email = W["email"].get_text().strip()
         if not mail.is_valid_address(email):
-            raise mail.MailError("Adresse e-mail invalide (ex : vous@example.org).")
+            raise mail.MailError(L("Adresse e-mail invalide (ex : vous@example.org)."))
 
         def port_of(widget, default):
             raw = widget.get_text().strip()
             try:
                 value = int(raw) if raw else int(default)
             except ValueError:
-                raise mail.MailError("Port invalide : %s" % raw)
+                raise mail.MailError(L("Port invalide : %s") % raw)
             if not 1 <= value <= 65535:
-                raise mail.MailError("Port hors limites (1-65535) : %d" % value)
+                raise mail.MailError(L("Port hors limites (1-65535) : %d") % value)
             return value
 
         account = mail.MailAccount(
@@ -13866,14 +13867,14 @@ document.addEventListener('play', function(e){
             created_at=previous.created_at if previous else "",
         )
         if not account.imap_host:
-            raise mail.MailError("Serveur IMAP requis (ex : imap.example.org).")
+            raise mail.MailError(L("Serveur IMAP requis (ex : imap.example.org)."))
         if not account.smtp_host:
-            raise mail.MailError("Serveur SMTP requis (ex : smtp.example.org).")
+            raise mail.MailError(L("Serveur SMTP requis (ex : smtp.example.org)."))
         password = W["password"].get_text()
         if not password and previous:
             password = mail.get_secret(self.base_dir, previous.id)   # mot de passe inchangé
         if not password:
-            raise mail.MailError("Mot de passe requis.")
+            raise mail.MailError(L("Mot de passe requis."))
         return account, password
 
     def _mail_show_test_result(self, W, result):
@@ -13898,7 +13899,7 @@ document.addEventListener('play', function(e){
                     W["status"].set_text(str(exc))
                     continue
                 W["test"].set_sensitive(False)
-                W["status"].set_text("Test de connexion en cours…")
+                W["status"].set_text(L("Test de connexion en cours…"))
 
                 def work(account=account, password=password):
                     GLib.idle_add(self._mail_show_test_result, W, mail.test_connection(account, password))
@@ -13909,7 +13910,7 @@ document.addEventListener('play', function(e){
                 try:
                     account, password = self._mail_fields_to_account(W)
                 except mail.MailError as exc:
-                    self._message("Compte mail", str(exc))
+                    self._message(L("Compte mail"), str(exc))
                     continue
                 mail.save_account(self.base_dir, account)
                 mail.save_secret(self.base_dir, account.id, password)
@@ -13919,13 +13920,13 @@ document.addEventListener('play', function(e){
             if resp == Gtk.ResponseType.REJECT:
                 target_id = W["account"].get_active_id() or ""
                 if not target_id:
-                    self._message("Compte mail", "Sélectionnez d'abord un compte existant à supprimer.")
+                    self._message(L("Compte mail"), L("Sélectionnez d'abord un compte existant à supprimer."))
                     continue
                 confirm = Gtk.MessageDialog(transient_for=dialog, modal=True, message_type=Gtk.MessageType.QUESTION,
-                                            buttons=Gtk.ButtonsType.OK_CANCEL, text="Supprimer ce compte mail ?")
+                                            buttons=Gtk.ButtonsType.OK_CANCEL, text=L("Supprimer ce compte mail ?"))
                 confirm.format_secondary_text(
-                    "Le compte, son mot de passe et ses aperçus locaux seront supprimés de ce navigateur.\n"
-                    "Aucun message n'est supprimé sur le serveur.")
+                    L("Le compte, son mot de passe et ses aperçus locaux seront supprimés de ce navigateur.\n"
+                    "Aucun message n'est supprimé sur le serveur."))
                 remove = confirm.run() == Gtk.ResponseType.OK
                 confirm.destroy()
                 if remove:
@@ -13976,7 +13977,7 @@ document.addEventListener('play', function(e){
 
     def _ui_pick_folder(self, title: str):
         chooser = Gtk.FileChooserDialog(title=title, parent=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
-        chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, "Choisir ce dossier", Gtk.ResponseType.OK)
+        chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, L("Choisir ce dossier"), Gtk.ResponseType.OK)
         chooser.set_current_folder(os.path.expanduser('~'))
         r, name = chooser.run(), chooser.get_filename()
         chooser.destroy()
@@ -14088,7 +14089,7 @@ document.addEventListener('play', function(e){
         self.settings.clean_on_exit = not self.settings.clean_on_exit
         self._save_settings_quiet()
         state = "ON" if self.settings.clean_on_exit else "OFF"
-        self._message("Clean on exit", f"Clear browsing data on exit: {state}")
+        self._message(L("Clean on exit"), L(f"Clear browsing data on exit: {state}"))
 
     # --- Gestes VigiRing (bague connectée, optionnel) --------------------------------------------
     def _apply_gestures_setting(self):
@@ -14111,9 +14112,9 @@ document.addEventListener('play', function(e){
         self._save_settings_quiet()
         self._apply_gestures_setting()
         if enabled:
-            text = "Gestes VigiRing : ON — CLIC = Espace, ROTATION = Tab, GRAND GESTE = Maj+Tab (démon VigiRing requis)"
+            text = L("Gestes VigiRing : ON — CLIC = Espace, ROTATION = Tab, GRAND GESTE = Maj+Tab (démon VigiRing requis)")
         else:
-            text = "Gestes VigiRing : OFF"
+            text = L("Gestes VigiRing : OFF")
         try:
             self.status.set_text(text)
         except Exception:
@@ -14210,11 +14211,11 @@ document.addEventListener('play', function(e){
 
     def _choose_theme(self):
         themes = list_themes(self.base_dir)
-        dialog = Gtk.Dialog(title="Thème visuel", transient_for=self, flags=0)
-        dialog.add_button("Annuler", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Exporter...", Gtk.ResponseType.HELP)
-        dialog.add_button("Importer...", Gtk.ResponseType.APPLY)
-        dialog.add_button("Appliquer", Gtk.ResponseType.OK)
+        dialog = Gtk.Dialog(title=L("Thème visuel"), transient_for=self, flags=0)
+        dialog.add_button(L("Annuler"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(L("Exporter..."), Gtk.ResponseType.HELP)
+        dialog.add_button(L("Importer..."), Gtk.ResponseType.APPLY)
+        dialog.add_button(L("Appliquer"), Gtk.ResponseType.OK)
         box = dialog.get_content_area()
         box.set_border_width(10)
         box.set_spacing(8)
@@ -14224,23 +14225,23 @@ document.addEventListener('play', function(e){
         current = getattr(self.settings, 'theme_id', 'nordic-frost')
         ids = {t.id for t in themes}
         combo.set_active_id(current if current in ids else ('nordic-frost' if 'nordic-frost' in ids else (themes[0].id if themes else 'nordic-frost')))
-        box.pack_start(Gtk.Label(label="Choisir un thème visuel :"), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Choisir un thème visuel :")), False, False, 0)
         box.pack_start(combo, False, False, 0)
-        box.pack_start(Gtk.Label(label="Pour une meilleure lisibilité : « Contraste élevé — noir » ou « — blanc ».", xalign=0), False, False, 0)
-        box.pack_start(Gtk.Label(label="Un fichier par thème (JSON). Ex: nordic-frost.theme.json. Vous pouvez exporter/importer.", xalign=0), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Pour une meilleure lisibilité : « Contraste élevé — noir » ou « — blanc »."), xalign=0), False, False, 0)
+        box.pack_start(Gtk.Label(label=L("Un fichier par thème (JSON). Ex: nordic-frost.theme.json. Vous pouvez exporter/importer."), xalign=0), False, False, 0)
         dialog.show_all()
         while True:
             resp = dialog.run()
             tid = combo.get_active_id() or 'nordic-frost'
             if resp == Gtk.ResponseType.APPLY:
-                chooser = Gtk.FileChooserDialog(title="Importer un thème (.theme.json)", parent=self, action=Gtk.FileChooserAction.OPEN)
+                chooser = Gtk.FileChooserDialog(title=L("Importer un thème (.theme.json)"), parent=self, action=Gtk.FileChooserAction.OPEN)
                 chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
                 filt = Gtk.FileFilter(); filt.set_name("Theme JSON"); filt.add_pattern("*.json")
                 chooser.add_filter(filt)
                 if chooser.run() == Gtk.ResponseType.OK and chooser.get_filename():
                     try:
                         imported = import_theme_file(self.base_dir, Path(chooser.get_filename()))
-                        self._message("Thème importé", f"Thème importé: {imported.name}\nID: {imported.id}\nFichier: profiles/default/themes/{imported.id}.theme.json")
+                        self._message(L("Thème importé"), L(f"Thème importé: {imported.name}\nID: {imported.id}\nFichier: profiles/default/themes/{imported.id}.theme.json"))
                         # refresh combo
                         combo.remove_all()
                         themes = list_themes(self.base_dir)
@@ -14248,20 +14249,20 @@ document.addEventListener('play', function(e){
                             combo.append(th.id, th.name)
                         combo.set_active_id(imported.id)
                     except Exception as e:
-                        self._message("Import thème", f"Échec: {e}")
+                        self._message(L("Import thème"), L(f"Échec: {e}"))
                 chooser.destroy()
                 continue
             if resp == Gtk.ResponseType.HELP:
                 theme = get_theme(self.base_dir, tid)
-                chooser = Gtk.FileChooserDialog(title="Exporter le thème", parent=self, action=Gtk.FileChooserAction.SAVE)
+                chooser = Gtk.FileChooserDialog(title=L("Exporter le thème"), parent=self, action=Gtk.FileChooserAction.SAVE)
                 chooser.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
                 chooser.set_current_name(f"{theme.id}.theme.json")
                 if chooser.run() == Gtk.ResponseType.OK and chooser.get_filename():
                     try:
                         out = export_theme(self.base_dir, tid, Path(chooser.get_filename()))
-                        self._message("Thème exporté", f"Exporté vers:\n{out}")
+                        self._message(L("Thème exporté"), L(f"Exporté vers:\n{out}"))
                     except Exception as e:
-                        self._message("Export thème", f"Échec: {e}")
+                        self._message(L("Export thème"), L(f"Échec: {e}"))
                 chooser.destroy()
                 continue
             if resp != Gtk.ResponseType.OK:
@@ -14273,7 +14274,7 @@ document.addEventListener('play', function(e){
             self._save_settings_quiet()
             dialog.destroy()
             self._set_theme_now(tid)
-            self._announce(f"Thème appliqué : {get_theme(self.base_dir, tid).name}")
+            self._announce(L(f"Thème appliqué : {get_theme(self.base_dir, tid).name}"))
             return
 
     def _sync_high_contrast(self, on: bool, dark: bool = True):
@@ -14288,13 +14289,13 @@ document.addEventListener('play', function(e){
             tid = 'contraste-eleve-noir' if dark else 'contraste-eleve-blanc'
             self._set_theme_now(tid)
             self._save_settings_quiet()
-            self._announce("Contraste élevé du système : thème " + get_theme(self.base_dir, tid).name)
+            self._announce(L("Contraste élevé du système : thème ") + get_theme(self.base_dir, tid).name)
         elif not on and is_hc and st.theme_before_contrast:
             tid = st.theme_before_contrast
             st.theme_before_contrast = ''
             self._set_theme_now(tid)
             self._save_settings_quiet()
-            self._announce("Thème rétabli : " + get_theme(self.base_dir, tid).name)
+            self._announce(L("Thème rétabli : ") + get_theme(self.base_dir, tid).name)
 
     def _watch_desktop_contrast(self):
         """Linux : réglage « Contraste élevé » du bureau (GNOME, Cinnamon, MATE…)."""

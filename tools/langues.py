@@ -56,6 +56,10 @@ def phrases():
                     fr, en = text(n.args[-2]), text(n.args[-1])
                     if fr and en and re.search(r'[^\W\d_]', re.sub(r'\{\d\}', '', fr)):
                         out.setdefault(fr, en)
+    for f in ('en.json', 'fr.json'):                     # phrases de L() et des pages : en.json français -> anglais, fr.json anglais -> français
+        for k, v in json.loads((LANG / f).read_text(encoding='utf-8')).items():
+            if k != '_name':
+                out.setdefault(k, v if f == 'en.json' else k)
     return out
 
 
@@ -71,6 +75,8 @@ def main(a):
         return 0
     print(len(want), 'phrases dans le programme')
     for p in sorted(LANG.glob('*.json')):
+        if p.stem in ('fr', 'en'):
+            continue
         have = json.loads(p.read_text(encoding='utf-8'))
         print(p.name, 'manquent :', [k for k in want if not have.get(k)])
     return 0

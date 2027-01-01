@@ -6,6 +6,7 @@ Le panneau d'IA est commun aux livres (ui_linux.books_ui).
 """
 from __future__ import annotations
 
+from core.i18n import L
 import json
 import os
 import re
@@ -145,10 +146,10 @@ class TextViewMixin:
         try:
             p = Path(path)
             if p.stat().st_size > MAX_TEXT:
-                raise OSError(self._tt('Ce fichier est trop gros (20 Mo au maximum).', 'This file is too big (20 MB max).'))
+                raise OSError(self._tt(L('Ce fichier est trop gros (20 Mo au maximum).'), 'This file is too big (20 MB max).'))
             data = p.read_bytes()
         except OSError as e:
-            self._message(self._tt('Texte', 'Text'), str(e))
+            self._message(self._tt(L('Texte'), 'Text'), str(e))
             return
         if tab is None:
             self.new_tab('pb://books')
@@ -214,7 +215,7 @@ class TextViewMixin:
             state['failed'] = True
             print('text download failed:', error.message)
             clean()
-            self._message(self._tt('Texte', 'Text'), self._tt('Ce texte n’a pas pu être chargé.', 'This text could not be loaded.'))
+            self._message(self._tt(L('Texte'), 'Text'), self._tt(L('Ce texte n’a pas pu être chargé.'), 'This text could not be loaded.'))
 
         def finished(_dl):
             if state.get('failed') or not target.is_file():
@@ -250,7 +251,7 @@ class TextViewMixin:
         if not docs:
             return True
         return self._ui_confirm(self._tt('Fermer sans enregistrer ?', 'Close without saving?'),
-                                self._tt('Modifications non enregistrées : ', 'Unsaved changes: ') + ', '.join(d.name for d in docs))
+                                self._tt(L('Modifications non enregistrées : '), 'Unsaved changes: ') + ', '.join(d.name for d in docs))
 
     def text_confirm_close(self, tab) -> bool:
         doc = self._texts().get(_doc_id(tab))
@@ -280,7 +281,7 @@ class TextViewMixin:
                     self._text_action(action, doc, get)
         except Exception as e:
             print('text action failed:', action, repr(e))
-            self._message(self._tt('Texte', 'Text'), str(e) or repr(e))
+            self._message(self._tt(L('Texte'), 'Text'), str(e) or repr(e))
         return True
 
     def _text_action(self, action, doc, get) -> None:
@@ -460,8 +461,8 @@ class TextViewMixin:
                 f"{local}{web}<div id='ai-out' role='region' aria-label='{esc(tr('Réponse', 'Answer'))}'></div></details>")
 
     def _ai_cfg(self, pre: str) -> dict:
-        return {'pre': pre, 'tAsk': self._tt('Écrivez d’abord votre question.', 'Type your question first.'),
-                'tThink': self._tt('L’IA lit le passage… cela peut prendre une minute.', 'The AI is reading… this may take a minute.')}
+        return {'pre': pre, 'tAsk': self._tt(L('Écrivez d’abord votre question.'), 'Type your question first.'),
+                'tThink': self._tt(L('L’IA lit le passage… cela peut prendre une minute.'), 'The AI is reading… this may take a minute.')}
 
     # --- page -------------------------------------------------------------------------------------
     def render_text_page(self, lang: str = 'fr', query=None) -> str:
