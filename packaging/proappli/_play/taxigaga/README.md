@@ -11,7 +11,8 @@ Jeu de taxi en 3D dans le centre de Paris, pour ordinateur et téléphone. Aucun
 - Grand plan (touche P, ou toucher le petit plan) : zoom, déplacement, choix d'un lieu. Panneaux de direction : `Streets.directions()` dans `details.js`, calculés par plus court chemin en respectant les sens uniques.
 - `paris.json`, `vincennes.json` : rues, bâtiments, eau, jardins (`outils/carte.py`). `boutiques.json`, `boutiques-vincennes.json` : enseignes, métro, bus (`outils/boutiques.py`).
 - Scores : `PBGames.ui({ game: 'taxigaga' })`, envoyés à la fin d'un « service » seulement, jamais en balade libre.
-- Règle du jeu : personne n'est blessé. Passants, manifestants, chiens et cyclistes s’écartent toujours.
+- Police : bloqué plus de 5 secondes (`held`), le taxi est arrêté (`arrest()`), puis `prison()` efface l'argent et les courses de la partie ; le record et les taxis débloqués restent.
+- Règle du jeu : personne n'est blessé, la police ne tire jamais. Passants, manifestants, chiens et cyclistes s’écartent toujours.
 - Après une modification, changer `?v=` dans `index.html` et dans les `import`.
 
 ## Refaire la carte
