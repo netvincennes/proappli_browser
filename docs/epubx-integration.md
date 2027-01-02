@@ -8,10 +8,8 @@ ou signataire distant NIP-46).
 
 Références :
 
-- Spécifications : [EPUBX v2](https://github.com/netvincennes/epubx/blob/main/spec/epubx-v2.md) ·
-  [EPUBX v1](https://github.com/netvincennes/epubx/blob/main/spec/epubx-v1.md)
-- Vecteurs de test : [v2](https://github.com/netvincennes/epubx/blob/main/spec/vectors-v2.json) ·
-  [v1](https://github.com/netvincennes/epubx/blob/main/spec/vectors.json)
+- Spécification : [EPUBX](https://github.com/netvincennes/epubx/blob/main/spec/epubx-v2.md)
+- Vecteurs de test : [spec/vectors-v2.json](https://github.com/netvincennes/epubx/blob/main/spec/vectors-v2.json)
 - Bibliothèques : [`epubx`](https://github.com/netvincennes/epubx/tree/main/packages/core) 2.x,
   [`epubx-reader`](https://github.com/netvincennes/epubx/tree/main/packages/reader) 1.2.x,
   [`epubx-cli`](https://github.com/netvincennes/epubx/tree/main/packages/cli) 2.x
@@ -44,16 +42,15 @@ champ `nsec`) :
   (signataire : `window.nostr` du navigateur, ou client NIP-46 `Nip46Signer` inclus dans le
   bundle) ;
 - Private Browser n'a aujourd'hui **pas** `nip44.decrypt` dans son pont `window.nostr` : le lot
-  « signataire du navigateur » consiste à l'ajouter (Python `core/nostr_nip44.py` existe déjà) ;
-- les anciens `.epubx` v1 restent lisibles avec le `nsec` uniquement.
+  « signataire du navigateur » consiste à l'ajouter (Python `core/nostr_nip44.py` existe déjà).
 
 **Trois modes d'ouverture à proposer dans la page, dans cet ordre de priorité :**
 
 1. **Signataire du navigateur (recommandé)** — bouton « Ouvrir avec mon compte Nostr » : actif
    si le signataire du navigateur est disponible et correspond à l'acheteur. Aucun `nsec` saisi
    dans la page ; le déchiffrement NIP-44 est fait par le pont interne (`window.nostr.nip44`).
-2. **Clé privée (`nsec`)** — champ mot de passe, pour les fichiers v1 et pour les comptes qui ne
-   sont pas celui du navigateur. Fallback toujours disponible.
+2. **Clé privée (`nsec`)** — champ mot de passe, pour les comptes qui ne sont pas celui du
+   navigateur ou si le signataire n'est pas disponible. Fallback toujours disponible.
 3. **Signataire distant (NIP-46, `bunker://…`)** — champ URI optionnel, traité par
    `Nip46Signer` du bundle ; nécessite `connect-src wss:` dans la CSP de la page lecteur.
 
@@ -104,7 +101,7 @@ champ `nsec`) :
 
 **Fini quand.**
 
-- [ ] Un `.epubx` (v1 ou v2) s'ajoute (bouton « Ajouter un fichier », dépôt dans `books/`,
+- [ ] Un `.epubx` s'ajoute (bouton « Ajouter un fichier », dépôt dans `books/`,
       double-clic système), s'affiche dans « Mes livres » avec cadenas et `npub` destinataire,
       se range dans un dossier, se déplace, se supprime, s'exporte à l'identique.
 - [ ] `pb://books?read=<id>` sur un `.epubx` montre titre, auteur, destinataire, le champ `nsec`
@@ -129,7 +126,7 @@ champ `nsec`) :
   de slots), les déplace, les supprime, les exporte tels quels — comme n'importe quel livre,
   avec un cadenas.
 - **Côté lecture (page interne `pb://books?read=…`)** : pour un `.epubx`, la page embarque le
-  composant `<epubx-reader>` (bundle `epubx-reader.global.js` v1.2.0, ~420 Ko, qui contient
+  composant `<epubx-reader>` (bundle `epubx-reader.global.js` v1.2.0, ~409 Ko, qui contient
   `epubx` + epub.js + JSZip + le client NIP-46). L'utilisateur ouvre le livre :
   - **avec son `nsec`** (champ mot de passe) : la page déchiffre localement, hors-ligne ;
   - **avec le signataire du navigateur** (`window.nostr.nip44.decrypt`, pont interne) : le
@@ -149,13 +146,11 @@ champ `nsec`) :
 
 | Brique | Fichier | Taille | Rôle |
 |---|---|---:|---|
-| Liseuse complète | `packages/reader/dist/epubx-reader.global.js` | ~420 Ko minifié | `epubx` 2.x + epub.js 0.3.93 + JSZip 3.10.1 + `<epubx-reader>` 1.2.0 + `Nip46Signer` ; un seul script classique à inliner. |
-| Cœur seul | `packages/core/dist/epubx.global.js` | ~26 Ko | `window.EpubX` : `inspectEpubx`, `parseEpubx`, `decryptEpub`, `decryptEpubWithSigner`, `nip44Decrypt`… (inutile dans la page lecteur si l'on utilise `<epubx-reader>`). |
-| Spécification v2 | `spec/epubx-v2.md` | — | Slots `ecdh` / `nip44`, NIP-44, procédures nsec et signataire, sécurité. |
-| Spécification v1 | `spec/epubx-v1.md` | — | Ancien format, toujours lisible. |
-| Vecteurs v2 | `spec/vectors-v2.json` | 53 Ko | 3 valides (complet, signataire seul, nsec seul) + 19 invalides. |
-| Vecteurs v1 | `spec/vectors.json` | 23 Ko | 2 valides + 12 invalides. |
-| Exemple | `examples/reader/` | — | Page de référence avec les trois modes d'ouverture et un fichier v2 d'exemple. |
+| Liseuse complète | `packages/reader/dist/epubx-reader.global.js` | ~409 Ko minifié | `epubx` 2.x + epub.js 0.3.93 + JSZip 3.10.1 + `<epubx-reader>` 1.2.0 + `Nip46Signer` ; un seul script classique à inliner. |
+| Cœur seul | `packages/core/dist/epubx.global.js` | ~25 Ko | `window.EpubX` : `inspectEpubx`, `parseEpubx`, `decryptEpub`, `decryptEpubWithSigner`, `nip44Decrypt`… (inutile dans la page lecteur si l'on utilise `<epubx-reader>`). |
+| Spécification | `spec/epubx-v2.md` | — | Format EPUBX (signature `EPUBX2`), slots `ecdh` / `nip44`, NIP-44, procédures nsec et signataire, sécurité. |
+| Vecteurs | `spec/vectors-v2.json` | 53 Ko | 3 valides (complet, signataire seul, nsec seul) + 19 invalides. |
+| Exemple | `examples/reader/` | — | Page de référence avec les trois modes d'ouverture et un fichier d'exemple. |
 
 Le bundle `epubx-reader.global.js` v1.2.0 a été vérifié : il ne contient ni `</script`, ni
 `pb://action/` (utile, car Private Browser signe les actions internes par substitution de texte
@@ -167,7 +162,7 @@ DOMPurify), sans conséquence pour le parseur `<script>`.
 ```js
 const reader = document.querySelector('epubx-reader');
 await reader.openBytes(name, bytes);                 // état « locked » : titre, auteur, npub, slot unlock
-await reader.unlock(nsec, { cfi });                  // déchiffre avec le nsec (v1/v2) ; method: 'nsec'
+await reader.unlock(nsec, { cfi });                  // déchiffre avec le nsec ; method: 'nsec'
 await reader.unlockWithSigner(signer, { cfi });      // v2 avec slot nip44 ; method: 'signer'
 // signer = window.nostr (NIP-07 : getPublicKey + nip44.decrypt) ou new Nip46Signer(bunkerUri)
 reader.addEventListener('epubx:relocated', (e) => { /* e.detail = { href, label, percentage, index, cfi } */ });
@@ -177,7 +172,7 @@ reader.addEventListener('epubx:closed', () => { /* … */ });
 
 Codes d'erreur à traduire (`err.code`) : `NOT_RECIPIENT`, `INVALID_KEY`, `DECRYPT_FAILED`,
 `NOT_EPUB`, `BAD_FORMAT`, `TRUNCATED`, `UNSUPPORTED_VERSION`, `UNSUPPORTED_KEY_SLOT`,
-`SIGNER_NOT_SUPPORTED` (fichier v1 ou sans slot `nip44`), `SIGNER_ERROR` (refus, délai,
+`SIGNER_NOT_SUPPORTED` (fichier sans slot `nip44`), `SIGNER_ERROR` (refus, délai,
 signataire absent), `NIP44_ERROR`, `RENDER_FAILED`.
 
 ---
@@ -210,12 +205,12 @@ signataire absent), `NIP44_ERROR`, `RENDER_FAILED`.
 │ Python (pb://books)      │        │ Page interne « lecteur EPUBX » (moteur de rendu)       │
 │                          │        │                                                        │
 │ Library : livre.epubx    │  HTML  │  <epubx-reader> + bundle epubx-reader.global.js 1.2.0  │
-│   (chiffré, v1 ou v2)    │───────▶│  + octets .epubx en base64 (chiffrés) dans la page     │
+│   (chiffré)              │───────▶│  + octets .epubx en base64 (chiffrés) dans la page     │
 │   titre, auteur, npub    │        │                                                        │
 │   (en-tête public)       │        │  ① bouton « Mon compte Nostr » → unlockWithSigner(window.nostr)
 │                          │        │       └─ window.nostr.nip44.decrypt → pont Python        │
 │ library.json :           │        │          (core/nostr_nip44.py, identité active)         │
-│   pos / epubx_pos (CFI)  │◀───────│  ② champ nsec → unlock(key)  (v1/v2, hors-ligne)        │
+│   pos / epubx_pos (CFI)  │◀───────│  ② champ nsec → unlock(key)  (hors-ligne)               │
 │                          │ action │  ③ bunker:// → Nip46Signer → unlockWithSigner(signer)   │
 └──────────────────────────┘ signée └────────────────────────────────────────────────────────┘
                                         le livre en clair et la CEK ne quittent pas la page
@@ -329,10 +324,10 @@ media-src data: blob:;
 
 ### 5.3 Taille de la page et des fichiers
 
-- Bundle lecteur : **~420 Ko** (epub.js + JSZip + epubx 2.x + Nip46Signer) ; à inliner une fois.
+- Bundle lecteur : **~409 Ko** (epub.js + JSZip + epubx 2.x + Nip46Signer) ; à inliner une fois.
 - Le `.epubx` est embarqué en base64 : **1,33 ×** sa taille (un livre de 2 Mo → ~2,7 Mo de HTML).
   `load_html` avec plusieurs Mo de HTML est à mesurer (temps d'ouverture, mémoire).
-- Proposition v1 : **limite indicative 16 Mo** par `.epubx` (≈ 21 Mo de base64), avec un message
+- Proposition : **limite indicative 16 Mo** par `.epubx` (≈ 21 Mo de base64), avec un message
   clair au-delà (page d'avertissement sans embarquer le fichier). Au-delà, prévoir un schéma de
   service du fichier (handler qui répond aux octets, en Qt via `PbSchemeHandler`, en GTK via un
   schéma enregistré) pour éviter le base64.
@@ -450,18 +445,18 @@ des libellés internes du composant pourra être ajoutée plus tard (attributs/p
 
 ### 6.1 `core/epubx.py` (nouveau) — lecture seule de l'en-tête, sans crypto
 
-But : donner à la bibliothèque Python les métadonnées publiques d'un `.epubx` **v1 ou v2** et
-refuser un fichier manifestement invalide. **Aucun déchiffrement.**
+But : donner à la bibliothèque Python les métadonnées publiques d'un `.epubx` et refuser un
+fichier manifestement invalide. **Aucun déchiffrement.**
 
 ```python
-"""En-tête public des fichiers EPUBX v1 et v2 (lecture seule, sans cryptographie).
-Spécifications : spec/epubx-v1.md et spec/epubx-v2.md (dépôt netvincennes/epubx)."""
+"""En-tête public des fichiers EPUBX (lecture seule, sans cryptographie).
+Spécification : spec/epubx-v2.md (dépôt netvincennes/epubx)."""
 
 class EpubxError(ValueError):
     pass
 
 def read_header(path_or_bytes) -> dict:
-    """Renvoie {'version': 1|2, 'title', 'author', 'recipient', 'recipient_pubkey',
+    """Renvoie {'version': 2, 'title', 'author', 'recipient', 'recipient_pubkey',
                 'created_at', 'slots': ['nip44', 'ecdh', ...] | [],
                 'lire_nsec': True, 'lire_signataire': bool, 'size': ...}.
     Lève EpubxError si le fichier est tronqué, altéré ou d'une version non prise en charge."""
@@ -469,27 +464,26 @@ def read_header(path_or_bytes) -> dict:
 
 Contrôles :
 
-1. Signature `EPUBX1\r\n` ou `EPUBX2\r\n` (une signature `EPUBX<n>` inconnue → erreur « version
-   non prise en charge ») ; `L = uint32 BE` ; `2 ≤ L ≤ 65536` ; `taille ≥ 12 + L + 16`.
-2. JSON UTF-8 strict, objet ; `format == 'epubx'` ; `version` = 1 ou 2 et cohérent avec la
-   signature ; `alg == 'AES-256-GCM'` ; `curve == 'secp256k1'` ; pour v1, `kdf == 'HKDF-SHA256'`.
+1. Signature `EPUBX2\r\n` (toute autre signature, dont l'ancienne `EPUBX1\r\n`, → erreur
+   « version non prise en charge ») ; `L = uint32 BE` ; `2 ≤ L ≤ 65536` ; `taille ≥ 12 + L + 16`.
+2. JSON UTF-8 strict, objet ; `format == 'epubx'` ; `version == 2` ; `alg == 'AES-256-GCM'` ;
+   `curve == 'secp256k1'`.
 3. `recipient` / `recipient_pubkey` : `npub` bech32 valide (réutiliser `core/nostr_nip.py` :
    `nip19_decode`, `pubhex_from_npub`), 64 hex minuscules, cohérence, point valide.
 4. `nonce` : base64 canonique de 12 octets (décoder avec `base64.b64decode(..., validate=True)`
    puis vérifier `b64encode(décodé) == chaîne`).
-5. v1 : `ephemeral_pubkey` compressé valide (préfixe 02/03, point sur la courbe).
-6. v2 : `key_slots` tableau de 1 à 16 objets ; type `ecdh` : `ephemeral_pubkey` valide,
+5. `key_slots` tableau de 1 à 16 objets ; type `ecdh` : `ephemeral_pubkey` valide,
    `nonce` canonique 12 octets, `wrapped_key` canonique 48 octets ; type `nip44` :
    `sender_pubkey` 64 hex point valide, `ciphertext` base64 canonique de 99 à 4096 octets avec
    premier octet `0x02` ; types inconnus : ignorés (mais `type` chaîne exigé). Un slot connu
    mal formé → erreur.
-7. Champs optionnels `created_at`, `title`, `author` : chaînes si présents.
-8. `slots` renvoyés = types **connus** présents (`['nip44', 'ecdh']`, etc.) ;
-   `lire_nsec = bool(slots)` (v1 : vrai) ; `lire_signataire = (version == 2 and 'nip44' in slots)`.
+6. Champs optionnels `created_at`, `title`, `author` : chaînes si présents.
+7. `slots` renvoyés = types **connus** présents (`['nip44', 'ecdh']`, etc.) ;
+   `lire_nsec = bool(slots)` ; `lire_signataire = ('nip44' in slots)`.
 
-Tests : `tests/test_epubx.py` — lire les 3 vecteurs valides v2 et 2 valides v1 (titre, auteur,
-destinataire, version, slots) et les invalides v2 (mêmes attentes que `test/vectors-v2.test.mjs`) ;
-copier les vecteurs dans `tests/fixtures/` ou les lire depuis un chemin local.
+Tests : `tests/test_epubx.py` — lire les 3 vecteurs valides (titre, auteur, destinataire, version,
+slots) et les 19 vecteurs invalides (mêmes attentes que `test/vectors-v2.test.mjs`) ; copier
+`spec/vectors-v2.json` dans `tests/fixtures/` ou le lire depuis un chemin local.
 
 ### 6.2 `core/books.py` — reconnaître et ranger les `.epubx`
 
@@ -622,7 +616,7 @@ Colle (placée après le bundle dans le même `<script>`) :
       .then(finish);
   });
 
-  // 3. Clé privée (nsec) : v1 et v2
+  // 3. Clé privée (nsec)
   document.getElementById('epubx-eye').addEventListener('click', function () {
     var show = input.type === 'password';
     input.type = show ? 'text' : 'password';
@@ -699,7 +693,7 @@ Remarques :
 Le lire une fois (cache module) et l'inliner dans le `<script>` avant la colle. Mettre à jour
 le bundle et sa version en même temps que la spec ; vérifier après chaque mise à jour :
 `grep -c '</script'` et `grep -c 'pb://action/'` doivent renvoyer 0 (c'est le cas de la
-1.2.0). Taille : ~420 Ko.
+1.2.0). Taille : ~409 Ko.
 
 **f) Taille.** Contrôler la taille des octets avant d'inliner : au-delà de **16 Mo**, afficher
 une page d'avertissement (sans embarquer le fichier) : « Ce livre EPUBX est trop volumineux
@@ -825,9 +819,9 @@ Voir § 5.5 pour le code. Points d'attention :
 
 ### 8.1 Tests Python (pytest)
 
-- `read_header` : vecteurs valides v1 (2) et v2 (3) → version, titre, auteur, destinataire,
-  slots ; vecteurs invalides v1 et v2 → `EpubxError` ; fichier tronqué, en-tête trop grand,
-  JSON invalide.
+- `read_header` : les 3 vecteurs valides → version 2, titre, auteur, destinataire, slots ;
+  les 19 vecteurs invalides → `EpubxError` (dont l'ancienne signature `EPUBX1`) ; fichier
+  tronqué, en-tête trop grand, JSON invalide.
 - `Library.sync()` avec un dossier temporaire contenant un `.epubx` v2, un `.epubx` altéré
   (ignoré), un `.epub` normal : champs `format='epubx'`, `recipient`, `epubx_version`,
   `epubx_slots`, `epubx_signataire`, `chapters=1`.
@@ -854,7 +848,7 @@ Voir § 5.5 pour le code. Points d'attention :
      (`ws://127.0.0.1`), ouvrir depuis le champ `bunker://…` ; URI invalide → message clair.
   5. Mauvaise clé → message ; `nsec` invalide → message ; fichier modifié d'un octet → échec
      propre, pas de plantage.
-  6. Fichier v1 : lisible avec le `nsec`, pas avec un signataire (`SIGNER_NOT_SUPPORTED`).
+  6. Ancienne signature `EPUBX1` : refusée avec un message clair (`UNSUPPORTED_VERSION`).
   7. Ranger dans un dossier, renommer le fichier à la main, relancer `sync()`.
   8. Supprimer : rien d'autre que le `.epubx` n'est supprimé.
   9. Mode privé : import refusé, lecture d'un livre existant OK.
@@ -874,9 +868,9 @@ dans la page (décoder `file_base64`, `EpubX.decryptEpub` avec le `nsec` du vect
 
 | Lot | Contenu | Livrable |
 |---|---|---|
-| **0 — Spikes** | WebCrypto + CSP + taille dans WebKitGTK et Qt ; connexion `wss://` depuis une page interne (si NIP-46) ; le bundle `epubx-reader` **1.2.0** est prêt (v2, `unlockWithSigner`, `Nip46Signer`, CFI) | Compte rendu : chemin crypto retenu, CSP validée, limite de taille |
-| **1 — Bibliothèque** | `core/epubx.py` (v1 + v2), `BOOK_SUFFIXES`, `sync`, `add_file`, champs `format`/`recipient`/`epubx_version`/`epubx_slots`/`epubx_pos`, exports, filtre `.epubx`, `books_open_target`, tests pytest | Les `.epubx` sont listés, rangés, exportés ; Lire ouvre la page (verrouillée) |
-| **2 — Page lecteur** | bundle embarqué, `_render_epubx_reader`, formulaire (nsec), CSP, position, erreurs localisées, fermeture → bibliothèque | Lecture d'un `.epubx` v1/v2 avec le `nsec`, GTK et Qt |
+| **0 — Spikes** | WebCrypto + CSP + taille dans WebKitGTK et Qt ; connexion `wss://` depuis une page interne (si NIP-46) ; le bundle `epubx-reader` **1.2.0** est prêt (format EPUBX, `unlockWithSigner`, `Nip46Signer`, CFI) | Compte rendu : chemin crypto retenu, CSP validée, limite de taille |
+| **1 — Bibliothèque** | `core/epubx.py`, `BOOK_SUFFIXES`, `sync`, `add_file`, champs `format`/`recipient`/`epubx_version`/`epubx_slots`/`epubx_pos`, exports, filtre `.epubx`, `books_open_target`, tests pytest | Les `.epubx` sont listés, rangés, exportés ; Lire ouvre la page (verrouillée) |
+| **2 — Page lecteur** | bundle embarqué, `_render_epubx_reader`, formulaire (nsec), CSP, position, erreurs localisées, fermeture → bibliothèque | Lecture d'un `.epubx` avec le `nsec`, GTK et Qt |
 | **2b — Signataire du navigateur** | `window.nostr.nip44.encrypt/decrypt` (stub JS + `handle_nostr_bridge` via `core/nostr_nip44.py`), bouton « Ouvrir avec mon compte Nostr » (affiché si `window.nostr.nip44`), styles | Lecture sans `nsec` avec le compte Nostr du navigateur |
 | **2c — Signataire distant NIP-46** | `connect-src wss:` sur la page lecteur, champ `bunker://…`, `Nip46Signer` du bundle, gestion des erreurs | Lecture avec un signataire distant (optionnel) |
 | **3 — Finitions** | libellés EN, accessibilité, textes bibliothèque, mesure de taille, `CHANGELOG.md`, `browser_technicaldoc.md` | Recette complète § 8.2 |
@@ -892,14 +886,14 @@ surprises WebKitGTK (WebCrypto/CSP).
 
 1. **WebCrypto en GTK** : si `crypto.subtle` manque, préférer le schéma sécurisé (plus propre
    mais touche au chargement des onglets) ou le repli crypto pur JS (autonome, ~+50 Ko) ?
-2. **Limite de taille** : 16 Mo convient-il, ou faut-il dès la v1 un service de fichier par
+2. **Limite de taille** : 16 Mo convient-il, ou faut-il dès la première version un service de fichier par
    schéma/handler pour les gros livres ?
 3. **Signataire du navigateur** : `nip44.decrypt` accordé sans confirmation aux pages internes
    `pb://` (recommandé) ou avec une confirmation unique ? (La page lecteur est générée par le
    navigateur ; les sites web gardent la confirmation.)
 4. **Signataire distant NIP-46** : à livrer dans la foulée (lot 2c, `connect-src wss:`) ou
    après, selon l'appétence pour l'ouverture réseau de la page lecteur ?
-5. **Mémorisation de la clé** : aucune en v1 (recommandé) ; le mode « mon compte Nostr »
+5. **Mémorisation de la clé** : aucune dans un premier temps (recommandé) ; le mode « mon compte Nostr »
    couvre le cas de l'acheteur qui utilise son propre compte sans rien mémoriser.
 6. **Parité des fonctions** (voix, IA, impression) : lot 4, après première utilisation.
 7. **Android / autres WebView** : réutiliser `<epubx-reader>` + le pont signataire dans
