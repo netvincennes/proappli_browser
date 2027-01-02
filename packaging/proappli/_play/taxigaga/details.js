@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Taxi Gaga : voitures, passants, et détails des rues autour du taxi (boutiques, plaques, métro, feux, réverbères).
 import * as THREE from './lib/three.module.min.js';
-import { ABSURDES, PANNEAUX } from './lieux.js?v=1.5.0';
+import { ABSURDES, PANNEAUX } from './lieux.js?v=1.6.0';
 
 const rnd = s => { const x = Math.sin(s * 91.7) * 43758.5453; return x - Math.floor(x); }, C = c => new THREE.Color(c);
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z), cyl = (a, b, h, n, x = 0, y = 0, z = 0) => new THREE.CylinderGeometry(a, b, h, n).translate(x, y, z);
@@ -65,19 +65,20 @@ export class Walkers {                   // passants : ils s'écartent toujours 
     for (let k = 0; k < 14; k++) { const a = Math.random() * 6.283, r = near + Math.random() * 75, n = this.city.nearest(P.x + Math.sin(a) * r, P.z + Math.cos(a) * r, 1); if (!n || n.e.len < 12) continue; Object.assign(t, { e: n.e, s: n.s, d: Math.random() < .5 ? 1 : -1, q: Math.random() < .5 ? 1 : -1, o: 1.5 + Math.random() * .9, v: .9 + Math.random() * .8, ph: Math.random() * 6, x: null, dodge: 0, k: .92 + Math.random() * .16, ok: true }); break; }
     const col = (m, j, c) => { m.setColorAt(j, C(c)); m.instanceColor.needsUpdate = true; }, coat = pick(COAT), pants = pick(PANTS); col(this.m.torso, i, coat); col(this.m.head, i, pick(SKIN)); col(this.m.hair, i, pick(HAIR)); for (const j of [0, 1]) { col(this.m.leg, i * 2 + j, pants); col(this.m.arm, i * 2 + j, coat); } col(this.m.rain, i, pick(COAT));
   }
+  cheer(x, z) { for (const t of this.w) if (t.x != null && Math.hypot(t.x - x, t.z - z) < 65) { t.joy = 4.5 + Math.random() * 2; t.scare = 0; } }
   honk(P) { const fx = Math.sin(P.a), fz = -Math.cos(P.a); for (const t of this.w) if (t.x != null) { const x = t.x - P.x, z = t.z - P.z, a = x * fx + z * fz; if (a > -3 && a < 30 && Math.abs(-x * fz + z * fx) < 12) t.scare = 1.6 + Math.random(); } }
   update(dt, P, rain) {
     while (this.w.length < this.n) { const t = {}; this.w.push(t); this.spawn(t, this.w.length - 1, P, 12); }
     const { root, l, r } = this, fx = Math.sin(P.a), fz = -Math.cos(P.a), sp = Math.hypot(P.vx, P.vz);
     this.w.forEach((t, i) => {
       if (!t.ok) return this.spawn(t, i, P, 50); if (t.x !== null && Math.hypot(t.x - P.x, t.z - P.z) > 105) this.spawn(t, i, P, 60);
-      t.scare = Math.max(0, (t.scare || 0) - dt); t.s += t.d * t.v * dt; if (t.s < 0 || t.s > t.e.len) { const n = t.s < 0 ? t.e.a : t.e.b, e = pick(this.city.nodes[n].e), out = e.a === n; t.q *= out === (t.d > 0) ? 1 : -1; t.e = e; t.d = out ? 1 : -1; t.s = out ? 0 : e.len; }
+      t.scare = Math.max(0, (t.scare || 0) - dt); t.joy = Math.max(0, (t.joy || 0) - dt); const joy = t.joy > 0; t.s += joy ? 0 : t.d * t.v * dt; if (t.s < 0 || t.s > t.e.len) { const n = t.s < 0 ? t.e.a : t.e.b, e = pick(this.city.nodes[n].e), out = e.a === n; t.q *= out === (t.d > 0) ? 1 : -1; t.e = e; t.d = out ? 1 : -1; t.s = out ? 0 : e.len; }
       const p = this.city.at(t.e, t.s), o = t.q * (t.e.w / 2 + (t.scare > 0 ? 2.8 : t.o)), gx = p.x - p.dz * o, gz = p.z + p.dx * o; if (t.x === null) { t.x = gx; t.z = gz; }
-      let dx = gx - t.x, dz = gz - t.z, d = Math.hypot(dx, dz), v = Math.min(d / Math.max(dt, .001), t.v * (t.scare > 0 ? 3.5 : d > 2 ? 2 : 1.15)); const rx = t.x - P.x, rz = t.z - P.z, D = Math.hypot(rx, rz), ahead = rx * fx + rz * fz, lat = -rx * fz + rz * fx;
+      let dx = gx - t.x, dz = gz - t.z, d = Math.hypot(dx, dz), v = Math.min(d / Math.max(dt, .001), t.v * (t.scare > 0 ? 3.5 : d > 2 ? 2 : 1.15)); const rx = t.x - P.x, rz = t.z - P.z, D = Math.hypot(rx, rz), ahead = rx * fx + rz * fz, lat = -rx * fz + rz * fx; if (joy) d = v = 0;
       if (D < 5 + sp * .5 && ahead > -2 && Math.abs(lat) < 2.4 && sp > 2) t.dodge = .5; if (t.dodge > 0) { t.dodge -= dt; const g = lat >= 0 ? 1 : -1; dx = -fz * g; dz = fx * g; d = 1; v = 7.5; }
       if (d > .001) { t.x += dx / d * v * dt; t.z += dz / d * v * dt; let a = Math.atan2(dx, dz) - (t.a || 0); a = Math.atan2(Math.sin(a), Math.cos(a)); t.a = (t.a || 0) + a * Math.min(1, 7 * dt); } if (D < 1.7) { t.x = P.x + rx / (D || 1) * 1.75; t.z = P.z + rz / (D || 1) * 1.75; }
-      t.ph += v * dt * 4.6; const up = t.dodge > 0 ? Math.sin((.5 - t.dodge) * 6.28) * .4 : 0, sw = Math.min(1, v) * .55 * Math.sin(t.ph); root.makeRotationY(t.a || 0).setPosition(t.x, Math.max(0, up), t.z); root.scale(new THREE.Vector3(t.k, t.k, t.k)); for (const n of ['torso', 'head', 'hair']) this.m[n].setMatrixAt(i, root); if (rain) this.m.rain.setMatrixAt(i, root);
-      for (const j of [0, 1]) { const q = j ? 1 : -1; l.makeRotationX(q * sw).setPosition(q * .09, .8, 0); this.m.leg.setMatrixAt(i * 2 + j, r.multiplyMatrices(root, l)); l.makeRotationX(t.dodge > 0 || t.scare > 1 ? 2.8 : rain && j ? -2.2 : -q * sw * .8).setPosition(q * .235, 1.42, 0); this.m.arm.setMatrixAt(i * 2 + j, r.multiplyMatrices(root, l)); }
+      if (joy && !(t.dodge > 0)) { const a = Math.atan2(-rx, -rz) - (t.a || 0); t.a = (t.a || 0) + Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, 9 * dt); } t.ph += joy ? dt * 15 : v * dt * 4.6; const clap = joy && !(t.dodge > 0), up = t.dodge > 0 ? Math.sin((.5 - t.dodge) * 6.28) * .4 : clap ? Math.abs(Math.sin(t.ph * .4)) * .16 : 0, sw = Math.min(1, v) * .55 * Math.sin(t.ph); root.makeRotationY(t.a || 0).setPosition(t.x, Math.max(0, up), t.z); root.scale(new THREE.Vector3(t.k, t.k, t.k)); for (const n of ['torso', 'head', 'hair']) this.m[n].setMatrixAt(i, root); if (rain) this.m.rain.setMatrixAt(i, root);
+      for (const j of [0, 1]) { const q = j ? 1 : -1; l.makeRotationX(q * sw).setPosition(q * .09, .8, 0); this.m.leg.setMatrixAt(i * 2 + j, r.multiplyMatrices(root, l)); if (clap) l.makeRotationFromEuler(new THREE.Euler(-2.05, -q * (.28 + .26 * Math.sin(t.ph)), 0, 'YXZ')); else l.makeRotationX(t.dodge > 0 || t.scare > 1 ? 2.8 : rain && j ? -2.2 : -q * sw * .8); l.setPosition(q * .235, 1.42, 0); this.m.arm.setMatrixAt(i * 2 + j, r.multiplyMatrices(root, l)); }
     });
     for (const m of Object.values(this.m)) m.instanceMatrix.needsUpdate = true; this.m.rain.visible = rain;
   }
