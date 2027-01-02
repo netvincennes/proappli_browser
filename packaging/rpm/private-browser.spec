@@ -24,6 +24,7 @@ mkdir -p %{buildroot}/usr/share/private-browser %{buildroot}/usr/bin %{buildroot
 cp -a usr/share/private-browser/. %{buildroot}/usr/share/private-browser/
 install -m 755 usr/bin/private-browser %{buildroot}/usr/bin/private-browser
 install -m 644 usr/share/applications/private-browser.desktop %{buildroot}/usr/share/applications/private-browser.desktop
+install -D -m 644 usr/share/mime/packages/private-browser-epubx.xml %{buildroot}/usr/share/mime/packages/private-browser-epubx.xml
 for f in usr/share/private-browser/ui_linux/icons/private-browser-*.png; do
   s=$(basename "$f" .png); s=${s##*-}
   install -D -m 644 "$f" %{buildroot}/usr/share/icons/hicolor/${s}x${s}/apps/private-browser.png
@@ -33,6 +34,7 @@ done
 %license usr/share/private-browser/LICENSE
 /usr/bin/private-browser
 /usr/share/applications/private-browser.desktop
+/usr/share/mime/packages/private-browser-epubx.xml
 /usr/share/icons/hicolor/*/apps/private-browser.png
 /usr/share/private-browser
 

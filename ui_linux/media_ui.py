@@ -90,7 +90,7 @@ class MediaMixin:
         """Dossier d'un téléchargement selon son type ; « Téléchargements » pour le reste et pour la navigation privée."""
         from ui_linux.updates_ui import _downloads_dir
         suffix = Path(name).suffix.lower()
-        kind = ('music' if suffix in MS.AUDIO else 'videos' if suffix in MS.VIDEO else 'images' if suffix in MS.IMAGE else 'books' if suffix == '.epub' else 'documents' if suffix in DOCUMENTS else '')
+        kind = ('music' if suffix in MS.AUDIO else 'videos' if suffix in MS.VIDEO else 'images' if suffix in MS.IMAGE else 'books' if suffix in ('.epub', '.epubx') else 'documents' if suffix in DOCUMENTS else '')
         if private or not kind or suffix in RISKY_SUFFIXES or UF.read_config(self.base_dir).get('sort') is False or not UF.available(self.base_dir):
             return _downloads_dir()
         folder = UF.app_dir(self.base_dir) / kind

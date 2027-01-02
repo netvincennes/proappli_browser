@@ -1,5 +1,10 @@
 # Intégrer EPUBX (v2, lecture par `nsec` ou par signataire) dans Private Browser — `pb://books`
 
+> **État au 2027-01-02 (Claude Code).** Lecture EPUBX v2 faite sur ordinateur, plus simplement que prévu ci-dessous : `core/epubx.py` déchiffre en mémoire
+> et la liseuse existante de `pb://books` affiche le livre. Il n'y a donc ni liseuse JavaScript, ni CSP spéciale, ni clé transmise à la page.
+> Le compte acheteur est cherché parmi **tous** les comptes locaux. Décision de l'utilisateur : **v1 abandonnée**. Le pont NIP-44 (lot 2b) est fait.
+> Reste à faire : Android, puis signataire distant NIP-46 réglé par compte.
+
 **Document de préparation — 2 janvier 2027, rév. 3 — aucune modification de code n'est encore faite.**
 Il décrit comment intégrer le format **EPUBX** (livre EPUB chiffré pour un compte Nostr) dans la
 partie lecture et gestion des livres de Proappli Private Browser (`pb://books`), y compris la

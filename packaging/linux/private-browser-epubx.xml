@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/epubx">
+    <comment>Protected book</comment>
+    <comment xml:lang="fr">Livre protégé</comment>
+    <generic-icon name="x-office-document"/>
+    <magic priority="80"><match type="string" offset="0" value="EPUBX2\r\n"/></magic>
+    <glob pattern="*.epubx"/>
+  </mime-type>
+</mime-info>

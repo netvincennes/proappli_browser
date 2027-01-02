@@ -174,6 +174,8 @@ def main() -> int:
     # Entrée du menu (types de fichiers et liens que le navigateur sait ouvrir) : même fichier que le .rpm.
     (DEBROOT / 'usr/share/applications').mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / 'packaging/linux/private-browser.desktop', DEBROOT / 'usr/share/applications/private-browser.desktop')
+    (DEBROOT / 'usr/share/mime/packages').mkdir(parents=True, exist_ok=True)        # type des livres protégés .epubx
+    shutil.copy2(ROOT / 'packaging/linux/private-browser-epubx.xml', DEBROOT / 'usr/share/mime/packages/private-browser-epubx.xml')
     clean_dir(PAYLOAD)
     copy_payload(PAYLOAD, windows=True)
 

@@ -443,6 +443,8 @@ class Host(gtkapp.PrivateBrowser):
             self._qt_window.view().page().printToPdf(path, layout)
 
     def _save_page_snapshot(self):
+        if self.book_locked_refused():
+            return
         path, _ = QFileDialog.getSaveFileName(self._qt_window, 'Enregistrer la page', str(Path.home() / 'page.mhtml'), 'MHTML (*.mhtml)')
         if path:
             self._qt_window.view().page().save(path, QWebEngineDownloadRequest.SavePageFormat.MimeHtmlSaveFormat)
@@ -473,7 +475,7 @@ class Host(gtkapp.PrivateBrowser):
             path, _ = QFileDialog.getSaveFileName(self._qt_window, title, str(Path(folder) / default_name))
         else:
             path, _ = QFileDialog.getOpenFileName(self._qt_window, title, str(folder),
-                                                  'EPUB, TXT, HTML (*.epub *.txt *.html *.htm *.xhtml)')
+                                                  'EPUB, EPUBX, TXT, HTML (*.epub *.epubx *.txt *.html *.htm *.xhtml)')
         return path or None
 
     TV_IN_PAGE = False

@@ -403,6 +403,10 @@ class TextViewMixin:
         p = min(_num(get('p')), max(0, len(paras) - 1))
         sel, lang = get('sel').strip(), get('l') if get('l') in ai.NAMES else 'fr'
         limit = 1500 if mode in ('translate', 'web') else ai.PASSAGE
+        if get('src') == 'book' and it and it.get('buyer'):       # livre protégé : un court extrait choisi, jamais la suite du livre
+            sel = sel[:B.EXTRACT]
+            if not sel:
+                raise ValueError(tr('Livre protégé : sélectionnez d’abord un court extrait.', 'Protected book: select a short excerpt first.'))
         passage = sel or ai.pick_passage(paras, get('q') if mode == 'ask' else '', p, limit)
         if not passage:
             raise ValueError(tr('Ce passage est vide.', 'This passage is empty.'))

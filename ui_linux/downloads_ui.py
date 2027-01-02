@@ -188,7 +188,7 @@ class DownloadsMixin:
                 cancel()
             return True
         if action == 'dl-read' and it and it.state == DONE:
-            (self.books_open_file if it.path.lower().endswith('.epub') else self.text_open_file)(it.path)
+            (self.books_open_file if it.path.lower().endswith(('.epub', '.epubx')) else self.text_open_file)(it.path)
             return True
         if action in ('dl-open', 'dl-folder') and it and it.state == DONE:
             p = Path(it.path)
@@ -245,7 +245,7 @@ class DownloadsMixin:
             else:
                 buttons = ''
                 if it.state == DONE and Path(it.path).exists():
-                    if it.path.lower().endswith(('.epub', '.txt', '.md', '.log')):
+                    if it.path.lower().endswith(('.epub', '.epubx', '.txt', '.md', '.log')):
                         buttons = btn('dl-read', it, tr('Lire', 'Read')) + ' '
                     buttons += btn('dl-open', it, tr('Ouvrir', 'Open')) + ' ' + btn('dl-folder', it, tr('Dossier', 'Folder')) + ' '
                 elif it.state != DONE and source and not it.private:

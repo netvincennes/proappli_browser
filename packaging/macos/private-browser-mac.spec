@@ -63,7 +63,11 @@ app = BUNDLE(
             {'CFBundleTypeName': 'Page web', 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'Alternate', 'LSItemContentTypes': ['public.html', 'public.xhtml']},
             {'CFBundleTypeName': 'Document PDF', 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'Alternate', 'LSItemContentTypes': ['com.adobe.pdf']},
             {'CFBundleTypeName': 'Livre EPUB', 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'Alternate', 'LSItemContentTypes': ['org.idpf.epub-container']},
+            {'CFBundleTypeName': 'Livre protégé EPUBX', 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'Alternate', 'LSItemContentTypes': ['com.proappli.epubx']},
         ],
+        # .epubx est notre format ouvert : macOS ne le connaît pas encore.
+        'UTImportedTypeDeclarations': [{'UTTypeIdentifier': 'com.proappli.epubx', 'UTTypeDescription': 'Livre protégé EPUBX', 'UTTypeConformsTo': ['public.data'],
+                                        'UTTypeTagSpecification': {'public.filename-extension': ['epubx'], 'public.mime-type': ['application/epubx']}}],
         'NSMicrophoneUsageDescription': 'Un site ou une fonction que vous utilisez demande le microphone.',
         'NSLocalNetworkUsageDescription': 'Pour ouvrir un appareil de votre réseau ou utiliser votre propre serveur d’IA.',
         'NSCameraUsageDescription': 'Un site que vous utilisez demande la caméra.',

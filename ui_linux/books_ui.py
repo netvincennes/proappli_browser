@@ -136,6 +136,22 @@ window.__pbBooks=function(d){if(d.n<=seen)return;seen=d.n;
  if(d.msg)say(d.msg);if(d.focus)focusOn(d.focus)};
 """
 
+# Livre protégé : on lit et on écoute librement ; copie et impression de courts extraits seulement.
+EXTRACT = B.EXTRACT
+LOCKED_CSS = """
+#extract{display:none}
+@media print{article.reader{display:none!important}#extract{display:block;white-space:pre-wrap;font:12pt/1.6 serif;color:#000}}
+"""
+LOCKED_JS = """
+function picked(){return String(getSelection()||'').trim()}
+function cut(s){return (s.length>X.max?s.slice(0,X.max)+'…':s)+'\\n\\n'+X.from}
+['copy','cut'].forEach(function(n){document.addEventListener(n,function(e){if(/^(input|textarea)$/i.test(e.target.tagName||''))return;
+ var s=picked();e.preventDefault();if(!s)return;e.clipboardData.setData('text/plain',cut(s));say(s.length>X.max?X.tCut:X.tCopied)})});
+document.addEventListener('dragstart',function(e){e.preventDefault()});
+document.getElementById('b-extract').addEventListener('click',function(){var s=picked();if(!s){say(X.tPick);return}
+ document.getElementById('extract').textContent=cut(s);location.href='pb://action/book-print'});
+"""
+
 READER_JS = """
 var R=__CFG__,engine=R.engine,on=false,cur=-1,timer=0,sent=R.p;
 var art=document.getElementById('text'),btn=document.getElementById('b-say');
@@ -416,7 +432,7 @@ class BooksMixin:
 
     def books_on_download(self, path, private: bool) -> bool:
         """Un EPUB vient d'être téléchargé par le navigateur : copie prête à lire dans la bibliothèque."""
-        if private or not str(path).lower().endswith('.epub') or not self._books().prefs['auto_epub']:
+        if private or not str(path).lower().endswith(('.epub', '.epubx')) or not self._books().prefs['auto_epub']:
             return False
         try:
             it = self._books().add_file(path)
@@ -431,7 +447,7 @@ class BooksMixin:
     def books_open_target(self, url) -> bool:
         """Livre ouvert depuis le système (double-clic sur un .epub) : ajouté à la bibliothèque, puis affiché."""
         u = urlsplit(str(url or ''))
-        if u.scheme.lower() != 'file' or u.netloc not in ('', 'localhost') or not u.path.lower().endswith('.epub'):
+        if u.scheme.lower() != 'file' or u.netloc not in ('', 'localhost') or not u.path.lower().endswith(('.epub', '.epubx')):
             return False
         try:
             link = self._book_link(self._books().add_file(url2pathname(u.path)))
@@ -708,11 +724,13 @@ class BooksMixin:
                 lib.remove(it)
                 self._books_reload(tr('Livre supprimé.', 'Book deleted.'), 'h-lib')
         elif action == 'book-export':
-            kind = 'html' if _q(qs, 'as') == 'html' else 'epub' if _q(qs, 'as') == 'epub' else 'txt'
+            if it.get('buyer') and _q(qs, 'as') != 'epubx':
+                raise BookError(tr('Ce livre est protégé : il ne peut pas être converti.', 'This book is protected: it cannot be converted.'))
+            kind = 'epubx' if it.get('buyer') else 'html' if _q(qs, 'as') == 'html' else 'epub' if _q(qs, 'as') == 'epub' else 'txt'
             from core.downloads import safe_name
             path = self._ui_pick_book(True, tr('Enregistrer sous', 'Save as'), safe_name(it['title'])[:120] + '.' + kind)
             if path:
-                if kind == 'epub':
+                if kind in ('epub', 'epubx'):
                     Path(path).write_bytes(lib.file(it).read_bytes())
                 else:
                     book = lib.open(it)
@@ -728,8 +746,8 @@ class BooksMixin:
                 + f" data-go='pb://action/{esc(action)}'>{esc(label)}{hidden}</button>")
 
     def _book_ai_btn(self, it: dict) -> str:
-        """Tout le livre dans le Carnet IA, en un clic."""
-        if not it.get('file'):
+        """Tout le livre dans le Carnet IA, en un clic. Jamais pour un livre protégé."""
+        if not it.get('file') or it.get('buyer'):
             return ''
         label = _t(self._effective_lang(), 'Analyser avec l’IA', 'Analyse with the AI')
         return self._book_btn('nb-book?id=' + it['id'], label, it.get('title') or '')
@@ -859,7 +877,7 @@ class BooksMixin:
             f"<li>{esc(tr('Aucun livre ici pour le moment.', 'No books here yet.'))}</li>"
         body.append(
             f"<section class='box' aria-labelledby='h-lib'><h2 id='h-lib'>{esc(tr('Mes livres', 'My books'))}</h2>"
-            f"<div class='acts'>{self._icon_btn('book-import', 'addfile', tr('Ajouter un fichier (EPUB, TXT, HTML)', 'Add a file (EPUB, TXT, HTML)'), cls='main', ident='b-import')}</div>"
+            f"<div class='acts'>{self._icon_btn('book-import', 'addfile', tr('Ajouter un fichier (EPUB, EPUBX, TXT, HTML)', 'Add a file (EPUB, EPUBX, TXT, HTML)'), cls='main', ident='b-import')}</div>"
             f"<nav class='acts' aria-label='{esc(tr('Dossiers de livres', 'Book folders'))}'>{nav}</nav>"
             + (f"<div class='acts'>{self._icon_btn('book-folder-del?f=' + folder, 'delete', tr('Supprimer ce dossier', 'Delete this folder'))}</div>"
                if folder in names else '')
@@ -874,11 +892,37 @@ class BooksMixin:
         body.append(f"<p class='note' id='not-related' style='text-align:center'>{esc(tr(f'Sans lien avec {sites} ou The Pirate Bay.', f'Not related to {sites}, or The Pirate Bay.'))}</p>")
         return self._books_html(lang, tr('Livres', 'Books'), ''.join(body), '')
 
+    def _book_owner(self, it: dict) -> str:
+        """« Livre protégé, exemplaire de David (npub1…) », ou rien pour un livre ordinaire."""
+        npub = str(it.get('buyer') or '')
+        if not npub:
+            return ''
+        from core import epubx, nostr
+        name = next((x.name for x in nostr.load_identity_store(self.base_dir).identities if x.npub == npub), '')
+        who = f'{name} ({epubx.short(npub)})' if name else epubx.short(npub)
+        return '🔒 ' + _t(self._effective_lang(), 'Livre protégé, exemplaire de ', 'Protected book, copy of ') + who
+
+    def book_page_locked(self, tab=None) -> bool:
+        """La page affichée est-elle un livre protégé ? Alors ni enregistrement de la page, ni envoi à l'IA."""
+        tab = tab or self.current_tab()
+        u = urlsplit(str(getattr(tab, '_internal_uri', '') or getattr(tab, 'uri', '') or ''))
+        if u.scheme != 'pb' or u.netloc != 'books':
+            return False
+        it = self._books().get(_q(parse_qs(u.query), 'read'))
+        return bool(it and it.get('buyer'))
+
+    def book_locked_refused(self) -> bool:
+        if not self.book_page_locked():
+            return False
+        self._message(_t(self._effective_lang(), 'Livres', 'Books'), _t(self._effective_lang(), 'Ce livre est protégé : sa page ne peut pas être enregistrée. Vous pouvez copier ou imprimer un court extrait.',
+                                                                       'This book is protected: its page cannot be saved. You can copy or print a short excerpt.'))
+        return True
+
     def _books_row(self, it, names, lang) -> str:
         tr = lambda fr, en: _t(lang, fr, en)  # noqa: E731
         title, ident = it.get('title') or '?', it['id']
         pos = it.get('pos') or [0, 0]
-        info = [it.get('author'), names.get(it.get('folder'), ''), it.get('source')]
+        info = [self._book_owner(it), it.get('author'), names.get(it.get('folder'), ''), it.get('source')]
         if it.get('file') and pos != [0, 0]:
             info.append(tr(f"lu jusqu’à la partie {pos[0] + 1} sur {it.get('chapters', 1)}", f"read up to part {pos[0] + 1} of {it.get('chapters', 1)}"))
         fav = bool(it.get('favorite'))
@@ -887,10 +931,11 @@ class BooksMixin:
         if it.get('file'):
             go = tr('Continuer la lecture', 'Continue reading') if pos != [0, 0] else tr('Lire', 'Read')
             acts = self._icon_link(self._book_link(it).replace('&', '&amp;'), 'read', f"{go} : {title}", ident='b-' + ident)
-            more = ''.join(self._icon_btn(f'book-export?id={ident}&as={k}', 'saveas', f"{label} : {title}") for k, label in (
+            formats = ((('epubx', tr('Copier le fichier protégé (EPUBX)', 'Copy the protected file (EPUBX)')),) if it.get('buyer') else (
                 ('txt', tr('Enregistrer en texte (TXT)', 'Save as text (TXT)')),
                 ('html', tr('Enregistrer en page web (HTML)', 'Save as web page (HTML)')),
                 *((('epub', tr('Copier le fichier EPUB', 'Copy the EPUB file')),) if it['file'].endswith('.epub') else ())))
+            more = ''.join(self._icon_btn(f'book-export?id={ident}&as={k}', 'saveas', f"{label} : {title}") for k, label in formats)
         elif str(it.get('page', '')).startswith(('https://', 'http://')):
             if str(it.get('ref', '')).startswith(('gutenberg:', 'archive:')):
                 acts = self._icon_btn(f'book-fetch?id={ident}', 'downloadbook',
@@ -914,7 +959,8 @@ class BooksMixin:
         tr = lambda fr, en: _t(lang, fr, en)  # noqa: E731
         lib = self._books()
         book, pr = lib.open(it), lib.prefs
-        whole = _q(query, 'all') == '1'
+        locked = bool(book.buyer)
+        whole = _q(query, 'all') == '1' and not locked
         ch = min(_int(_q(query, 'ch')), book.count - 1)
         ident, title = it['id'], it.get('title') or '?'
         if whole:
@@ -948,14 +994,20 @@ class BooksMixin:
         speech, cfg = ('', {}) if whole else self._reader_speech(lang, self._book_lang(it), book.chapter(ch)['paras'])
         prints = self._icon_btn('book-print', 'print',
                                 tr('Imprimer', 'Print') if whole or book.count == 1 else tr('Imprimer cette partie', 'Print this part'))
-        if not whole and book.count > 1:
+        if locked:
+            label = esc(tr('Imprimer l’extrait sélectionné', 'Print the selected excerpt'))
+            prints = (f"<button type='button' class='btn ico-btn' id='b-extract' title='{label}' aria-label='{label}'>"
+                      f"{btn_icon('print')}</button>")
+        elif not whole and book.count > 1:
             prints += self._icon_link(f'pb://books?read={ident}&amp;all=1&amp;print=1', 'print',
                                       tr('Imprimer tout le livre', 'Print the whole book'))
+        extract = f"<div id='extract'>{esc(tr('Livre protégé : sélectionnez un court extrait, puis touchez « Imprimer l’extrait sélectionné ».', 'Protected book: select a short excerpt, then press “Print the selected excerpt”.'))}</div>" if locked else ''
         body = (
             f"<a class='skip noprint' href='#text' onclick=\"focusOn('text');return false\">{esc(tr('Aller au texte', 'Skip to text'))}</a>"
             f"<div class='noprint'>{self._local_nav(lang, 'books')}</div>"
             f"<h1 id='book-title' lang='{esc(it.get('lang') or lang)}'>{esc(title)}</h1><p class='sub'>{esc(' — '.join(x for x in (it.get('author'), where) if x))}</p>"
-            f"<div class='bar noprint'><div class='acts' style='margin:0'>{self._icon_link('pb://books', 'library', tr('Mes livres', 'My books'))}{speech}{moves}{self._book_ai_btn(it)}</div>"
+            + (f"<p class='note noprint'>{esc(self._book_owner(it))}</p>" if locked else '') +
+                        f"<div class='bar noprint'><div class='acts' style='margin:0'>{self._icon_link('pb://books', 'library', tr('Mes livres', 'My books'))}{speech}{moves}{self._book_ai_btn(it)}</div>"
             "<p id='status' role='status' style='margin:4px 0 0'></p></div>"
             "<div class='noprint'>"
             + (f"<details id='toc'><summary>{esc(tr('Sommaire', 'Contents'))}</summary><nav class='toc' aria-label='{esc(tr('Sommaire', 'Contents'))}'><ul style='list-style:none;padding-left:0'>{links or '<li>' + esc(where) + '</li>'}</ul></nav></details>" if not whole else '')
@@ -963,7 +1015,7 @@ class BooksMixin:
             f"<details><summary>{esc(tr('Raccourcis clavier', 'Keyboard shortcuts'))}</summary><ul>{keys}</ul></details>"
               f"<div class='acts'>{prints}</div></div>"
               f"<article id='text' tabindex='-1' class='reader {pr['colors']} {pr['font']} {pr['width']}' style='font-size:{pr['size']}px' "
-              f"lang='{self._book_lang(it)}' aria-label='{esc(title)}'>{text}</article><div class='acts noprint'>{moves}</div>")
+              f"lang='{self._book_lang(it)}' aria-label='{esc(title)}'>{text}</article>{extract}<div class='acts noprint'>{moves}</div>")
         if whole:
             script = "focusOn('book-title');" + ("setTimeout(function(){location.href='pb://action/book-print'},800);" if _q(query, 'print') == '1' else '')
             return self._books_html(lang, title, body, script, READER_CSS)
@@ -971,7 +1023,12 @@ class BooksMixin:
         cfg.update({'id': ident, 'ch': ch, 'p': _int(_q(query, 'p')), 'a': a if a.startswith('a-') else '', 'say': _q(query, 'say') == '1',
                     'prev': prev, 'next': nxt, 'lang': self._book_lang(it), **self._ai_cfg('book')})
         from ui_linux.text_ui import AI_JS, TEXT_CSS
-        return self._books_html(lang, title, body, self._reader_js(cfg) + AI_JS, READER_CSS + TEXT_CSS)
+        js, css = self._reader_js(cfg) + AI_JS, READER_CSS + TEXT_CSS
+        if locked:
+            x = {'max': EXTRACT, 'from': ' — '.join(v for v in (title, it.get('author')) if v), 'tPick': tr('Sélectionnez d’abord un court extrait.', 'Select a short excerpt first.'),
+                 'tCopied': tr('Extrait copié.', 'Excerpt copied.'), 'tCut': tr(f'Livre protégé : seuls les {EXTRACT} premiers caractères sont copiés.', f'Protected book: only the first {EXTRACT} characters are copied.')}
+            js, css = js + 'var X=' + json.dumps(x).replace('</', '<\\/') + ';' + LOCKED_JS, css + LOCKED_CSS
+        return self._books_html(lang, title, body, js, css)
 
     # --- morceaux communs avec pb://text ------------------------------------------------------------
     @staticmethod

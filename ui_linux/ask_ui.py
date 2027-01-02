@@ -607,6 +607,9 @@ class AskMixin:
         if not url.startswith(('http://', 'https://', 'file://', 'pb://books', 'pb://text')):
             raise OSError(tr('Ouvrez d’abord une page web, ou choisissez un projet.', 'Open a web page first, or choose a project.'))
 
+        if self.book_page_locked(tab):
+            raise OSError(tr('Ce livre est protégé : il n’est pas envoyé à l’IA. Dans la page du livre, vous pouvez l’interroger sur un court extrait.', 'This book is protected: it is not sent to the AI. On the book page, you can ask about a short excerpt.'))
+
         def got(text):
             try:
                 d = json.loads(text or '{}')
@@ -728,6 +731,8 @@ class AskMixin:
         self._nb_say()
         if path is None or not path.is_file():
             raise OSError(tr('Le fichier de ce livre est introuvable.', 'The file of this book was not found.'))
+        if it.get('buyer'):
+            raise OSError(tr('Ce livre est protégé : il n’est pas envoyé à l’IA.', 'This book is protected: it is not sent to the AI.'))
         UF.need(self.base_dir)
         if st['busy']:
             raise OSError(tr('L’IA travaille déjà. Attendez, ou touchez « Arrêter ».', 'The AI is already working. Wait, or press “Stop”.'))

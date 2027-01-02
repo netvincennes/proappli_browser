@@ -9,7 +9,7 @@ from core import bookmarks as BM, userfiles as UF
 
 GROUPS = ('section', 'project', 'folder')          # lignes qui s'ouvrent et se ferment
 MAX_FILES = 100                                    # par projet ; le reste se voit dans « Mes fichiers »
-_ICONS = {'.url': '🔗', '.md': '📝', '.txt': '📝', '.pdf': '📕', '.epub': '📖', '.mp3': '🎵', '.ogg': '🎵', '.m4a': '🎵', '.flac': '🎵', '.wav': '🎵', '.mp4': '🎬', '.webm': '🎬', '.mkv': '🎬',
+_ICONS = {'.url': '🔗', '.md': '📝', '.txt': '📝', '.pdf': '📕', '.epub': '📖', '.epubx': '📖', '.mp3': '🎵', '.ogg': '🎵', '.m4a': '🎵', '.flac': '🎵', '.wav': '🎵', '.mp4': '🎬', '.webm': '🎬', '.mkv': '🎬',
           '.jpg': '🖼', '.jpeg': '🖼', '.png': '🖼', '.gif': '🖼', '.webp': '🖼', '.svg': '🖼', '.xlsx': '📊', '.ods': '📊', '.csv': '📊'}
 
 

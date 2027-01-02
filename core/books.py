@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import io
 import json
 import os
 import posixpath
@@ -27,6 +28,7 @@ from urllib.parse import quote, unquote, urlencode, urlsplit
 from xml.etree import ElementTree as ET
 
 from core import userfiles
+from core.i18n import L
 from core.speech import VOICES
 
 UA = 'Mozilla/5.0 PrivateBrowser'
@@ -36,7 +38,8 @@ MAX_PART = 30 * 1024 * 1024
 MAX_IMAGE = 4 * 1024 * 1024
 MAX_IMAGES_PER_CHAPTER = 25 * 1024 * 1024
 TEXT_CHAPTER = 60_000
-BOOK_SUFFIXES = ('.epub', '.txt', '.html', '.htm', '.xhtml')
+EXTRACT = 1000                       # livre protégé : copie, impression ou question à l’IA, en caractères
+BOOK_SUFFIXES = ('.epub', '.epubx', '.txt', '.html', '.htm', '.xhtml')
 
 
 class BookError(Exception):
@@ -260,6 +263,7 @@ def _find_all(root, name):
 class Book:
     """Livre ouvert : title, author, lang, count, chapter(i) et toc [(titre, chapitre, ancre, niveau)]."""
     title = author = lang = ''
+    buyer = ''              # npub de l'acheteur, pour un livre protégé (.epubx)
     toc: list
     count = 0
 
@@ -276,7 +280,7 @@ class Book:
 
 
 class EpubBook(Book):
-    def __init__(self, path, book_id: str = ''):
+    def __init__(self, path, book_id: str = ''):       # path : fichier, ou livre déchiffré en mémoire
         self.book_id = book_id
         try:
             self.zip = zipfile.ZipFile(path)
@@ -494,17 +498,39 @@ class HtmlBook(Book):
         return self.only
 
 
-def open_book(path, book_id: str = '') -> Book:
+def _open_protected(path: Path, book_id: str, base_dir) -> Book:
+    from core import epubx as X
+    if base_dir is None:        # IA, mémoire, conversions : jamais le livre entier
+        raise BookError(L('Ce livre est protégé : il se lit seulement dans la page Livres.'))
+    try:
+        clear, head = X.decrypt(path.read_bytes(), X.local_key(base_dir))
+    except X.EpubxError as e:
+        raise BookError(L({
+            'NOT_RECIPIENT': f'Ce livre est réservé au compte {X.short(e.npub)}. Ajoutez ce compte à Private Browser (menu du profil), puis rouvrez le livre.',
+            'UNSUPPORTED_VERSION': 'Ce livre protégé utilise une autre version du format. Mettez Private Browser à jour, ou redemandez le livre au vendeur.',
+            'UNSUPPORTED_KEY_SLOT': 'Ce livre protégé utilise une autre version du format. Mettez Private Browser à jour, ou redemandez le livre au vendeur.',
+            'NOT_EPUB': 'Ce fichier protégé ne contient pas de livre EPUB.',
+            'DECRYPT_FAILED': 'Ce livre protégé est abîmé ou a été modifié. Redemandez-le au vendeur.',
+        }.get(e.code, 'Ce fichier n’est pas un livre protégé lisible.'))) from e
+    book = EpubBook(io.BytesIO(clear), book_id)
+    book.buyer = head['recipient']
+    return book
+
+
+def open_book(path, book_id: str = '', base_dir=None) -> Book:
+    """base_dir : dossier des comptes, nécessaire pour un livre protégé (.epubx)."""
     path = Path(path)
     try:
         if path.stat().st_size > MAX_BOOK:
             raise BookError('Ce fichier est trop gros (80 Mo au maximum).')
         with open(path, 'rb') as f:
-            start = f.read(4)
+            start = f.read(8)
         name = re.sub(r'[_-]+', ' ', path.stem).strip()
         if start[:2] == b'PK':
             return EpubBook(path, book_id)
-        if start == b'%PDF':
+        if start[:5] == b'EPUBX':
+            return _open_protected(path, book_id, base_dir)
+        if start[:4] == b'%PDF':
             raise BookError('C’est un PDF : ouvrez-le directement dans le navigateur.')
         suffix = path.suffix.lower()
         if suffix in ('.html', '.htm', '.xhtml'):
@@ -643,7 +669,7 @@ class Library:
 
     def file(self, it: dict) -> Path | None:
         name = str(it.get('file') or '')
-        if re.fullmatch(r'[0-9a-f]{32}\.(epub|txt|html)', name):
+        if re.fullmatch(r'[0-9a-f]{32}\.(epubx?|txt|html)', name):
             return self.dir / name
         parts = name.split('/')
         if not self.user or not name.lower().endswith(BOOK_SUFFIXES) or '\\' in name or ':' in name \
@@ -703,10 +729,10 @@ class Library:
                 digest = hashlib.sha256(p.read_bytes()).hexdigest()
                 it = lost.pop(digest, None)
                 if it is None:
-                    book = open_book(p)
+                    book = open_book(p, base_dir=self.base_dir)
                     book.chapter(0)
                     it = {'id': uuid.uuid4().hex, 'added': int(time.time()), 'favorite': False, 'pos': [0, 0], 'sha256': digest,
-                          'size': p.stat().st_size, 'chapters': book.count, 'title': book.title or p.stem, 'author': book.author, 'lang': book.lang}
+                          'size': p.stat().st_size, 'chapters': book.count, 'buyer': book.buyer, 'title': book.title or p.stem, 'author': book.author, 'lang': book.lang}
                     z = getattr(book, 'zip', None)
                     if z:
                         z.close()
@@ -721,7 +747,8 @@ class Library:
                 changed += 1
             except (BookError, OSError, ValueError, zipfile.BadZipFile) as e:
                 print('book skipped:', rel, e)
-                self._bad.add(rel)
+                if p.suffix.lower() != '.epubx':        # livre protégé : lisible dès que le bon compte est ajouté
+                    self._bad.add(rel)
         for it in lost.values():            # fichier effacé à la main : la fiche ne reste que si c'est un favori
             self._close(it)
             it['file'] = ''
@@ -770,7 +797,7 @@ class Library:
             p = self.file(it)
             if p is None:
                 raise BookError('Ce livre est seulement en favori : il n’est pas encore téléchargé.')
-            self._open = (it['id'], open_book(p, it['id']))
+            self._open = (it['id'], open_book(p, it['id'], self.base_dir))
         return self._open[1]
 
     def find_ref(self, ref: str) -> dict | None:
@@ -779,7 +806,7 @@ class Library:
     def add_file(self, path, info: dict | None = None) -> dict:
         """Copie un fichier dans la bibliothèque. Un livre déjà présent n'est pas ajouté deux fois."""
         path, info = Path(path), dict(info or {})
-        book = open_book(path)
+        book = open_book(path, base_dir=self.base_dir)
         book.chapter(0)                    # le premier chapitre doit être lisible
         data = path.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
@@ -790,14 +817,14 @@ class Library:
         if it is None:
             it = {'id': uuid.uuid4().hex, 'added': int(time.time()), 'favorite': False, 'folder': '', 'pos': [0, 0]}
             self.items.append(it)
-        suffix = 'epub' if isinstance(book, EpubBook) else 'txt' if isinstance(book, PlainBook) else 'html'
+        suffix = 'epubx' if book.buyer else 'epub' if isinstance(book, EpubBook) else 'txt' if isinstance(book, PlainBook) else 'html'
         self._ready()
         it['title'] = book.title or info.get('title') or path.stem
         target = self._target(it, suffix)
         fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, 'wb') as f:
             f.write(data)
-        it.update(file=target.relative_to(self.dir).as_posix(), sha256=digest, size=len(data), chapters=book.count, author=book.author or info.get('author', ''),
+        it.update(file=target.relative_to(self.dir).as_posix(), sha256=digest, size=len(data), chapters=book.count, buyer=book.buyer, author=book.author or info.get('author', ''),
                   lang=book.lang or info.get('lang', ''))
         for k in ('ref', 'source', 'page'):
             if info.get(k):

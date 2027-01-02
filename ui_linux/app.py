@@ -12478,7 +12478,7 @@ document.addEventListener('play', function(e){
 
     def _save_page_snapshot(self):
         tab = self.current_tab()
-        if not tab:
+        if not tab or self.book_locked_refused():
             return
         dialog = Gtk.FileChooserDialog(title=L("Save page snapshot (MHTML)"), parent=self, action=Gtk.FileChooserAction.SAVE)
         dialog.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
@@ -14038,8 +14038,8 @@ document.addEventListener('play', function(e){
             chooser.set_current_name(default_name)
         else:
             flt = Gtk.FileFilter()
-            flt.set_name('EPUB, TXT, HTML')
-            for ext in ('epub', 'txt', 'html', 'htm', 'xhtml'):
+            flt.set_name('EPUB, EPUBX, TXT, HTML')
+            for ext in ('epub', 'epubx', 'txt', 'html', 'htm', 'xhtml'):
                 flt.add_pattern('*.' + ext)
                 flt.add_pattern('*.' + ext.upper())
             chooser.add_filter(flt)

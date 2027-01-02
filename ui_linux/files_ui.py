@@ -329,7 +329,7 @@ class FilesMixin:
             if it is None:
                 raise OSError(tr('Ce livre ne peut pas être lu.', 'This book cannot be read.'))
             self.open_url_in_new_tab(self._book_link(it))
-        elif suffix == '.epub':
+        elif suffix in ('.epub', '.epubx'):
             if not self.private_refused():
                 self.books_open_file(path)
         elif self.is_study(path):

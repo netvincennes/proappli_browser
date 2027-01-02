@@ -817,5 +817,11 @@
  "Partager un fichier": "Share a file",
  "Réseau et fichiers avancés": "Network and advanced files",
  "Sécurité et vie privée": "Security and privacy",
- "Ouvrir avec Private Browser": "Open with Private Browser"
+ "Ouvrir avec Private Browser": "Open with Private Browser",
+ "Ce livre est protégé : il se lit seulement dans la page Livres.": "This book is protected: it can only be read on the Books page.",
+ "Ce livre est réservé au compte {0}. Ajoutez ce compte à Private Browser (menu du profil), puis rouvrez le livre.": "This book belongs to the account {0}. Add that account to Private Browser (profile menu), then open the book again.",
+ "Ce livre protégé utilise une autre version du format. Mettez Private Browser à jour, ou redemandez le livre au vendeur.": "This protected book uses another version of the format. Update Private Browser, or ask the seller for the book again.",
+ "Ce fichier protégé ne contient pas de livre EPUB.": "This protected file does not contain an EPUB book.",
+ "Ce livre protégé est abîmé ou a été modifié. Redemandez-le au vendeur.": "This protected book is damaged or has been altered. Ask the seller for it again.",
+ "Ce fichier n’est pas un livre protégé lisible.": "This file is not a readable protected book."
 }
