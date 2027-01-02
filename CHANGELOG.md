@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## À venir
+## 0.10.13-beta — 2027-01-02
 
 - **Lunettes des avatars redessinées :** verres transparents, formes bien distinctes et montures de sept couleurs. Avant, la couleur des montures ne se voyait pas : elles paraissaient toutes noires. Le reste du visage ne change pas ; les profils existants sont redessinés au démarrage.
 
