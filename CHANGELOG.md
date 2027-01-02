@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## À venir
+## 0.10.17-beta — 2027-01-02
 - Livres protégés `.epubx` (format ouvert EPUBX 2) dans `pb://books` : Private Browser cherche parmi tous vos comptes celui qui a acheté le livre, puis l'ouvre sans rien demander. Le livre est déchiffré en mémoire seulement. Lecture à voix haute permise ; copie, impression et question à l'IA limitées à un extrait de 1 000 caractères.
 
 ## 0.10.16-beta — 2027-01-02
