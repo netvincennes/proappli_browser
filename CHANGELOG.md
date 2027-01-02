@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## À venir
+## 0.10.16-beta — 2027-01-02
 
 - **Sites Nostr, autorisations séparées :** connaître votre identité, signer, chiffrer et lire vos messages sont quatre accords différents. « Toujours » ne vaut que pour celui qui est demandé. Nouvel écran « Sites autorisés (Nostr)… » dans le menu du profil pour les retirer.
 - **Messages chiffrés pour les sites :** `window.nostr` propose `nip44`, et `nip04` fonctionne aussi sur ordinateur.
