@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Taxi Gaga : voitures, passants, et détails des rues autour du taxi (boutiques, plaques, métro, feux, réverbères).
 import * as THREE from './lib/three.module.min.js';
-import { ABSURDES, FEUX, GROUPES, MYSTERES, PANNEAUX, QR } from './lieux.js?v=1.9.0';
+import { ABSURDES, FEUX, GROUPES, MYSTERES, PANNEAUX, QR } from './lieux.js?v=1.9.1';
 
 const rnd = s => { const x = Math.sin(s * 91.7) * 43758.5453; return x - Math.floor(x); }, C = c => new THREE.Color(c);
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z), cyl = (a, b, h, n, x = 0, y = 0, z = 0) => new THREE.CylinderGeometry(a, b, h, n).translate(x, y, z);
