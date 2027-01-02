@@ -2,6 +2,10 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## À venir
+
+- **Lunettes des avatars redessinées :** verres transparents, formes bien distinctes et montures de sept couleurs. Avant, la couleur des montures ne se voyait pas : elles paraissaient toutes noires. Le reste du visage ne change pas ; les profils existants sont redessinés au démarrage.
+
 ## 0.10.12-beta — 2027-01-02
 
 - **Nouveaux avatars Nostr :** de vrais portraits « Office Portraits » (David J. Chemla, CC0) remplacent les anciens dessins. Le visage vient du npub, sans réseau : il est le même sous Linux, Windows, Mac, Android et dans les jeux. Les profils existants changent de visage au premier démarrage. Les autres applications peuvent les reprendre librement : https://github.com/netvincennes/proappli-avatars

@@ -2,3 +2,9 @@
 <IfModule mod_deflate.c>
 AddOutputFilterByType DEFLATE application/json
 </IfModule>
+# Le dessin peut changer : le navigateur vérifie à chaque visite (réponse courte si rien de neuf).
+<IfModule mod_headers.c>
+<Files "office-portraits.json">
+Header set Cache-Control "no-cache"
+</Files>
+</IfModule>

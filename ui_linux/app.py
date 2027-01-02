@@ -3523,15 +3523,18 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             return
         changed = False
         for ident in self.identity_store.identities:
-            # Un profil d'avant la 0.10.12 garde un ancien dessin : on le refait dans le style actuel.
-            if (not ident.avatar_path.endswith(f'-{DEFAULT_AVATAR_STYLE}.svg')
-                    or not (self.base_dir / ident.avatar_path).exists()):
-                try:
-                    p = generate_avatar(self.base_dir, ident.id, f"{ident.npub or ident.id}", DEFAULT_AVATAR_STYLE)
-                    ident.avatar_path = str(p.relative_to(self.base_dir))
-                    changed = True
-                except Exception:
-                    pass
+            # Dessin absent, d'avant la 0.10.12 ou d'une ancienne version du style : on le refait.
+            try:
+                seed = f"{ident.npub or ident.id}"
+                old = self.base_dir / ident.avatar_path
+                if (ident.avatar_path.endswith(f'-{DEFAULT_AVATAR_STYLE}.svg') and old.is_file()
+                        and old.read_text(encoding='utf-8') == render_avatar_svg(seed)):
+                    continue
+                path = str(generate_avatar(self.base_dir, ident.id, seed).relative_to(self.base_dir))
+                changed = changed or path != ident.avatar_path
+                ident.avatar_path = path
+            except Exception:
+                pass
         if changed:
             try:
                 save_identity_store(self.base_dir, self.identity_store)
