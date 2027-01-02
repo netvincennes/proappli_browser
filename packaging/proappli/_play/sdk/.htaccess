@@ -1,0 +1,4 @@
+# Les dessins des avatars passent de 507 a 106 Ko.
+<IfModule mod_deflate.c>
+AddOutputFilterByType DEFLATE application/json
+</IfModule>

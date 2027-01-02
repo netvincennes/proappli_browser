@@ -101,7 +101,9 @@ const me = PBGames.profile();          // { pubkey, npub, name, picture, avatar,
 PBGames.avatarHtml(pubkey, { picture, size: 26 });  // <img> prêt à insérer
 ```
 
-- **Avatar généré** : identicon déterministe calculé depuis le pubkey (aucun réseau).
+- **Avatar généré** : portrait « Office Portraits » calculé depuis le npub, le même que dans Private Browser.
+  Les dessins (`office-portraits.json`, à côté de `pbgames.js`) se chargent au premier avatar demandé ; une
+  silhouette grise les précède et se remplace toute seule.
 - **Photo publiée** : si `picture` (URL http/https) existe, elle est affichée, avec le
   sceau npub en petit par-dessus — donc **deux images** quand une photo existe.
 - **Pseudo** : `profile().name`, sinon le pseudo fourni à la room, sinon « Joueur ».

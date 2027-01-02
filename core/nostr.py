@@ -34,7 +34,7 @@ class Identity:
     i2p_destination: str = ""  # placeholder/base64-like local identifier until real i2pd integration
     i2p_created: bool = False
     # Avatar
-    avatar_style: str = "open-peeps"
+    avatar_style: str = "office-portraits"
     avatar_path: str = ""
     created_at: str = ""
     backup_done_at: str = ""
@@ -152,7 +152,7 @@ def _placeholder_i2p_destination(name: str) -> str:
     return "".join(chars) + ".i2p.local"
 
 
-def create_identity(name: str, role: str = "", avatar_style: str = "open-peeps") -> Identity:
+def create_identity(name: str, role: str = "", avatar_style: str = "office-portraits") -> Identity:
     name = (name or "").strip() or "anonymous"
     role = (role or "").strip()
     ident = Identity(
@@ -160,7 +160,7 @@ def create_identity(name: str, role: str = "", avatar_style: str = "open-peeps")
         name=name,
         role=role,
         created_at=_now_iso(),
-        avatar_style=avatar_style or "open-peeps",
+        avatar_style=avatar_style or "office-portraits",
     )
     ident.npub, ident.nsec = _placeholder_nostr(name)
     # "Simultaneously create the computer's I2P account" => paired local I2P account record.
@@ -184,7 +184,7 @@ def _identity_from_dict(d: dict) -> Optional[Identity]:
             i2p_name=str(d.get("i2p_name") or ""),
             i2p_destination=str(d.get("i2p_destination") or ""),
             i2p_created=bool(d.get("i2p_created", False)),
-            avatar_style=str(d.get("avatar_style") or "open-peeps"),
+            avatar_style="office-portraits",
             avatar_path=str(d.get("avatar_path") or ""),
             created_at=str(d.get("created_at") or ""),
             backup_done_at=str(d.get("backup_done_at") or ""),
@@ -268,7 +268,7 @@ def load_identity_store(base_dir: Path) -> IdentityStore:
                     i2p_name="default",
                     i2p_destination=_placeholder_i2p_destination("default"),
                     i2p_created=True,
-                    avatar_style="open-peeps",
+                    avatar_style="office-portraits",
                     created_at=_now_iso(),
                 )
                 store = IdentityStore(active_id=ident.id, identities=[ident])

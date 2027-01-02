@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## Non publié
+
+- **Nouveaux avatars Nostr :** de vrais portraits « Office Portraits » (David J. Chemla, CC0) remplacent les anciens dessins. Le visage vient du npub, sans réseau : il est le même sous Linux, Windows, Mac, Android et dans les jeux. Les profils existants changent de visage au premier démarrage.
+- **Menus plus courts :** chaque commande à un seul endroit, longues listes rangées en sous-menus.
+
 ## 0.10.11-beta — 2027-01-01
 
 - **Français et anglais partout :** menus, fenêtres, messages, météo, jeux, courrier, musique et annonces suivent la langue choisie. Une centaine de phrases qui n'existaient qu'en anglais sont maintenant en français.

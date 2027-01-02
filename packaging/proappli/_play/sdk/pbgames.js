@@ -517,49 +517,116 @@
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
 
-  // Avatar « Open Peeps » : le même dessin que le navigateur Private Browser crée pour
-  // chaque profil Nostr (core/avatars.py, graine = npub). Même calcul, même SVG.
-  const PEEPS_PAL = [
-    ['#FDE68A', '#1F2937', '#F59E0B', '#FFF7ED'], ['#BFDBFE', '#1E3A8A', '#60A5FA', '#EFF6FF'],
-    ['#FBCFE8', '#831843', '#F472B6', '#FDF2F8'], ['#BBF7D0', '#14532D', '#34D399', '#F0FDF4'],
-    ['#DDD6FE', '#4C1D95', '#A78BFA', '#F5F3FF'], ['#FED7AA', '#7C2D12', '#FB923C', '#FFF7ED'],
-    ['#E5E7EB', '#111827', '#9CA3AF', '#F9FAFB'], ['#99F6E4', '#134E4A', '#2DD4BF', '#F0FDFA']];
-  const PEEPS_SKIN = ['#F5D0C5', '#EAC2A2', '#D8A37A', '#C68E6A', '#F2D6C9'];
-  const peepsCache = {};
-  function openPeepsSvg(seed) {
-    const d = sha256(new TextEncoder().encode('open-peeps:' + seed));
-    const pick = (i, n) => d[i % d.length] % n;
-    const pal = PEEPS_PAL[pick(0, PEEPS_PAL.length)];
-    const bg = pal[3], ink = pal[1], accent = pal[2], paper = pal[0];
-    const skin = PEEPS_SKIN[pick(2, PEEPS_SKIN.length)];
-    const P = ["<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128' width='128' height='128'>" +
-      "<rect width='128' height='128' rx='24' fill='" + bg + "'/>"];
-    P.push("<path d='M34 126 C34 96 46 86 64 86 C82 86 94 96 94 126Z' fill='" + accent + "'/>");
-    P.push("<path d='M50 86 L64 110 L78 86' fill='none' stroke='" + paper + "' stroke-width='2'/>");
-    P.push("<circle cx='64' cy='54' r='24' fill='" + skin + "' stroke='" + ink + "' stroke-width='2'/>");
-    const hair = pick(4, 4);
-    if (hair === 0) P.push("<path d='M42 50 C42 34 52 28 64 28 C76 28 86 34 86 50' fill='none' stroke='" + ink + "' stroke-width='4' stroke-linecap='round'/>");
-    else if (hair === 1) P.push("<path d='M41 56 C41 34 52 26 64 26 C76 26 87 34 87 56 C83 40 74 36 64 36 C54 36 45 40 41 56Z' fill='" + ink + "'/>");
-    else if (hair === 2) {
-      P.push("<path d='M44 44 C50 28 78 28 84 44' fill='none' stroke='" + ink + "' stroke-width='5' stroke-linecap='round'/>");
-      P.push("<circle cx='40' cy='52' r='5' fill='none' stroke='" + ink + "' stroke-width='2'/><circle cx='88' cy='52' r='5' fill='none' stroke='" + ink + "' stroke-width='2'/>");
-    } else P.push("<path d='M40 52 C40 30 52 24 64 24 C76 24 88 30 88 52' fill='" + ink + "'/>");
-    const eye = pick(5, 3);
-    if (eye === 0) P.push("<circle cx='56' cy='56' r='2.5' fill='" + ink + "'/><circle cx='72' cy='56' r='2.5' fill='" + ink + "'/>");
-    else if (eye === 1) P.push("<path d='M52 56 Q56 52 60 56' fill='none' stroke='" + ink + "' stroke-width='2'/><path d='M68 56 Q72 52 76 56' fill='none' stroke='" + ink + "' stroke-width='2'/>");
-    else P.push("<circle cx='56' cy='56' r='3' fill='none' stroke='" + ink + "' stroke-width='2'/><circle cx='72' cy='56' r='3' fill='none' stroke='" + ink + "' stroke-width='2'/>");
-    P.push("<path d='M64 58 L61 66 L66 66' fill='none' stroke='" + ink + "' stroke-width='1.8' stroke-linejoin='round'/>");
-    const smile = 64 + pick(6, 6);
-    P.push("<path d='M56 72 Q64 " + (smile + 10) + " 72 72' fill='none' stroke='" + ink + "' stroke-width='2' stroke-linecap='round'/>");
-    P.push('</svg>');
-    return P.join('');
+  // Avatar « Office Portraits » (David J. Chemla, CC0) : le même visage que dans Private Browser
+  // (core/avatars.py). Calcul de DiceBear 11 (MIT, © Florian Körner), réduit à ce que ce style emploie.
+  // Les dessins (office-portraits.json) se chargent au premier avatar demandé ; en attendant,
+  // une silhouette neutre, remplacée dans la page dès qu'ils sont là.
+  const AV_URL = (function () {
+    try { return new URL('office-portraits.json', document.currentScript.src).href; } catch (e) { return 'https://proappli.com/_play/sdk/office-portraits.json'; }
+  })();
+  const AV_WAIT = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#dfe3e8"/><path d="M40 200Q40 140 100 140Q160 140 160 200Z" fill="#8b929c"/><circle cx="100" cy="88" r="42" fill="#8b929c"/></svg>');
+  const avCache = {};
+  let avStyle = null, avHiders = null, avAsked = false;
+  function avLoad() {
+    if (avAsked) return;
+    avAsked = true;
+    fetch(AV_URL).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+      avSetStyle(d);
+      const fill = () => document.querySelectorAll('img[data-pbav]').forEach(im => {
+        im.src = nostrAvatar(im.getAttribute('data-pbav')); im.removeAttribute('data-pbav');
+      });
+      fill(); setTimeout(fill, 400); setTimeout(fill, 2000);
+    }).catch(() => { setTimeout(() => { avAsked = false; }, 30000); });
+  }
+  function avSetStyle(d) {
+    avHiders = {};
+    for (const name in d.components) for (const v in d.components[name].variants) {
+      for (const t of d.components[name].variants[v].hides || []) {
+        const h = avHiders[t] = avHiders[t] || {};
+        (h[name] = h[name] || []).push(v);
+      }
+    }
+    avStyle = d;
+  }
+  function avRand(seed, key) {
+    let s = hash32(seed + ':' + key) | 0;
+    return () => {
+      const z = s = (s + 0x6d2b79f5) | 0;
+      let t = Math.imul(z ^ (z >>> 15), z | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function avLum(c) {
+    const lin = i => { const v = parseInt(c.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
+  }
+  function avContrast(a, b) { const x = avLum(a), y = avLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function portraitSvg(seed) {
+    const S = avStyle, variants = {}, colors = {}, hiding = [];
+    const value = key => avRand(seed, key)();
+    function hidden(name) {
+      if (hiding.includes(name)) return false;
+      hiding.push(name);
+      const h = avHiders[name] || {};
+      const r = Object.keys(h).some(c => h[c].includes(variant(c)));
+      hiding.pop();
+      return r;
+    }
+    function variant(name) {
+      if (!(name in variants)) variants[name] = pickVariant(name);
+      return variants[name];
+    }
+    function pickVariant(name) {
+      const c = S.components[name], prob = c.probability == null ? 100 : c.probability;
+      if (hidden(name) || !(value(name + 'Probability') * 100 < prob)) return null;
+      const names = Object.keys(c.variants).sort();
+      if (names.length === 1) return names[0];
+      const w = names.map(n => c.variants[n].weight == null ? 1 : c.variants[n].weight);
+      const limit = value(name + 'Variant') * w.reduce((a, b) => a + b, 0);
+      let sum = 0;
+      for (let i = 0; i < names.length; i++) { sum += w[i]; if (limit < sum) return names[i]; }
+      return names[names.length - 1];
+    }
+    function color(name) {
+      if (!colors[name]) colors[name] = pickColor(name);
+      return colors[name];
+    }
+    function pickColor(name) {
+      const c = S.colors[name], ref = c.contrastTo;
+      let list = c.values.map(v => v.toLowerCase());
+      if (ref) list.sort((a, b) => avContrast(b, color(ref)) - avContrast(a, color(ref)));
+      const out = (c.notEqualTo || []).map(color), kept = list.filter(v => !out.includes(v));
+      if (kept.length) list = kept;
+      if (!ref && list.length > 1) {
+        list = Array.from(new Set(list)).sort();
+        const rand = avRand(seed, name + 'Color');
+        for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = list[i]; list[i] = list[j]; list[j] = t; }
+      }
+      const rules = Object.keys(c.minContrast || {}).map(r => [color(r), c.minContrast[r]]);
+      if (!rules.length) return list[0];
+      const ok = list.find(v => rules.every(r => avContrast(v, r[0]) >= r[1]));
+      if (ok) return ok;
+      const score = list.map(v => Math.min.apply(null, rules.map(r => avContrast(v, r[0]) / r[1])));
+      return list[score.indexOf(Math.max.apply(null, score))];
+    }
+    const draw = els => els.map(e => {
+      if (e.type === 'component') { const v = variant(e.name); return v ? draw(S.components[e.name].variants[v].elements) : ''; }
+      return '<path ' + Object.keys(e.attributes).map(k => { const a = e.attributes[k]; return k + '="' + (typeof a === 'string' ? a : color(a.name)) + '"'; }).join(' ') + '/>';
+    }).join('');
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="128" height="128" fill="none"><rect width="200" height="200" fill="' + color('background') + '"/>' + draw(S.canvas.elements) + '</svg>';
+  }
+  function avatarSeed(pubkeyOrSeed) {
+    const seed = String(pubkeyOrSeed || 'anon');
+    if (/^[a-f0-9]{64}$/i.test(seed)) { try { return npubEncode(seed.toLowerCase()); } catch (e) {} }
+    return seed;
   }
   /** Avatar Nostr calculé (data: URI). Graine : le npub, comme dans le navigateur. */
   function nostrAvatar(pubkeyOrSeed) {
-    let seed = String(pubkeyOrSeed || 'anon');
-    if (/^[a-f0-9]{64}$/i.test(seed)) { try { seed = npubEncode(seed.toLowerCase()); } catch (e) {} }
-    if (!peepsCache[seed]) peepsCache[seed] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(openPeepsSvg(seed));
-    return peepsCache[seed];
+    const seed = avatarSeed(pubkeyOrSeed);
+    if (!avStyle) { avLoad(); return AV_WAIT; }
+    if (!avCache[seed]) avCache[seed] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(portraitSvg(seed));
+    return avCache[seed];
   }
 
   function escapeAttr(v) {
@@ -585,14 +652,15 @@
     const pic = String(o.picture || '').trim();
     const hasPic = /^https?:\/\//i.test(pic);
     const seal = nostrAvatar(seed);
+    const wait = avStyle ? '' : 'data-pbav="' + escapeAttr(avatarSeed(seed)) + '" ';
     const radius = Math.round(size / 3);
     const main = hasPic ? pic : seal;
-    const img = '<img src="' + escapeAttr(main) + '" alt="" loading="lazy" ' +
+    const img = '<img src="' + escapeAttr(main) + '" alt="" loading="lazy" ' + (hasPic ? '' : wait) +
       'style="width:' + size + 'px;height:' + size + 'px;border-radius:' + radius + 'px;object-fit:cover;background:#0b1220;border:1px solid rgba(148,163,184,.35)">';
     if (!hasPic) return '<span class="pb-av" style="display:inline-flex;flex:0 0 auto">' + img + '</span>';
     const badgeSize = Math.max(14, Math.round(size / 2.4));
     return '<span class="pb-av" style="position:relative;display:inline-flex;flex:0 0 auto">' + img +
-      '<img src="' + escapeAttr(seal) + '" alt="" title="sceau calculé depuis le npub" ' +
+      '<img src="' + escapeAttr(seal) + '" ' + wait + 'alt="" title="sceau calculé depuis le npub" ' +
       'style="position:absolute;right:-4px;bottom:-4px;width:' + badgeSize + 'px;height:' + badgeSize +
       'px;border-radius:50%;border:2px solid #1e293b;background:#fff">' +
       '</span>';
@@ -886,7 +954,7 @@
     npubEncode, npubShort,
     schnorrVerify, verifyEvent, eventId,
     who, hasSigner, randomNonce, signChallenge, verifyChallenge,
-    profile, avatarHtml, identicon, nostrAvatar, openPeepsSvg, supportNudge, installPrompt, isInPrivateBrowser, ui: makeGameUI,
+    profile, avatarHtml, identicon, nostrAvatar, supportNudge, installPrompt, isInPrivateBrowser, ui: makeGameUI,
     Net: makeNet, makeNet,
     Scores: makeScores(), makeScores,
     utils: { hexToBytes, bytesToHex, mod, sha256 }

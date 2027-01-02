@@ -3523,9 +3523,11 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             return
         changed = False
         for ident in self.identity_store.identities:
-            if not ident.avatar_path or not (self.base_dir / ident.avatar_path).exists():
+            # Un profil d'avant la 0.10.12 garde un ancien dessin : on le refait dans le style actuel.
+            if (not ident.avatar_path.endswith(f'-{DEFAULT_AVATAR_STYLE}.svg')
+                    or not (self.base_dir / ident.avatar_path).exists()):
                 try:
-                    p = generate_avatar(self.base_dir, ident.id, f"{ident.name}|{ident.role}|{ident.npub}", DEFAULT_AVATAR_STYLE)
+                    p = generate_avatar(self.base_dir, ident.id, f"{ident.npub or ident.id}", DEFAULT_AVATAR_STYLE)
                     ident.avatar_path = str(p.relative_to(self.base_dir))
                     changed = True
                 except Exception:
@@ -12161,7 +12163,7 @@ document.addEventListener('play', function(e){
                 ident_id = model[it][0]
                 ident = next((x for x in self.identity_store.identities if x.id == ident_id), None)
                 if ident:
-                    # Nouveau tirage aléatoire du même style (Open Peeps)
+                    # Nouveau tirage aléatoire du même style
                     ident.avatar_style = DEFAULT_AVATAR_STYLE
                     nonce = hashlib.sha256((ident.id + datetime.datetime.now().isoformat()).encode("utf-8")).hexdigest()[:8]
                     try:

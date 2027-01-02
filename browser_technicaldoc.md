@@ -118,7 +118,7 @@ Cette version est un **MVP Linux** (prototype fonctionnel) destiné à valider l
 
 ### Identités / intégrations
 - Gestion locale de comptes/identités (Nostr + enregistrement compte I2P local associé).
-- Avatar local déterministe généré sans réseau (styles locaux).
+- Avatar local déterministe généré sans réseau : portraits « Office Portraits » (`data/avatars/office-portraits.json`, CC0), même npub = même visage partout.
 - NIP-07 local (MVP) injecté (`window.nostr`) : `getPublicKey` / `signEvent` / `getRelays` avec clés locales (signature réelle NIP-01). Pas de `nip04`/`nip44` côté sites.
 - DM/Forums Nostr : NIP-04, NIP-44, NIP-17 (MVP) pour messagerie locale ; profils kind 0 pour affichage des auteurs.
 - Préparation partage fichiers : upload Blossom (best effort, sans auth Nostr réelle) et partage torrent manuel (pas de client embarqué).
@@ -248,7 +248,7 @@ Recommandation : ajouter un `schema_version` aux JSON lors des prochaines évolu
 - **`core/place.py`** : résolution « ma position » (ville météo, IP, GeoClue) et mise à jour des préférences annonces (précision/rayon adaptés à la source).
 - **`core/geolocation.py`** : GeoClue2 via D-Bus système, niveau de précision « rue », erreurs explicites, aucun appel réseau applicatif.
 - **`core/trust.py`** : score de confiance local 0-100 et cache `_nostr_trust`, calcul hors ligne ou via relais.
-- **`core/avatars.py`** : avatars SVG locaux (pas de réseau).
+- **`core/avatars.py`** : avatars SVG locaux (pas de réseau), calcul de DiceBear 11 refait en Python. Même calcul dans `packaging/proappli/_play/sdk/pbgames.js` et dans `data/Avatars.kt` (Android). Si les dessins changent : remplacer le JSON aux trois endroits et refaire `tests/avatars_ref.json` avec `@dicebear/core`.
 - **`core/blossom.py`** : envoi, liste (`/list/<pubkey>`) et suppression, signés (kind 24242) ; liens gardés dans `profiles/default/blossom.json`. Page `pb://files?links=1` : `ui_linux/links_ui.py`. WebKitGTK (Ubuntu) n'a pas `RTCPeerConnection`, Qt WebEngine l'a : `WEBRTC` et `_ui_direct()`.
 - **`ui_linux/app.py`** : fenêtre, onglets, menus, pages `pb://`, actions utilisateur (mail/DM/forums).
 
