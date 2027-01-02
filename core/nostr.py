@@ -467,6 +467,10 @@ NIP07_STUB_JS = r"""
     nip04: {
       async encrypt(pubkey, plaintext) { return await callNative('nip04.encrypt', {pubkey, plaintext}); },
       async decrypt(pubkey, ciphertext) { return await callNative('nip04.decrypt', {pubkey, ciphertext}); }
+    },
+    nip44: {
+      async encrypt(pubkey, plaintext) { return await callNative('nip44.encrypt', {pubkey, plaintext}); },
+      async decrypt(pubkey, ciphertext) { return await callNative('nip44.decrypt', {pubkey, ciphertext}); }
     }
   };
 })();

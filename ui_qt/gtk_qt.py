@@ -132,6 +132,8 @@ def pango_to_html(markup: str) -> str:
 # --- base ---------------------------------------------------------------------------------------
 class Widget:
     _signals: dict
+    # Signal Qt déjà relié ? Déclarés ici : sinon __getattr__ répond « oui » et le bouton reste muet.
+    _h = _ht = _h_act = _h_ch = False
 
     def __init__(self, w: QWidget | None = None):
         self.w = w if w is not None else QWidget()

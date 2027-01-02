@@ -2,6 +2,13 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## À venir
+
+- **Sites Nostr, autorisations séparées :** connaître votre identité, signer, chiffrer et lire vos messages sont quatre accords différents. « Toujours » ne vaut que pour celui qui est demandé. Nouvel écran « Sites autorisés (Nostr)… » dans le menu du profil pour les retirer.
+- **Messages chiffrés pour les sites :** `window.nostr` propose `nip44`, et `nip04` fonctionne aussi sur ordinateur.
+- **Windows et Mac :** dans plusieurs fenêtres, des boutons, cases à cocher et listes ne réagissaient pas (par exemple « Afficher la clé »). C'est corrigé.
+- Une seule question à la fois, et un refus vaut pour toute la série. Si l'onglet change de site, la réponse est abandonnée.
+
 ## 0.10.15-beta — 2027-01-02
 
 - **Importer une clé Nostr (important) :** la clé importée crée maintenant un nouveau compte. Avant, elle remplaçait la clé du compte sélectionné. Un compte déjà présent n'est pas créé en double, et si une clé est remplacée, une copie chiffrée de l'ancienne est gardée.

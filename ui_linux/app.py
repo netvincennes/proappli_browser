@@ -556,16 +556,23 @@ class BrowserTab:
         params = (data or {}).get('params') or {}
         if not req_id:
             return
-        try:
-            result = self.app.handle_nostr_bridge(method, params, tab=self)
-            payload = json.dumps(result, ensure_ascii=False)
-            js = f"window.__pb_nostr_resolve({json.dumps(req_id)}, {json.dumps(payload)});"
-        except Exception as e:
-            js = f"window.__pb_nostr_reject({json.dumps(req_id)}, {json.dumps(str(e))});"
-        try:
-            self.webview.run_javascript(js, None, None, None)
-        except Exception:
-            pass
+        app, site, since = self.app, self.app._nip07_site(self), time.monotonic()
+
+        def answer():
+            if app._nip07_site(self) != site:
+                return      # l'onglet a changé de site : cette demande n'existe plus
+            try:
+                result = app.handle_nostr_bridge(method, params, tab=self, since=since)
+                js = f"window.__pb_nostr_resolve({json.dumps(req_id)}, {json.dumps(json.dumps(result, ensure_ascii=False))});"
+            except Exception as e:
+                js = f"window.__pb_nostr_reject({json.dumps(req_id)}, {json.dumps(str(e))});"
+            if app._nip07_site(self) != site:
+                return      # changé pendant la question : la réponse ne va pas à une autre page
+            try:
+                self.webview.run_javascript(js, None, None, None)
+            except Exception:
+                pass
+        app._nip07_in_turn(answer)
 
     def _on_pw_script_message(self, _content_manager, js_result):
         try:
@@ -3315,22 +3322,21 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         raise RuntimeError(L('Méthode vidéo non supportée: ') + method)
 
     # ------------------------------------------------------------ NIP-07 : autorisations par site
-    def _nip07_perm_path(self) -> Path:
-        return self.base_dir / 'profiles' / 'default' / 'nip07_sites.json'
+    _nip07_queue = None
+    _nip07_refused = None
 
-    def _nip07_load_perms(self) -> dict:
+    def _nip07_in_turn(self, job) -> None:
+        """Une demande à la fois : un site qui en envoie cinquante n'ouvre pas cinquante fenêtres."""
+        if self._nip07_queue is not None:
+            if len(self._nip07_queue) < 500:
+                self._nip07_queue.append(job)
+            return
+        self._nip07_queue = [job]
         try:
-            data = json.loads(self._nip07_perm_path().read_text(encoding='utf-8'))
-            return data if isinstance(data, dict) else {}
-        except Exception:
-            return {}
-
-    def _nip07_save_perms(self, perms: dict) -> None:
-        p = self._nip07_perm_path()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(p), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump(perms, f, ensure_ascii=False, indent=1)
+            while self._nip07_queue:
+                self._nip07_queue.pop(0)()
+        finally:
+            self._nip07_queue = None
 
     def _nip07_site(self, tab) -> str:
         if tab is None:
@@ -3342,11 +3348,15 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         except Exception:
             return ''
 
-    def _nip07_ask(self, site: str, what: str, detail: str = '', allow_always: bool = True) -> bool:
-        """Fenêtre de confirmation. « Toujours » mémorise le site (sauf actions sensibles)."""
-        perms = self._nip07_load_perms()
-        if allow_always and perms.get(site) == 'always':
+    def _nip07_ask(self, site: str, right: str, what: str, detail: str = '', allow_always: bool = True, since: float = 0.0) -> bool:
+        """Fenêtre de confirmation. « Toujours » mémorise ce seul droit pour ce site (sauf actions sensibles)."""
+        from core import nostr_perms
+        if allow_always and nostr_perms.allowed(self.base_dir, site, right):
             return True
+        if self._nip07_refused is None:
+            self._nip07_refused = {}
+        if since and since < self._nip07_refused.get((site, right), 0.0):
+            return False        # demandé avant le refus : la réponse vaut pour toute la série
         dlg = Gtk.MessageDialog(transient_for=self, flags=0, message_type=Gtk.MessageType.QUESTION,
                                 buttons=Gtk.ButtonsType.NONE,
                                 text=L(f"Le site « {site or 'inconnu'} » demande : {what}"))
@@ -3360,12 +3370,13 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         dlg.set_default_response(Gtk.ResponseType.CANCEL)
         resp = dlg.run()
         dlg.destroy()
-        if resp == Gtk.ResponseType.ACCEPT and site and site != 'pb':
-            perms[site] = 'always'
+        if resp == Gtk.ResponseType.ACCEPT:
             try:
-                self._nip07_save_perms(perms)
-            except Exception:
+                nostr_perms.allow(self.base_dir, site, right)
+            except OSError:
                 pass
+        elif resp != Gtk.ResponseType.OK:
+            self._nip07_refused[(site, right)] = time.monotonic()
         return resp in (Gtk.ResponseType.OK, Gtk.ResponseType.ACCEPT)
 
     def _nip07_trusted_site(self, site: str) -> bool:
@@ -3387,7 +3398,7 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         tags = ev.get('tags') if isinstance(ev.get('tags'), list) else []
         return kind == '30078' and any(isinstance(t, list) and t[:1] == ['game'] for t in tags)
 
-    def handle_nostr_bridge(self, method: str, params: dict, tab=None):
+    def handle_nostr_bridge(self, method: str, params: dict, tab=None, since: float = 0.0):
         method = (method or '').strip()
         params = params or {}
         site = self._nip07_site(tab)
@@ -3396,9 +3407,9 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             raise RuntimeError(L('Mode anonyme : aucun profil Nostr partagé'))
         if method == 'getPublicKey':
             if not self._nip07_trusted_site(site) and not self._nip07_ask(
-                    site, L("connaître votre identité Nostr (clé publique)"),
+                    site, 'identity', L("connaître votre identité Nostr (clé publique)"),
                     L("Le site pourra reconnaître votre profil Nostr d'une visite à l'autre."),
-                    allow_always=self._nip07_can_remember(site)):
+                    allow_always=self._nip07_can_remember(site), since=since):
                 raise RuntimeError(L('Refusé par l’utilisateur'))
             ident, sk, pk = self._active_nostr_keypair()
             if not pk:
@@ -3424,8 +3435,8 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
                           10002: L('modifier votre liste de relais'), 9734: L('préparer un zap (paiement)'),
                           22242: 'vous connecter (authentification relais)'}
                 what = L('signer en votre nom : ') + labels.get(kind, f'un événement de type {kind}')
-                if not self._nip07_ask(site, what, (L('Contenu : ') + excerpt) if excerpt else '',
-                                       allow_always=not sensitive and self._nip07_can_remember(site, ev)):
+                if not self._nip07_ask(site, 'sign', what, (L('Contenu : ') + excerpt) if excerpt else '',
+                                       allow_always=not sensitive and self._nip07_can_remember(site, ev), since=since):
                     raise RuntimeError(L('Signature refusée par l’utilisateur'))
             ident, sk, pk = self._active_nostr_keypair()
             # Never trust remote pubkey
@@ -3433,10 +3444,31 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
             from core.nostr_nip import sign_event
             signed = sign_event(ev, sk, pk)
             return signed
-        if method == 'nip04.encrypt':
-            raise RuntimeError(L('nip04.encrypt non implémenté'))
-        if method == 'nip04.decrypt':
-            raise RuntimeError(L('nip04.decrypt non implémenté'))
+        from core.nostr_perms import METHODS
+        right = METHODS.get(method, '')
+        if right in ('encrypt', 'decrypt'):
+            from core import nostr_nip04, nostr_nip44
+            from core.nostr_nip import nip19_encode, pubhex_from_any
+            try:
+                peer = pubhex_from_any(str(params.get('pubkey') or ''))
+                npub = nip19_encode('npub', bytes.fromhex(peer))
+            except Exception:
+                raise RuntimeError(L('Clé publique invalide'))
+            reading = right == 'decrypt'
+            if site != 'pb' and not self._nip07_ask(
+                    site, right, L('lire un message privé') if reading else L('chiffrer un message privé'),
+                    L('Correspondant : ') + npub[:14] + '…' + npub[-6:]
+                    + ('\n\n' + L('« Toujours » laissera ce site lire vos messages privés sans vous redemander.') if reading else ''),
+                    allow_always=self._nip07_can_remember(site), since=since):
+                raise RuntimeError(L('Refusé par l’utilisateur'))
+            ident, sk, pk = self._active_nostr_keypair()
+            box = nostr_nip04 if method.startswith('nip04') else nostr_nip44
+            try:
+                if reading:
+                    return box.decrypt(sk, peer, str(params.get('ciphertext') or ''))
+                return box.encrypt(sk, peer, str(params.get('plaintext') or ''))
+            except Exception:
+                raise RuntimeError(L('Message illisible avec ce profil') if reading else L('Chiffrement impossible'))
         raise RuntimeError(L('Méthode Nostr non supportée: ') + method)
 
     def _active_identity(self):
@@ -3491,7 +3523,39 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         menu.append(sep)
         add(L("Créer ou importer un profil…"), lambda: self.open_url_in_new_tab('pb://welcome'))
         add(L("Gérer les identités…"), self._show_identities_dialog)
+        add(L("Sites autorisés (Nostr)…"), self._show_nostr_sites_dialog)
         _popup_menu(menu, button)
+
+    def _show_nostr_sites_dialog(self) -> None:
+        """Ce que chaque site peut faire sans redemander, et un bouton pour le retirer."""
+        from core import nostr_perms
+        names = {'identity': L('connaître votre identité'), 'sign': L('publier et signer en votre nom'),
+                 'encrypt': L('chiffrer un message privé'), 'decrypt': L('lire vos messages privés')}
+        dlg = Gtk.Dialog(title=L("Sites autorisés (Nostr)"), transient_for=self, flags=0)
+        dlg.add_button(L("Fermer"), Gtk.ResponseType.CLOSE)
+        box = dlg.get_content_area()
+        box.set_border_width(12)
+        box.set_spacing(8)
+        perms = nostr_perms.load(self.base_dir)
+        box.pack_start(Gtk.Label(label=L("Ces sites ne vous redemandent pas ces autorisations :") if perms
+                                 else L("Aucun site autorisé : chaque demande vous est posée."), xalign=0), False, False, 0)
+
+        def remove(btn, site, label):
+            nostr_perms.revoke(self.base_dir, site)
+            btn.set_sensitive(False)
+            label.set_text(site + ' : ' + L('autorisation retirée'))
+        for site, rights in sorted(perms.items()):
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            label = Gtk.Label(label=site + ' : ' + ', '.join(names[r] for r in nostr_perms.RIGHTS if r in rights), xalign=0)
+            btn = Gtk.Button(label=L("Retirer"))
+            self._a11y_name(btn, L("Retirer") + ' ' + site)
+            btn.connect("clicked", remove, site, label)
+            row.pack_start(label, True, True, 0)
+            row.pack_start(btn, False, False, 0)
+            box.pack_start(row, False, False, 0)
+        dlg.show_all()
+        dlg.run()
+        dlg.destroy()
 
     def _set_nostr_profile(self, ident_id: str) -> None:
         """Change le profil Nostr utilisé partout (ou passe en mode anonyme)."""
