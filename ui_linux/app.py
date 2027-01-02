@@ -12205,49 +12205,45 @@ document.addEventListener('play', function(e){
                             pass
                         self._message("Nostr", L("npub copié dans le presse-papiers.\n\n") + npub)
                 continue
-            if resp == 101 and it is not None:
-                ident_id = model[it][0]
-                ident = next((x for x in self.identity_store.identities if x.id == ident_id), None)
-                if ident:
-                    d2 = Gtk.Dialog(title=L("Importer une clé Nostr (nsec)"), transient_for=dialog, flags=0)
-                    d2.add_button(L("Annuler"), Gtk.ResponseType.CANCEL)
-                    d2.add_button(L("Importer"), Gtk.ResponseType.OK)
-                    b2 = d2.get_content_area(); b2.set_border_width(8); b2.set_spacing(6)
-                    b2.pack_start(Gtk.Label(label=L("Collez votre clé privée Nostr (nsec1...) depuis votre téléphone.\nElle sera stockée localement sur cet ordinateur."), xalign=0), False, False, 0)
-                    e = Gtk.Entry()
-                    e.set_visibility(False)
-                    e.set_placeholder_text("nsec1...")
-                    e.set_width_chars(60)
-                    b2.pack_start(e, False, False, 0)
-                    show = Gtk.CheckButton(label=L("Afficher la clé"))
-                    show.connect("toggled", lambda w: e.set_visibility(w.get_active()))
-                    b2.pack_start(show, False, False, 0)
-                    d2.show_all()
-                    r2 = d2.run()
-                    val = (e.get_text() or '').strip()
-                    d2.destroy()
-                    if r2 == Gtk.ResponseType.OK and val:
+            if resp == 101:
+                d2 = Gtk.Dialog(title=L("Importer une clé Nostr (nsec)"), transient_for=dialog, flags=0)
+                d2.add_button(L("Annuler"), Gtk.ResponseType.CANCEL)
+                d2.add_button(L("Importer"), Gtk.ResponseType.OK)
+                b2 = d2.get_content_area(); b2.set_border_width(8); b2.set_spacing(6)
+                b2.pack_start(Gtk.Label(label=L("Collez votre clé privée Nostr (nsec1...) depuis votre téléphone.\nUn nouveau compte est ajouté ; vos comptes actuels ne changent pas."), xalign=0), False, False, 0)
+                e = Gtk.Entry()
+                e.set_visibility(False)
+                e.set_placeholder_text("nsec1...")
+                e.set_width_chars(60)
+                b2.pack_start(e, False, False, 0)
+                name_e = Gtk.Entry()
+                name_e.set_placeholder_text(L("Nom du compte (facultatif)"))
+                b2.pack_start(name_e, False, False, 0)
+                show = Gtk.CheckButton(label=L("Afficher la clé"))
+                show.connect("toggled", lambda w: e.set_visibility(w.get_active()))
+                b2.pack_start(show, False, False, 0)
+                d2.show_all()
+                r2 = d2.run()
+                val = (e.get_text() or '').strip()
+                new_name = (name_e.get_text() or '').strip()
+                d2.destroy()
+                if r2 == Gtk.ResponseType.OK and val:
+                    try:
+                        from core.nostr import import_identity
+                        ident, added = import_identity(self.identity_store, val, new_name)
+                        save_identity_store(self.base_dir, self.identity_store)
+                        refill()
                         try:
-                            from core.nostr_nip import ensure_nostr_keys
-                            npub2, nsec2, sk, pk = ensure_nostr_keys('', val)
-                            if not sk or not pk:
-                                raise ValueError(L("Clé invalide"))
-                            ident.npub, ident.nsec = npub2, nsec2
-                            upsert_identity(self.identity_store, ident)
-                            save_identity_store(self.base_dir, self.identity_store)
-                            if getattr(self.identity, 'id', None) == ident.id:
-                                self.identity = ident
-                            refill()
-                            try:
-                                for row in store:
-                                    if row[0] == ident_id:
-                                        tree.get_selection().select_iter(row.iter)
-                                        break
-                            except Exception:
-                                pass
-                            self._message(L("Nostr importé"), L("Compte Nostr importé.\n\nnpub : ") + npub2 + L("\n\nOuvrez/rafraîchissez la page Primal puis connectez-vous avec NIP-07."))
-                        except Exception as ex:
-                            self._message(L("Import Nostr impossible"), L("La clé n'a pas pu être importée.\n\nVérifiez que c'est bien un nsec valide (nsec1...).\n\nDétail: ") + str(ex))
+                            for row in store:
+                                if row[0] == ident.id:
+                                    tree.get_selection().select_iter(row.iter)
+                                    break
+                        except Exception:
+                            pass
+                        self._message(L("Nostr importé"), (L("Nouveau compte ajouté. Vos autres comptes n'ont pas changé.\nPour l'utiliser, choisissez « Activer ».")
+                                                          if added else L("Ce compte est déjà sur cet ordinateur.")) + "\n\nnpub : " + ident.npub)
+                    except Exception as ex:
+                        self._message(L("Import Nostr impossible"), L("La clé n'a pas pu être importée.\n\nVérifiez que c'est bien un nsec valide (nsec1...).\n\nDétail: ") + str(ex))
                 continue
             if resp == Gtk.ResponseType.REJECT and it is not None:
                 ident_id = model[it][0]

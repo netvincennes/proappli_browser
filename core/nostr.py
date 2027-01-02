@@ -287,6 +287,7 @@ def save_identity_store(base_dir: Path, store: IdentityStore) -> None:
         "active_id": store.active_id,
         "identities": [_row(path.parent, i) for i in store.identities],
     }
+    _keep_replaced_keys(path, data)
     # Contains nsec (private key): write with restrictive permissions.
     import os
     tmp = path.with_suffix('.json.tmp')
@@ -342,6 +343,40 @@ def upsert_identity(store: IdentityStore, ident: Identity) -> IdentityStore:
     if not store.active_id:
         store.active_id = ident.id
     return store
+
+
+def import_identity(store: IdentityStore, nsec: str, name: str = "") -> tuple[Identity, bool]:
+    """Ajoute un compte à partir de sa clé privée, sans jamais toucher aux autres comptes.
+
+    Renvoie (compte, nouveau). Si ce compte est déjà là, il est renvoyé tel quel."""
+    from core.nostr_nip import ensure_nostr_keys
+    value = "".join((nsec or "").split())
+    if value.lower().startswith("nostr:"):
+        value = value[6:]
+    if not _is_real_nsec(value):
+        raise ValueError("nsec")
+    npub, nsec, _sk, _pk = ensure_nostr_keys("", value)
+    for existing in store.identities:
+        if existing.npub == npub:
+            existing.nsec, existing.nsec_locked = nsec, ""
+            return existing, False
+    ident = create_identity(" ".join((name or "").split())[:60] or npub[:12])
+    ident.npub, ident.nsec = npub, nsec
+    upsert_identity(store, ident)
+    return ident, True
+
+
+def _keep_replaced_keys(path: Path, data: dict) -> None:
+    """Une clé remplacée dans un compte existant ne se retrouve pas : on garde l'ancien fichier (chiffré)."""
+    try:
+        old = {i.get("id"): i.get("npub") for i in json.loads(path.read_text(encoding="utf-8")).get("identities", [])}
+    except (OSError, ValueError, AttributeError):
+        return
+    new = {i["id"]: i.get("npub") for i in data["identities"]}
+    if any(_is_real_npub(npub or "") and key in new and new[key] != npub for key, npub in old.items()):
+        from datetime import datetime, timezone
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+        secret_box.write_private(path.with_name(f"identities.backup-{stamp}.json"), path.read_bytes())
 
 
 def remove_identity(store: IdentityStore, ident_id: str) -> IdentityStore:
