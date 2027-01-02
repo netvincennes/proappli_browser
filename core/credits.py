@@ -37,6 +37,8 @@ SECTIONS = [
         ("Gemma, EmbeddingGemma", "https://ai.google.dev/gemma/terms", "IA intégrée et recherche par le sens", "built-in AI and search by meaning", "Gemma Terms"),
         ("LFM3 (Liquid AI)", "https://www.liquid.ai/lfm-license", "IA intégrée légère", "light built-in AI", "LFM Open License"),
         ("Ollama", "https://ollama.com/", "autre IA locale, facultative", "other local AI, optional", "MIT"),
+        ("Office Portraits (ProAppli)", "https://github.com/netvincennes/proappli-avatars", "visages des profils Nostr, conçus par David J. Chemla avec l’aide d’une IA", "faces of Nostr profiles, designed by David J. Chemla with the help of an AI", "CC0 1.0"),
+        ("DiceBear", "https://www.dicebear.com/", "méthode de calcul des visages", "method used to compute the faces", "MIT"),
         ("mumuy/pacman", "https://github.com/mumuy/pacman", "labyrinthes du jeu Glouton", "mazes of the Glouton game", "MIT"),
         ("PyInstaller", "https://github.com/pyinstaller/pyinstaller", "installeur Windows", "Windows installer", "GPL-2.0+ avec exception"),
     ]),

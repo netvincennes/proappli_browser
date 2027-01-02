@@ -43,3 +43,8 @@ Le texte de la licence FFmpeg est fourni dans `bin/FFMPEG-LICENSE.txt`.
 
 Les listes de blocage téléchargées (par exemple phishing.army), les relais Nostr, les radios et les sources vidéo ou RSS
 appartiennent à leurs éditeurs respectifs. Le navigateur se contente de s'y connecter et ne les redistribue pas.
+
+## Avatars Nostr
+
+- **Office Portraits** (https://github.com/netvincennes/proappli-avatars) : dessins conçus et dirigés par David J. Chemla (proappli.com), réalisés avec l'aide d'une IA. CC0 1.0, texte dans `data/avatars/LICENSE`.
+- **DiceBear 11** (https://www.dicebear.com/) : méthode de calcul des visages, refaite dans `core/avatars.py` et `pbgames.js`. MIT, © Florian Körner, texte dans `data/avatars/LICENSE-DiceBear`.

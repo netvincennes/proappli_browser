@@ -2,9 +2,9 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## Non publié
+## 0.10.12-beta — 2027-01-02
 
-- **Nouveaux avatars Nostr :** de vrais portraits « Office Portraits » (David J. Chemla, CC0) remplacent les anciens dessins. Le visage vient du npub, sans réseau : il est le même sous Linux, Windows, Mac, Android et dans les jeux. Les profils existants changent de visage au premier démarrage.
+- **Nouveaux avatars Nostr :** de vrais portraits « Office Portraits » (David J. Chemla, CC0) remplacent les anciens dessins. Le visage vient du npub, sans réseau : il est le même sous Linux, Windows, Mac, Android et dans les jeux. Les profils existants changent de visage au premier démarrage. Les autres applications peuvent les reprendre librement : https://github.com/netvincennes/proappli-avatars
 - **Menus plus courts :** chaque commande à un seul endroit, longues listes rangées en sous-menus.
 
 ## 0.10.11-beta — 2027-01-01
