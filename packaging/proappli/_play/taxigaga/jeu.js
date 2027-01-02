@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Taxi Gaga : conduite, clients, trafic, sons et écrans. Jeu original de ProAppli ; three.js (MIT) et OpenStreetMap (ODbL).
 import * as THREE from './lib/three.module.min.js';
-import { Paris } from './monde.js?v=1.6.0';
-import { Streets, Walkers, carParts, paintMat, fixMat, person } from './details.js?v=1.6.0';
-import { DITS, QUARTIERS, addPlaces } from './lieux.js?v=1.6.0';
-import { Folies } from './folies.js?v=1.6.0';
-import { taxi } from './taxis.js?v=1.6.0';
-import { Platine, TITRES } from './musique.js?v=1.6.0';
-import { DRIVERS, GRIP, chauffeur, sit, pose, drop as forget } from './chauffeurs.js?v=1.6.0';
+import { Paris } from './monde.js?v=1.6.1';
+import { Streets, Walkers, carParts, paintMat, fixMat, person } from './details.js?v=1.6.1';
+import { DITS, QUARTIERS, addPlaces } from './lieux.js?v=1.6.1';
+import { Folies } from './folies.js?v=1.6.1';
+import { taxi } from './taxis.js?v=1.6.1';
+import { Platine, TITRES } from './musique.js?v=1.6.1';
+import { DRIVERS, GRIP, chauffeur, sit, pose, drop as forget } from './chauffeurs.js?v=1.6.1';
 
 const $ = id => document.getElementById(id), FR = (navigator.language || 'fr').toLowerCase().startsWith('fr'), T = (f, e) => FR ? f : e;
 const pick = a => a[Math.floor(Math.random() * a.length)], clamp = (v, a, b) => Math.max(a, Math.min(b, v)), money = n => Math.round(n).toLocaleString(FR ? 'fr-FR' : 'en-GB') + ' €';
@@ -84,19 +84,20 @@ function audio() {
   if (A.ctx) { A.ctx.resume(); return; } const C = window.AudioContext || window.webkitAudioContext; if (!C) return; const c = A.ctx = new C(); A.out = c.createGain(); A.out.gain.value = save.son ? .5 : 0; A.out.connect(c.destination);
   const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500; A.lp = lp; A.eng = c.createGain(); A.eng.gain.value = 0; lp.connect(A.eng); A.eng.connect(A.out); A.o = [1, 1.51].map((k, i) => { const o = c.createOscillator(); o.type = i ? 'square' : 'sawtooth'; o.frequency.value = 40 * k; o.connect(lp); o.start(); return o; });
   const b = c.createBuffer(1, c.sampleRate, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; A.noise = b; const n = c.createBufferSource(), bp = c.createBiquadFilter(); n.buffer = b; n.loop = true; bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 3; A.skid = c.createGain(); A.skid.gain.value = 0; n.connect(bp); bp.connect(A.skid); A.skid.connect(A.out); n.start();
-  A.mus = c.createGain(); A.mus.gain.value = save.musique ? .24 : 0; A.mus.connect(A.out); mix = new Platine(c, A.mus, A.noise); mix.choose(save.titre, save.driver); setInterval(tempo, 90);
+  A.mus = c.createGain(); A.mus.gain.value = save.musique ? .24 : 0; A.mus.connect(A.out); mix = new Platine(c, A.mus, A.noise); mix.choose(save.titre, save.driver); setInterval(tempo, 90); hornFile();
 }
 function note(f, t, d, v, type = 'triangle', to = A.out) { const c = A.ctx, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .015); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g); g.connect(to); o.start(t); o.stop(t + d + .05); }
 const hz = m => 440 * 2 ** ((m - 69) / 12); let mix = null;
 function tempo() { if (mix) mix.play(save.son && save.musique && (state === 'jeu' || state === 'menu') && !document.hidden, state === 'jeu' && !!folies && folies.chase > 0); }
 const jingle = l => { if (A.ctx) l.forEach((n, i) => note(hz(n), A.ctx.currentTime + i * .09, .3, .35, 'square')); };
 function bang(v) { if (!A.ctx) return; const c = A.ctx, s = c.createBufferSource(), g = c.createGain(), f = c.createBiquadFilter(); s.buffer = A.noise; f.type = 'lowpass'; f.frequency.value = 700; g.gain.setValueAtTime(v, c.currentTime); g.gain.exponentialRampToValueAtTime(.001, c.currentTime + .3); s.connect(f); f.connect(g); g.connect(A.out); s.start(0, Math.random() * .5, .32); }
-// klaxon : accord de trompe doublé à l'octave grave, poussé dans un compresseur ; la musique baisse pendant le coup
+// klaxon : enregistrement sons/klaxon ; s'il manque, accord de trompe doublé à l'octave grave, poussé dans un compresseur ; la musique baisse pendant le coup
+async function hornFile() { for (const x of ['ogg', 'mp3']) try { const r = await fetch('sons/klaxon.' + x + '?v=1.6.1'); if (!r.ok) continue; A.tut = await A.ctx.decodeAudioData(await r.arrayBuffer()); return; } catch { /* format suivant */ } }
 const ICON = { gaga: '🚀', puce: '🦘', boulange: '🥐', fusee: '🔥', girafe: '💥', soucoupe: '👻' };      // dessin du bouton de pouvoir
 function horn() {
   if (A.ctx && save.son) {
     const c = A.ctx, t = c.currentTime; if (!A.horn) { const g = c.createGain(), k = c.createDynamicsCompressor(); g.gain.value = 1.6; k.threshold.value = -14; k.ratio.value = 12; k.attack.value = .002; g.connect(k); k.connect(c.destination); A.horn = g; }
-    const sam = save.driver === 'samira', d = sam ? 1 : .75; for (const f of sam ? [440, 554, 659] : def.id === 'soucoupe' ? [880, 1245] : [392, 494]) { note(f, t, d, .5, 'sawtooth', A.horn); note(f / 2, t, d, .4, 'square', A.horn); note(f * 1.006, t, d, .3, 'sawtooth', A.horn); }
+    const sam = save.driver === 'samira', d = A.tut ? A.tut.duration : sam ? 1 : .75; if (A.tut) { if (A.src) A.src.stop(); const s = A.src = c.createBufferSource(); s.buffer = A.tut; s.connect(A.horn); s.start(t); } else for (const f of sam ? [440, 554, 659] : def.id === 'soucoupe' ? [880, 1245] : [392, 494]) { note(f, t, d, .5, 'sawtooth', A.horn); note(f / 2, t, d, .4, 'square', A.horn); note(f * 1.006, t, d, .3, 'sawtooth', A.horn); }
     if (save.musique) { const g = A.mus.gain; g.cancelScheduledValues(t); g.setValueAtTime(.06, t); g.setTargetAtTime(.24, t + d, .15); }
   }
   if (folies && state === 'jeu') { folies.event('honk'); folies.honk(); if (walkers) walkers.honk(P); } for (const t of traffic) if (Math.hypot(t.x - P.x, t.z - P.z) < 45) t.flee = 2.5;
