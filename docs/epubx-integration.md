@@ -1,6 +1,7 @@
 # Intégrer EPUBX dans Private Browser — `pb://books`
 
-**Document de préparation — 2 janvier 2027 — aucune modification de code n'est encore faite.**
+**Document de préparation — 2 janvier 2027 (rév. 2 : bundle `epubx-reader` 1.1.0 avec
+position CFI) — aucune modification de code n'est encore faite.**
 Il décrit comment intégrer le format **EPUBX** (livre EPUB chiffré pour un compte Nostr) dans
 la partie lecture et gestion des livres de Proappli Private Browser (`pb://books`).
 
@@ -15,7 +16,67 @@ Références :
 - Guide générique d'intégration : [`docs/integration.md`](https://github.com/netvincennes/epubx/blob/main/docs/integration.md)
 
 Les numéros de ligne cités correspondent à l'état du dépôt `private-browser` **0.10.14**
-(`main`, commit `1013721`) ; ils peuvent bouger.
+(`main`, commit `1013721`) ; ils peuvent bouger. Se repérer avec les noms de fonctions.
+
+---
+
+## 0. Brief pour l'implémenteur (Claude Code)
+
+**Mission.** Intégrer la lecture et la gestion des fichiers `.epubx` dans `pb://books` de ce
+dépôt, en suivant ce document. Le dépôt `netvincennes/epubx` (spécification + bibliothèques +
+exemple testé) est prêt et **ne doit pas être modifié ici** : le bundle à embarquer est
+`packages/reader/dist/epubx-reader.global.js` **v1.1.0** (local :
+`/home/moi/my_projects/epubx/packages/reader/dist/epubx-reader.global.js`, ou GitHub raw).
+Si un bug bloquant y est découvert, le signaler au lieu de forker.
+
+**Ordre de travail.**
+
+1. Lire ce document en entier, puis les fichiers cités (§ 3 et § 6). Repérer les points
+   d'entrée par leurs noms (`Library.sync`, `add_file`, `render_books_page`, `_render_reader`,
+   `_books_html`, `_books_action`, `_ui_pick_book`, `books_open_target`, `pb_sign_internal_html`).
+2. **Lot 0 — spikes, avant d'écrire la page lecteur** : vérifier dans WebKitGTK *et* Qt
+   WebEngine (a) `window.isSecureContext && !!(crypto && crypto.subtle)` sur une page
+   `pb://books` générée par `_books_html`, (b) que epub.js s'affiche (couverture, images,
+   iframe, sommaire) avec la CSP proposée au § 6.3 b, (c) le temps d'ouverture et la mémoire
+   pour des `.epubx` de 0,5 Mo, 5 Mo et 15 Mo. **Rendre compte de ces trois résultats avant
+   de continuer.** Si `crypto.subtle` manque en GTK, s'arrêter et proposer une des solutions
+   du § 5.1 (schéma sécurisé ou repli crypto pur JS) — ne pas improviser un déchiffrement
+   Python.
+3. Lots 1 à 3 du § 9 (bibliothèque → page lecteur → finitions), avec les tests du § 8.
+4. Mettre à jour `CHANGELOG.md` et la doc technique (`browser_technicaldoc.md`) en même temps
+   que le code.
+
+**Règles absolues.**
+
+- Le `nsec` ne quitte **jamais** la page : ni vers Python, ni dans une URL ou une action
+  `pb://action/…`, ni dans `library.json`, un journal, `_internal_uri` ou un message d'erreur.
+- L'EPUB en clair n'est **jamais** écrit sur disque ni conservé après la fermeture de la page.
+- La CSP de la page lecteur garde `default-src 'none'` : aucune requête réseau, aucune
+  ressource externe ; le bundle EPUBX est un fichier versionné du dépôt (pas de CDN).
+- Ne pas casser les livres existants (EPUB, TXT, HTML), le mode privé, ni les fonctions de la
+  bibliothèque. Modifications ciblées ; ne pas toucher aux fichiers sans rapport ; ne pas
+  committer `bin/`, `favicons/`, `updates.json`.
+- Actions internes : garder le préfixe `pb://action/` **littéral dans le HTML initial** (il
+  est signé par `pb_sign_internal_html`), comme `R.act = 'pb://action/book-'` dans
+  `READER_JS` ; ne jamais construire `'pb://action/'` dynamiquement.
+- `<epubx-reader>` : ne pas appeler `unlock` sur un élément `hidden` ; utiliser `err.code`
+  pour traduire les erreurs (les messages de la bibliothèque sont en français) ; le composant
+  gère sommaire, pages, thèmes, taille du texte, clavier et reprise `{ cfi }`.
+- Style : suivre le code existant (`tr(fr, en)`, `esc()`, fonctions de `BooksMixin`), pas de
+  nouvelle dépendance Python.
+
+**Fini quand (lots 1–3).**
+
+- [ ] Un `.epubx` s'ajoute (bouton « Ajouter un fichier », dépôt dans `books/`, double-clic
+      système), s'affiche dans « Mes livres » avec cadenas et `npub` destinataire, se range
+      dans un dossier, se déplace, se supprime, s'exporte à l'identique.
+- [ ] `pb://books?read=<id>` sur un `.epubx` montre titre, auteur, destinataire et le champ
+      `nsec` masqué ; mauvaise clé → message avec le `npub` attendu ; `nsec` invalide →
+      message dédié ; fichier altéré → échec propre sans plantage.
+- [ ] Bonne clé → lecture (sommaire, pages, thèmes, taille du texte), champ clé vidé ;
+      « Fermer » → retour à la bibliothèque ; rouvrir → reprise à la position enregistrée.
+- [ ] Parcours vérifiés en GTK **et** en Qt ; aucune requête réseau ; tests Python ajoutés et
+      verts ; `CHANGELOG.md` et `browser_technicaldoc.md` à jour.
 
 ---
 
@@ -43,7 +104,7 @@ Les numéros de ligne cités correspondent à l'état du dépôt `private-browse
 
 | Brique | Fichier | Taille | Rôle |
 |---|---|---:|---|
-| Liseuse complète | `packages/reader/dist/epubx-reader.global.js` | ~399 Ko minifié | `epubx` + epub.js 0.3.93 + JSZip 3.10.1 + composant `<epubx-reader>` ; un seul script classique à inliner. |
+| Liseuse complète | `packages/reader/dist/epubx-reader.global.js` | ~399 Ko minifié | `epubx` + epub.js 0.3.93 + JSZip 3.10.1 + composant `<epubx-reader>` **v1.1.0** (position CFI exposée et reprise via `{ cfi }`) ; un seul script classique à inliner. |
 | Cœur seul | `packages/core/dist/epubx.global.js` | ~13 Ko | `window.EpubX` : `inspectEpubx`, `decryptEpub`, `parseEpubx`… (inutile dans la page lecteur si l'on utilise `<epubx-reader>`). |
 | Spécification | `spec/epubx-v1.md` | — | Format, en-tête, crypto, erreurs. |
 | Vecteurs | `spec/vectors.json` | 23 Ko | 2 valides + 12 invalides, générés indépendamment. |
@@ -423,9 +484,9 @@ Le script de la page = **bundle EPUBX** (lu depuis un fichier du dépôt, voir �
     var key = input.value.trim();
     if (!key) { showError(cfg.t.errKey); input.focus(); return; }
     go.disabled = true; go.classList.add('busy'); hideError();
-    reader.unlock(key).then(function () {
+    reader.unlock(key, { cfi: cfg.pos || undefined }).then(function () {
       input.value = '';                      // la clé ne reste pas dans le champ
-      if (cfg.pos) { try { reader.goTo(cfg.pos); } catch (e) {} }
+      // reprise à la position enregistrée gérée par le composant (cfi ci-dessus)
     }).catch(function (err) {
       if (err && err.code !== 'RENDER_FAILED') showError(message(err));
     }).then(function () { go.disabled = false; go.classList.remove('busy'); });
@@ -441,7 +502,7 @@ Le script de la page = **bundle EPUBX** (lu depuis un fichier du dépôt, voir �
       '&cfi=' + encodeURIComponent(p.cfi) + '&pct=' + Math.round((p.percentage || 0) * 100);
   }
   reader.addEventListener('epubx:relocated', function (e) {
-    if (!e.detail || !e.detail.cfi) return;   // cfi : à ajouter au composant (§ 6.3 d)
+    if (!e.detail || !e.detail.cfi) return;   // cfi fourni par epubx-reader ≥ 1.1.0 (§ 6.3 d)
     pending = { cfi: e.detail.cfi, percentage: e.detail.percentage };
     if (Date.now() - lastSent > 3000) flushPos();
   });
@@ -449,17 +510,16 @@ Le script de la page = **bundle EPUBX** (lu depuis un fichier du dépôt, voir �
 })();
 ```
 
-**d) Position de lecture (CFI).** L'événement `epubx:relocated` du composant expose
-aujourd'hui `{ href, label, percentage, index }` : il manque le **CFI** epub.js pour reprendre
-exactement au même endroit. Deux petites évolutions à faire dans `epubx-reader` avant
-l'intégration (ou en même temps) :
+**d) Position de lecture (CFI).** C'est déjà prévu dans **`epubx-reader` 1.1.0** (dépôt
+`netvincennes/epubx`, commit `9fbd699`) :
 
-1. Ajouter `cfi: loc.start.cfi` au `detail` de `epubx:relocated` (le composant a déjà
-   `loc.start.cfi` sous la main dans `_onRelocated`).
-2. Ajouter une option `cfi` (ou `position`) à `unlock` / `openBytes` pour faire
-   `rendition.display(cfg)` au lieu de `rendition.display()` ; `goTo(cfi)` fonctionne aussi
-   puisque `rendition.display` accepte un CFI, mais il faut l'appeler après le premier rendu
-   (d'où une option plus propre).
+- `epubx:relocated` fournit `detail.cfi` (`loc.start.cfi`, CFI epub.js) en plus de `href`,
+  `label`, `percentage`, `index` ;
+- `unlock(key, { cfi })` et `openBytes(name, bytes, { key, cfi })` acceptent une position de
+  reprise ; un CFI invalide ne bloque pas l'ouverture (repli sur le début) ;
+- **le composant doit être visible** (ne pas appeler `unlock` sur un élément `hidden` ou
+  `display:none`) : c'est le cas dans notre page, où `<epubx-reader>` n'est affiché qu'une
+  fois `openBytes` réussi.
 
 Côté colle JS, l'enregistrement se fait par navigation d'action (comme `pos()` dans
 `READER_JS`, `ui_linux/books_ui.py:146`), avec un report d'au plus 3 secondes pour ne pas
@@ -501,11 +561,13 @@ d'autre ; vérifier que `handle_books_action` ne déclenche pas de rechargement 
 **e) Bundle EPUBX dans le dépôt.** Copier le bundle à côté du code :
 `ui_linux/epubx_reader_bundle.js` (ou `core/assets/epubx-reader.global.js`) depuis
 `packages/reader/dist/epubx-reader.global.js` du dépôt `netvincennes/epubx`, avec un en-tête
-`/* EPUBX reader v1.0.0 — MIT — https://github.com/netvincennes/epubx — ne pas modifier */`.
-Lire ce fichier une fois (cache module) et l'inliner dans le `<script>`. Mettre à jour le
-bundle et sa version en même temps que la spec ; noter la version dans un commentaire et dans
-le CHANGELOG. Vérifier après chaque mise à jour : pas de `</script` ni de `pb://action/` dans
-le fichier.
+`/* EPUBX reader v1.1.0 — MIT — https://github.com/netvincennes/epubx — ne pas modifier */`.
+Lire ce fichier une fois (cache module) et l'inliner dans le `<script>`. La source est
+`/home/moi/my_projects/epubx/packages/reader/dist/epubx-reader.global.js` (ou
+<https://raw.githubusercontent.com/netvincennes/epubx/main/packages/reader/dist/epubx-reader.global.js>).
+Mettre à jour le bundle et sa version en même temps que la spec ; noter la version dans un
+commentaire et dans le CHANGELOG. Vérifier après chaque mise à jour : pas de `</script` ni de
+`pb://action/` dans le fichier.
 
 **f) Taille.** Contrôler `len(bytes)` avant d'inliner : si > 16 Mo, afficher dans la page (sans
 l'embarquer) un message « Ce livre EPUBX est trop volumineux pour la lecture intégrée (limite
@@ -583,7 +645,7 @@ script est en fin de `<body>`, `document.getElementById('epubx-cfg')` est dispon
 - URL interne : `pb://books?read=<id>` (gardée par `_internal_uri`), comme pour un EPUB.
 - Clavier : le champ `nsec` a un `<label>` ; le bouton Afficher est un vrai `<button
   type="button">` ; le formulaire se soumet avec Entrée ; le composant gère flèches,
-  Échap, focus dans la zone de lecture (déjà testé dans la démo : 46 contrôles).
+  Échap, focus dans la zone de lecture (déjà testé dans la démo : 50 contrôles).
 - Mode sombre / préférences de lecture : le composant a ses propres thèmes (clair, sépia,
   nuit) ; on peut initialiser `theme="nuit"` si le thème de Private Browser est sombre
   (préférence à mapper plus tard).
@@ -664,7 +726,7 @@ le moyen le plus rapide de valider le moteur crypto de chaque WebView.
 
 | Lot | Contenu | Livrable |
 |---|---|---|
-| **0 — Spikes** | WebCrypto + CSP + taille dans WebKitGTK et Qt ; `epubx-reader` : exposer `cfi` et option de position initiale (petite PR dans le dépôt epubx) | Compte rendu : chemin crypto retenu, CSP validée, limite de taille |
+| **0 — Spikes** | WebCrypto + CSP + taille dans WebKitGTK et Qt (le bundle `epubx-reader` **1.1.0** est prêt : CFI de position et reprise inclus) | Compte rendu : chemin crypto retenu, CSP validée, limite de taille |
 | **1 — Bibliothèque** | `core/epubx.py`, `BOOK_SUFFIXES`, `sync`, `add_file`, champs `format`/`recipient`/`epubx_pos`, exports, filtre `.epubx`, `books_open_target`, tests pytest | Les `.epubx` sont listés, rangés, exportés ; Lire ouvre la page (encore verrouillée) |
 | **2 — Page lecteur** | bundle embarqué, `_render_epubx_reader`, formulaire clé, CSS, CSP, erreurs localisées, actions position | Lecture complète d'un `.epubx` dans GTK et Qt |
 | **3 — Finitions** | position CFI, libellés EN, accessibilité, textes de la bibliothèque, mesure de taille, CHANGELOG / doc technique | Recette complète § 8.2 |
