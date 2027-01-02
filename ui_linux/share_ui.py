@@ -15,6 +15,7 @@ SHARE_CSS = """
 .adr{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;padding:12px 0;border-top:1px solid var(--border)}.adr:first-of-type{border-top:0}
 .adr img.qr{width:170px;height:170px;background:#fff;padding:6px;border-radius:12px;border:1px solid var(--border);image-rendering:pixelated}
 .adr .in{flex:1;min-width:240px}.adr code{display:block;word-break:break-all;user-select:all;padding:8px;border-radius:8px;background:var(--surface2);margin:6px 0}
+.adr .who{display:flex;gap:12px;align-items:center;margin-bottom:8px}
 .adr .acts{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.adr form{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
 .adr input[type=text]{padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit}
 """
@@ -37,13 +38,14 @@ class ShareMixin:
     def my_addresses_html(self) -> str:
         """Mes comptes Nostr, avec leur nom, leur adresse et leur QR code. Jamais la clé privée."""
         from core.nostr import _is_real_npub
+        from core.nostr_nip import pubhex_from_npub
         tr, rows = self._tf, []
         for x in self.identity_store.identities:
             if not _is_real_npub(x.npub):
                 continue
             used = f" <span class='note'>({esc(tr('compte utilisé', 'account in use'))})</span>" if x.id == self.identity_store.active_id else ''
             rows.append(f"<div class='adr'><img class='qr' src='{self._nostr_qr_data_uri('nostr:' + x.npub)}' alt='{esc(tr('QR code de', 'QR code of'))} {esc(x.name or tr('ce compte', 'this account'))}'><div class='in'>"
-                        f"<strong>{esc(x.name or tr('Sans nom', 'No name'))}</strong>{used}<code>{esc(x.npub)}</code>{self.share_buttons(x.npub)}"
+                        f"<div class='who'>{self._nostr_avatar_html(pubhex_from_npub(x.npub) or x.npub, 88)}<div><strong>{esc(x.name or tr('Sans nom', 'No name'))}</strong>{used}</div></div><code>{esc(x.npub)}</code>{self.share_buttons(x.npub)}"
                         f"<form action='pb://action/adr-name' method='get'><input type='hidden' name='id' value='{esc(x.id)}'><label>{esc(tr('Nom ou pseudo (facultatif)', 'Name or nickname (optional)'))}<br>"
                         f"<input type='text' name='name' maxlength='60' value='{esc(x.name)}'></label><button class='mini-btn' type='submit'>{esc(tr('Enregistrer', 'Save'))}</button></form></div></div>")
         if not rows:
@@ -65,7 +67,7 @@ class ShareMixin:
         except Exception:
             return ''
         name = c.get('nickname') or c.get('display_name') or self._tf('Contact', 'Contact')
-        return (f"<div class='box adr' id='adr'><img class='qr' src='{self._nostr_qr_data_uri('nostr:' + npub)}' alt='QR code'><div class='in'><h2>{esc(name)}</h2><code>{esc(npub)}</code>"
+        return (f"<div class='box adr' id='adr'><img class='qr' src='{self._nostr_qr_data_uri('nostr:' + npub)}' alt='QR code'><div class='in'><div class='who'>{self._nostr_avatar_html(pk, 88)}<h2>{esc(name)}</h2></div><code>{esc(npub)}</code>"
                 f"<div class='acts'><a class='mini-btn' href='pb://action/adr-copy?n={quote(npub)}&back=contacts'>{esc(self._tf('Copier l’adresse', 'Copy the address'))}</a>"
                 f"<a class='mini-btn' href='pb://contacts'>{esc(self._tf('Fermer', 'Close'))}</a></div></div></div>")
 

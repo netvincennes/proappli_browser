@@ -2959,10 +2959,13 @@ class PrivateBrowser(TvMixin, MediaMixin, PodcastsMixin, SocialMixin, LinksMixin
         seal = info.get('seal') or ''
         if not main:
             return "<div class='pb-avatar-ph' style='width:%dpx;height:%dpx;border-radius:12px;border:1px solid var(--border);background:var(--surface2);display:flex;align-items:center;justify-content:center'>👤</div>" % (size, size)
-        img = f"<img src='{html.escape(main, quote=True)}' alt='' style='width:{size}px;height:{size}px;border-radius:12px;border:1px solid var(--border);background:var(--surface);object-fit:cover;{css}'>"
+        # Photo publiée devenue introuvable : on montre le visage calculé plutôt qu'un cadre vide.
+        fallback = (" onerror=\"this.onerror=null;var s=this.parentNode.querySelector('.pb-seal');if(s){this.src=s.src;s.remove()}\""
+                    if info.get('has_picture') and seal else '')
+        img = f"<img src='{html.escape(main, quote=True)}' alt=''{fallback} style='flex:0 0 auto;width:{size}px;height:{size}px;border-radius:12px;border:1px solid var(--border);background:var(--surface);object-fit:cover;{css}'>"
         if info.get('has_picture') and seal:
             badge = f"<img class='pb-seal' src='{html.escape(seal, quote=True)}' alt='sceau npub' title='Sceau calculé depuis le npub' style='position:absolute;right:-5px;bottom:-5px;width:{max(16, size//3)}px;height:{max(16, size//3)}px;border-radius:50%;border:2px solid var(--surface);background:#fff'>"
-            return f"<span style='position:relative;display:inline-flex;flex:0 0 auto'>{img}{badge}</span>"
+            return f"<span style='position:relative;display:inline-flex;flex:0 0 auto;align-self:flex-start'>{img}{badge}</span>"
         return img
 
     def _nostr_peer_avatar_data_uri(self, peer: str, size: int = 40) -> str:
@@ -6133,9 +6136,9 @@ function pbDonateCopy(id){
                 try:
                     from core.nostr_nip import pubhex_from_npub
                     _pk = pubhex_from_npub(getattr(it, 'npub', '') or '')
-                    avatar_html = self._nostr_avatar_html(_pk, 56) if _pk else (f"<img class='avatar' src=\"{av}\" alt='' width='56' height='56'>" if av else "<div class='avatar ph'></div>")
+                    avatar_html = self._nostr_avatar_html(_pk, 112) if _pk else (f"<img class='avatar' src=\"{av}\" alt='' width='112' height='112'>" if av else "<div class='avatar ph'></div>")
                 except Exception:
-                    avatar_html = f"<img class='avatar' src=\"{av}\" alt='' width='56' height='56'>" if av else "<div class='avatar ph'></div>"
+                    avatar_html = f"<img class='avatar' src=\"{av}\" alt='' width='112' height='112'>" if av else "<div class='avatar ph'></div>"
                 npub = getattr(it, 'npub', '') or '—'
                 lud16v = (getattr(it, 'lud16', '') or '').strip()
                 has_lud16 = bool(lud16v)
@@ -6302,7 +6305,7 @@ function pbDonateCopy(id){
     .idcard .idmeta{{flex:1 1 260px}}
     .idpub{{flex:1 0 100%;border-top:1px solid var(--border);padding-top:8px;overflow-wrap:anywhere}}
     .idcard.is-active{{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 10%, var(--surface))}}
-    .avatar{{width:56px;height:56px;border-radius:14px;border:1px solid var(--border);background:var(--surface);flex:0 0 auto}}
+    .avatar{{width:112px;height:112px;border-radius:14px;border:1px solid var(--border);background:var(--surface);flex:0 0 auto}}
     .avatar.ph{{background:var(--surface2)}}
     .idmeta{{flex:1;min-width:0}}
     .idname{{font-weight:700;margin-bottom:4px}}
@@ -8819,7 +8822,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
             note_html = f"<div class='ct-note'>{html.escape(note)}</div>" if note else (
                 f"<div class='ct-note muted'>{html.escape(tr('Aucune note : cliquez sur Modifier pour vous souvenir qui c’est.', 'No note yet: click Edit to remember who this is.'))}</div>"
             )
-            _av_html = self._nostr_avatar_html(pk, 44)
+            _av_html = self._nostr_avatar_html(pk, 88)
             rows.append(
                 "<div class='ct-card'>"
                 + _av_html +
@@ -8858,7 +8861,7 @@ document.getElementById('ads-sort').addEventListener('change', function(){{ this
         css = """
 .ct-list{display:flex;flex-direction:column;gap:10px}
 .ct-card{display:flex;gap:12px;padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
-.ct-avatar{width:44px;height:44px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);flex:0 0 auto;object-fit:cover}
+.ct-avatar{width:88px;height:88px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);flex:0 0 auto;object-fit:cover}
 .ct-avatar-ph{display:flex;align-items:center;justify-content:center;font-size:20px}
 .ct-main{flex:1;min-width:0}
 .ct-head{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
