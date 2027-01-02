@@ -38,6 +38,7 @@ jobs:
           echo installed > "$SRC/usr/share/private-browser/.installed"
           install -m 755 packaging/linux/private-browser "$SRC/usr/bin/private-browser"
           install -m 644 packaging/linux/private-browser.desktop "$SRC/usr/share/applications/"
+          install -D -m 644 packaging/linux/private-browser-epubx.xml "$SRC/usr/share/mime/packages/private-browser-epubx.xml"
           if grep -rqE 'nsec1[0-9a-z]{30,}' "$SRC"; then echo "Clé privée détectée"; exit 1; fi
           mkdir -p ~/rpmbuild/SOURCES
           tar czf ~/rpmbuild/SOURCES/$SRC.tar.gz "$SRC"
