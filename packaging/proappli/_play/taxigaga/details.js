@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Taxi Gaga : voitures, passants, et détails des rues autour du taxi (boutiques, plaques, métro, feux, réverbères).
 import * as THREE from './lib/three.module.min.js';
-import { ABSURDES, GROUPES, MYSTERES, PANNEAUX, QR } from './lieux.js?v=1.8.1';
+import { ABSURDES, FEUX, GROUPES, MYSTERES, PANNEAUX, QR } from './lieux.js?v=1.9.0';
 
 const rnd = s => { const x = Math.sin(s * 91.7) * 43758.5453; return x - Math.floor(x); }, C = c => new THREE.Color(c);
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z), cyl = (a, b, h, n, x = 0, y = 0, z = 0) => new THREE.CylinderGeometry(a, b, h, n).translate(x, y, z);
@@ -98,20 +98,20 @@ export class Streets {
       const deg = n => city.nodes[n].e.length, P = (s, o) => { const p = city.at(e, s); return { x: p.x - p.dz * o, z: p.z + p.dx * o, a: Math.atan2(p.dx, -p.dz), dx: p.dx, dz: p.dz }; };
       for (let s = 14 + rnd(e.id) * 8, k = 0; s < e.len - 9; s += 27, k++) { const q = k % 2 ? 1 : -1, p = P(s, q * (e.w / 2 + .75)); if (city.free(p.x, p.z, .5)) put(p.x, p.z, 'lamps', [p.x, p.z]); }
       if (e.w >= 7 && e.w < 14 && e.len > 45) for (const q of e.w >= 10 ? [-1, 1] : [rnd(e.id + 5) < .5 ? -1 : 1]) for (let s = 15; s < e.len - 15; s += 5.9) if (rnd(e.id * 3 + s * q) < .42) { const p = P(s, q * (e.w / 2 + .35)); if (city.free(p.x, p.z, -.8) && !(city.clear && Math.hypot(p.x - city.clear[0], p.z - city.clear[1]) < 28)) put(p.x, p.z, 'cars', [p.x, p.z, p.a + (q < 0 && !e.one ? Math.PI : 0), rnd(e.id + s)]); }
-      if (e.len > 60 && rnd(e.id * 7 + 2) < .4) { const s = e.len * (.4 + rnd(e.id + 9) * .2), p = P(s, e.w / 2 + 1.45); if (city.free(p.x, p.z, 1.2)) put(p.x, p.z, 'gags', [p.x, p.z, p.dx, p.dz, this.poteau(e.id)]); }
+      for (const q of e.one ? [1] : [1, -1]) for (let s = 19 + rnd(e.id * 5 + q) * 14, k = 0; s < e.len - 19; s += 48 + rnd(e.id + s) * 26, k++) if (rnd(e.id * 7 + k * 3.1 + q * 2) < .72) { const p = P(s, q * (e.w / 2 + 1.45)); if (city.free(p.x, p.z, 1.2)) put(p.x, p.z, 'gags', [p.x, p.z, p.dx * q, p.dz * q, this.poteau(e.id + k * .37 + (q < 0 ? .19 : 0))]); }
       if (e.w >= 12) for (let s = 40 + rnd(e.id) * 30; s < e.len - 25; s += 120) { const p = P(s, e.w / 2 + 2.6); if (city.free(p.x, p.z, 1.2)) put(p.x, p.z, 'col', [p.x, p.z]); }
       for (const [n, s] of [[e.a, Math.min(6.5, e.len / 3)], [e.b, Math.max(e.len - 6.5, e.len * 2 / 3)]]) if (deg(n) > 2) {
         const wide = Math.max(...city.nodes[n].e.filter(f => f !== e).map(f => f.w)) / 2 + 1.6, S = n === e.a ? Math.min(wide + .8, e.len * .45) : Math.max(e.len - wide - .8, e.len * .55), p = P(S, (n === e.a ? -1 : 1) * (e.w / 2 + 1.1)); if (e.name && e.len > 24 && city.free(p.x, p.z, .4)) put(p.x, p.z, 'signs', [p.x, p.z, p.dx, p.dz, e.name]);
-        if (e.w >= 9 && e.len > 40 && (n === e.b || !e.one) && city.nodes[n].e.filter(f => f.w >= 8).length > 2) { const f = P(n === e.a ? wide + 3 : e.len - wide - 3, (n === e.a ? -1 : 1) * (e.w / 2 + .7)); if (city.free(f.x, f.z, .4)) { put(f.x, f.z, 'lights', [f.x, f.z, f.a + (n === e.a ? Math.PI : 0), this.phase(e)]); (e.stop ||= {})[n] = true; } }
+        if (e.w >= 7 && e.len > 40 && (n === e.b || !e.one) && city.nodes[n].e.filter(f => f.w >= 7).length > 2) { const f = P(n === e.a ? wide + 3 : e.len - wide - 3, (n === e.a ? -1 : 1) * (e.w / 2 + .7)); if (city.free(f.x, f.z, .4)) { const id = e.id * 2 + (n === e.a ? 1 : 0), l = [f.x, f.z, f.a + (n === e.a ? Math.PI : 0), id, FEUX[Math.floor(rnd(id * 3 + 8) * FEUX.length)][0]]; put(f.x, f.z, 'lights', l); (e.stop ||= {})[n] = l; } }
       }
     }
     const L = o => new THREE.MeshLambertMaterial(o); this.m = { solid: L({ vertexColors: true }), glow: new THREE.MeshBasicMaterial({ vertexColors: true }), paint: paintMat(), fix: fixMat(), lamp: new THREE.MeshBasicMaterial({ color: 0xf3efdf }), on: new THREE.MeshBasicMaterial({ vertexColors: true }) }; this.glass = [C(0x9fb6c4), C(0xffd98f)];
-    this.g = { lamp: merge([[cyl(.05, .09, 3.7, 7, 0, 1.85, 0), 0x25362f], [cyl(.14, .19, .5, 8, 0, .25, 0), 0x25362f], [cyl(.2, .03, .1, 8, 0, 4.28, 0), 0x25362f], [cyl(.03, .16, .14, 8, 0, 3.72, 0), 0x25362f]]), bulb: cyl(.19, .12, .46, 8, 0, 4.0, 0), light: merge([[cyl(.05, .06, 3.1, 6, 0, 1.55, 0), 0x3a4148], [box(.3, .92, .22, 0, 2.95, 0), 0x16191d]]), col: merge([[cyl(.62, .68, .5, 14, 0, .25, 0), 0x1f4a38], [cyl(.56, .56, 2.5, 14, 0, 1.75, 0), 0xe9dfc6], [box(.78, 1.7, .06, 0, 1.75, .55), 0xc4472f], [box(.78, 1.7, .06, 0, 1.75, -.55), 0x2f6b8f], [cyl(.8, .66, .22, 14, 0, 3.1, 0), 0x1f4a38], [new THREE.SphereGeometry(.6, 14, 6, 0, 7, 0, 1.6).translate(0, 3.2, 0), 0x2b5c47], [new THREE.ConeGeometry(.1, .5, 6).translate(0, 4.0, 0), 0x1f4a38]]),
+    this.g = { lamp: merge([[cyl(.05, .09, 3.7, 7, 0, 1.85, 0), 0x25362f], [cyl(.14, .19, .5, 8, 0, .25, 0), 0x25362f], [cyl(.2, .03, .1, 8, 0, 4.28, 0), 0x25362f], [cyl(.03, .16, .14, 8, 0, 3.72, 0), 0x25362f]]), bulb: cyl(.19, .12, .46, 8, 0, 4.0, 0), light: merge([[cyl(.06, .08, 2.7, 7, 0, 1.35, 0), 0x3a4148], [box(.74, 1.94, .04, 0, 3.5, -.02), 0xf4f1e6], [box(.62, 1.82, .26, 0, 3.5, 0), 0x16191d], ...[4.07, 3.5, 2.93].map(y => [box(.5, .05, .2, 0, y + .25, .22), 0x16191d])]), col: merge([[cyl(.62, .68, .5, 14, 0, .25, 0), 0x1f4a38], [cyl(.56, .56, 2.5, 14, 0, 1.75, 0), 0xe9dfc6], [box(.78, 1.7, .06, 0, 1.75, .55), 0xc4472f], [box(.78, 1.7, .06, 0, 1.75, -.55), 0x2f6b8f], [cyl(.8, .66, .22, 14, 0, 3.1, 0), 0x1f4a38], [new THREE.SphereGeometry(.6, 14, 6, 0, 7, 0, 1.6).translate(0, 3.2, 0), 0x2b5c47], [new THREE.ConeGeometry(.1, .5, 6).translate(0, 4.0, 0), 0x1f4a38]]),
       metro: merge([[box(.12, 1.05, 4.4, -1.35, .52, 0), 0x2f6b4c], [box(.12, 1.05, 4.4, 1.35, .52, 0), 0x2f6b4c], [box(2.8, 1.05, .12, 0, .52, 2.2), 0x2f6b4c], [box(2.55, .04, 4.2, 0, .03, 0), 0x1a1d21], [cyl(.06, .09, 3.4, 7, -1.35, 1.7, -2.2), 0x2f6b4c], [cyl(.06, .09, 3.4, 7, 1.35, 1.7, -2.2), 0x2f6b4c]]), bus: merge([[box(3.4, .1, 1.35, 0, 2.5, 0), 0x35403c], [box(.08, 2.5, .08, -1.6, 1.25, .55), 0x35403c], [box(.08, 2.5, .08, 1.6, 1.25, .55), 0x35403c], [box(3.1, 1.6, .04, 0, 1.45, .6), 0x9fc0c8], [box(2.2, .08, .4, 0, .5, .35), 0x7a5b3a], [box(.06, 2, 1.1, -1.62, 1.35, 0), 0x2f7d8a]]) };
     this.cars = ['berline', 'citadine', 'break', 'camionnette'].map(n => carParts(n)); this.time = 0; this.night = false;
   }
   poteau(id) {                           // un à quatre panneaux absurdes sur le même poteau
-    const h = rnd(id * 13 + 5), N = ABSURDES.length - MYSTERES, one = k => Math.floor(rnd(id * 17 + k * 29) * N); if (rnd(id * 7 + 2) < .03) return [N + Math.floor(rnd(id * 19 + 1) * MYSTERES)]; if (h < .34) return [one(0)]; if (h < .76) return GROUPES[Math.floor(rnd(id * 11 + 3) * GROUPES.length)]; return [...new Set(Array.from({ length: h < .84 ? 2 : h < .92 ? 3 : 4 }, (_, k) => one(k)))];
+    const h = rnd(id * 13 + 5), N = ABSURDES.length - MYSTERES, one = k => Math.floor(rnd(id * 17 + k * 29) * N); if (rnd(id * 7 + 2) < .012) return [N + Math.floor(rnd(id * 19 + 1) * MYSTERES)]; if (h < .34) return [one(0)]; if (h < .76) return GROUPES[Math.floor(rnd(id * 11 + 3) * GROUPES.length)]; return [...new Set(Array.from({ length: h < .84 ? 2 : h < .92 ? 3 : 4 }, (_, k) => one(k)))];
   }
   // Panneaux de direction : pour chaque lieu, le plus court chemin depuis tous les carrefours, sens uniques compris.
   directions(put) {
@@ -132,8 +132,25 @@ export class Streets {
     }
     this.dirs = done.length;
   }
-  phase(e) { const a = e.p[0], b = e.p[e.p.length - 1]; return Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]) ? 0 : 1; }
-  red(e, n) { return !!(e.stop && e.stop[n]) && Math.floor(this.time / 8) % 2 !== this.phase(e); }
+  // Couleurs allumées d'un feu : 1 rouge, 2 orange, 4 vert. Jamais plus de 3 changements par seconde (yeux sensibles).
+  feu(l, t = this.time) {
+    const [x, z, , id, kind] = l, r = (step, k = 0) => rnd(Math.floor(t / step) * 1.37 + id * 7.1 + k), u = (t + id * 3.7) % 12;
+    switch (kind) {
+      case 'hasard': return [1, 2, 4][Math.floor(r(1.7) * 3)];
+      case 'disco': return u < 7 ? 1 + Math.floor(r(.5) * 7) : 4;
+      case 'tout': return u < 9 ? 7 : 0;
+      case 'indecis': return u < 6 ? (Math.floor(u / .8) % 2 ? 1 : 4) : u < 9 ? 2 : 5;
+      case 'envers': return u < 1 ? 4 : u < 6 ? 2 : u < 7 ? 1 : 6;
+      case 'timide': { const q = Math.hypot(x - this.px, z - this.pz); return q < 26 ? 1 : q < 33 ? 2 : 4; }
+      case 'boudeur': return (l.calm || 0) > t ? 4 : 1;
+      default: return u < 5.5 ? 4 : u < 7 ? 2 : 1;
+    }
+  }
+  red(e, n) { const l = e.stop && e.stop[n]; return !!l && this.feu(l) === 1 && (this.time + l[3]) % 11 < 6; }      // les autres voitures perdent patience au bout de 6 s
+  honk(x, z) { let n = 0; for (const b of this.b.values()) for (const l of b.lights) if (l[4] === 'boudeur' && !((l.calm || 0) > this.time) && Math.hypot(l[0] - x, l[1] - z) < 45) { l.calm = this.time + 8; n++; } return n; }
+  croise(x, z) {                         // le feu que le taxi vient de passer, une fois toutes les 25 s au plus
+    for (const k of this.on.keys()) for (const l of this.b.get(k)?.lights || []) if (Math.hypot(l[0] - x, l[1] - z) < 9 && !(l.vu > this.time)) { l.vu = this.time + 25; return l; } return null;
+  }
   atlas(rows, W, H, draw, full, cols = 4) {               // rows : nombre ; renvoie {tex, uv(i)}
     const k = this.small ? full ? .75 : .5 : 1, R = Math.max(1, Math.ceil(rows / cols)), c = document.createElement('canvas'); c.width = cols * W * k; c.height = R * H * k; const g = c.getContext('2d'); g.scale(k, k); g.textAlign = 'center'; g.textBaseline = 'middle'; for (let i = 0; i < rows; i++) { g.save(); g.translate((i % cols) * W, Math.floor(i / cols) * H); g.beginPath(); g.rect(0, 0, W, H); g.clip(); draw(g, i); g.restore(); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return { tex: t, uv: i => { const x = (i % cols) / cols, y = 1 - Math.floor(i / cols) / R, e = .002; return [x + e, y - 1 / R + e / R, x + 1 / cols - e, y - e / R]; } };
@@ -196,7 +213,7 @@ export class Streets {
     inst(this.g.metro, this.m.solid, metro.filter(v => this.city.free(v[0], v[1], 1.6)), ([x, z, , a], m) => { wall(x, z, -a, 2.8, 4.4); return m.makeRotationY(a).setPosition(x, 0, z); }); const lamps = this.small ? (B.lamps || []).filter((_, i) => i % 2) : B.lamps; inst(this.g.lamp, this.m.solid, lamps, ([x, z], m) => m.makeTranslation(x, 0, z)); inst(this.g.bulb, this.m.lamp, lamps, ([x, z], m) => m.makeTranslation(x, 0, z)); inst(this.g.col, this.m.solid, B.col, ([x, z], m) => { wall(x, z, 0, 1.1, 1.1); return m.makeTranslation(x, 0, z); });
     inst(this.g.bus, this.m.solid, (B.bus || []).filter(([x, z]) => this.city.free(x, z, 1)), ([x, z], m) => { const n = this.city.nearest(x, z, 1), p = n && this.city.at(n.e, n.s); let a = 0; if (p) a = Math.atan2(x - p.x, z - p.z); return m.makeRotationY(a).setPosition(x, 0, z); });
     // feux : une couleur par direction, changée dans update
-    inst(this.g.light, this.m.solid, B.lights, ([x, z, a], m) => m.makeRotationY(-a).setPosition(x, 0, z)); if (B.lights) { const p = [], c = [], bulb = new THREE.CircleGeometry(.1, 9).toNonIndexed(); G.userData.sig = []; for (const [x, z, a, ph] of B.lights) for (const [y, on] of [[3.22, 'r'], [2.68, 'g']]) { const g = bulb.clone().translate(0, y, .125).rotateY(-a).translate(x, 0, z), q = g.attributes.position; G.userData.sig.push([c.length / 3, q.count, ph, on]); p.push(...q.array); for (let i = 0; i < q.count; i++) c.push(.1, .1, .1); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); G.userData.bulbs = new THREE.Mesh(g, this.m.on); G.add(G.userData.bulbs); }
+    inst(this.g.light, this.m.solid, B.lights, ([x, z, a], m) => m.makeRotationY(-a).setPosition(x, 0, z)); if (B.lights) { const p = [], c = [], bulb = new THREE.CircleGeometry(.22, 14).toNonIndexed(); G.userData.sig = []; for (const l of B.lights) for (const [y, on] of [[4.07, 1], [3.5, 2], [2.93, 4]]) { const [x, z, a] = l; const g = bulb.clone().translate(0, y, .14).rotateY(-a).translate(x, 0, z), q = g.attributes.position; G.userData.sig.push([c.length / 3, q.count, l, on, -1]); p.push(...q.array); for (let i = 0; i < q.count; i++) c.push(.1, .1, .1); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); G.userData.bulbs = new THREE.Mesh(g, this.m.on); G.add(G.userData.bulbs); }
     // voitures garées
     const parked = this.small ? (B.cars || []).filter((_, i) => i % 2) : B.cars || []; this.cars.forEach((c, j) => { const l = parked.filter(v => Math.floor(v[3] * 9.99) % 5 === (j === 1 ? 1 : j === 0 ? 0 : j) || (j === 1 && Math.floor(v[3] * 9.99) % 5 === 4)), f = ([x, z, a], m) => m.makeRotationY(-a).setPosition(x, 0, z), P = [0xf4f4f2, 0x23262b, 0x8d949c, 0x9b2d2d, 0x2d4f86, 0x5a6b58, 0xc7b89a, 0xd8dde2]; l.forEach(([x, z, a]) => wall(x, z, a, c.t.W, c.t.L)); inst(c.paint, this.m.paint, l, f, v => C(P[Math.floor(v[3] * 80) % 8])); inst(c.fix, this.m.fix, l, f); });
     this.solid.add(k); const [tx, tz] = k.split(',').map(Number); G.userData.x = (tx + .5) * this.city.T; G.userData.z = (tz + .5) * this.city.T; this.scene.add(G); return G;
@@ -209,7 +226,8 @@ export class Streets {
     const C = this.city, walled = (i, j) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (!C.tiles.has((i + a) + ',' + (j + b)) && ((!a && !b) || D(i + a, j + b) < C.radius + 150)) return false; return true; };      // les murs d'abord : les panneaux s'écartent des façades
     for (let i = cx - c; i <= cx + c; i++) for (let j = cz - c; j <= cz + c; j++) { const k = i + ',' + j; if (!this.on.has(k) && D(i, j) < this.radius && (this.d.shops[k] || this.b.has(k)) && walled(i, j)) todo.push([D(i, j), k]); } todo.sort((a, b) => a[0] - b[0]); for (const [, k] of todo.slice(0, max)) { this.on.set(k, this.build(k)); this.last = -1; }
     for (const [k, G] of this.on) if (D(G.userData.x / T - .5, G.userData.z / T - .5) > this.radius + 90) this.clear(k);
-    const ph = Math.floor(this.time / 8) % 2; if (ph !== this.last) { this.last = ph; for (const G of this.on.values()) if (G.userData.bulbs) { const a = G.userData.bulbs.geometry.attributes.color; for (const [s, n, p, on] of G.userData.sig) { const go = p === ph, lit = on === 'g' ? go : !go; for (let i = s; i < s + n; i++) lit ? a.setXYZ(i, on === 'g' ? .15 : 1, on === 'g' ? 1 : .12, on === 'g' ? .45 : .08) : a.setXYZ(i, .09, .09, .09); } a.needsUpdate = true; } }
+    this.px = x; this.pz = z; const LIT = { 1: [1, .1, .07], 2: [1, .6, .05], 4: [.12, 1, .4] }, OFF = { 1: [.17, .05, .05], 2: [.17, .11, .04], 4: [.04, .15, .08] };
+    for (const G of this.on.values()) if (G.userData.bulbs) { const a = G.userData.bulbs.geometry.attributes.color; let ch = false; for (const g of G.userData.sig) { const [s, n, l, on] = g, lit = this.feu(l) & on ? 1 : 0; if (lit === g[4]) continue; g[4] = lit; ch = true; const c = (lit ? LIT : OFF)[on]; for (let i = s; i < s + n; i++) a.setXYZ(i, ...c); } if (ch) a.needsUpdate = true; }
     return Math.max(0, todo.length - max);
   }
 }

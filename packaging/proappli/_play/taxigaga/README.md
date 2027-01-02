@@ -3,7 +3,7 @@
 Jeu de taxi en 3D dans le centre de Paris, pour ordinateur et téléphone. Aucune compilation, aucun service extérieur.
 
 - `index.html`, `jeu.js` : écrans, conduite, sauts, clients, trafic, sons.
-- `monde.js` : ville, monuments, remparts, itinéraires (A*). `details.js` : voitures, passants, boutiques, plaques de rue, métro, feux.
+- `monde.js` : ville, monuments, remparts, itinéraires (A*). `details.js` : voitures, passants, boutiques, plaques de rue, métro, feux tricolores fantaisistes (`FEUX` dans `lieux.js`).
 - `folies.js` : tremplins, camions porte-voitures vides à sauter, objets à renverser, barrages en bois, radars (applaudis par les passants), explosions, police et barrages, manifestants, chiens, vélos, trottinettes, défis, klaxon et pouvoirs des taxis.
 - `musique.js` : deux morceaux par chauffeur (`musiques/`, licence Pixabay, fichiers hors du dépôt), et trois musiques originales jouées en direct.
 - `taxis.js` : les six taxis, inspirés de voitures connues, sans logo ni modèle repris.

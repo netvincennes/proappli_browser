@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Taxi Gaga : conduite, clients, trafic, sons et écrans. Jeu original de ProAppli ; three.js (MIT) et OpenStreetMap (ODbL).
 import * as THREE from './lib/three.module.min.js';
-import { Paris } from './monde.js?v=1.8.1';
-import { Streets, Walkers, carParts, paintMat, fixMat, person } from './details.js?v=1.8.1';
-import { DITS, QUARTIERS, addPlaces } from './lieux.js?v=1.8.1';
-import { Folies } from './folies.js?v=1.8.1';
-import { taxi } from './taxis.js?v=1.8.1';
-import { Platine, TITRES } from './musique.js?v=1.8.1';
-import { DRIVERS, GRIP, chauffeur, sit, pose, drop as forget } from './chauffeurs.js?v=1.8.1';
+import { Paris } from './monde.js?v=1.9.0';
+import { Streets, Walkers, carParts, paintMat, fixMat, person } from './details.js?v=1.9.0';
+import { DITS, FEUX, QUARTIERS, addPlaces } from './lieux.js?v=1.9.0';
+import { Folies } from './folies.js?v=1.9.0';
+import { taxi } from './taxis.js?v=1.9.0';
+import { Platine, TITRES } from './musique.js?v=1.9.0';
+import { DRIVERS, GRIP, chauffeur, sit, pose, drop as forget } from './chauffeurs.js?v=1.9.0';
 
 const $ = id => document.getElementById(id), FR = (navigator.language || 'fr').toLowerCase().startsWith('fr'), T = (f, e) => FR ? f : e;
 const pick = a => a[Math.floor(Math.random() * a.length)], clamp = (v, a, b) => Math.max(a, Math.min(b, v)), money = n => Math.round(n).toLocaleString(FR ? 'fr-FR' : 'en-GB') + ' €';
@@ -91,8 +91,9 @@ const hz = m => 440 * 2 ** ((m - 69) / 12); let mix = null;
 function tempo() { if (mix) mix.play(save.son && save.musique && (state === 'jeu' || state === 'menu') && !document.hidden, state === 'jeu' && !!folies && folies.chase > 0); }
 const jingle = l => { if (A.ctx) l.forEach((n, i) => note(hz(n), A.ctx.currentTime + i * .09, .3, .35, 'square')); };
 function bang(v) { if (!A.ctx) return; const c = A.ctx, s = c.createBufferSource(), g = c.createGain(), f = c.createBiquadFilter(); s.buffer = A.noise; f.type = 'lowpass'; f.frequency.value = 700; g.gain.setValueAtTime(v, c.currentTime); g.gain.exponentialRampToValueAtTime(.001, c.currentTime + .3); s.connect(f); f.connect(g); g.connect(A.out); s.start(0, Math.random() * .5, .32); }
+let feuAt = 0;                           // pas de remarque sur un feu avant cet instant
 // klaxon : enregistrement sons/klaxon ; s'il manque, accord de trompe doublé à l'octave grave, poussé dans un compresseur ; la musique baisse pendant le coup
-async function hornFile() { for (const x of ['ogg', 'mp3']) try { const r = await fetch('sons/klaxon.' + x + '?v=1.8.1'); if (!r.ok) continue; A.tut = await A.ctx.decodeAudioData(await r.arrayBuffer()); return; } catch { /* format suivant */ } }
+async function hornFile() { for (const x of ['ogg', 'mp3']) try { const r = await fetch('sons/klaxon.' + x + '?v=1.9.0'); if (!r.ok) continue; A.tut = await A.ctx.decodeAudioData(await r.arrayBuffer()); return; } catch { /* format suivant */ } }
 const ICON = { gaga: '🚀', puce: '🦘', boulange: '🥐', fusee: '🔥', girafe: '💥', soucoupe: '👻' };      // dessin du bouton de pouvoir
 function horn() {
   if (A.ctx && save.son) {
@@ -100,7 +101,7 @@ function horn() {
     const sam = save.driver === 'samira', d = A.tut ? A.tut.duration : sam ? 1 : .75; if (A.tut) { if (A.src) A.src.stop(); const s = A.src = c.createBufferSource(); s.buffer = A.tut; s.connect(A.horn); s.start(t); } else for (const f of sam ? [440, 554, 659] : def.id === 'soucoupe' ? [880, 1245] : [392, 494]) { note(f, t, d, .5, 'sawtooth', A.horn); note(f / 2, t, d, .4, 'square', A.horn); note(f * 1.006, t, d, .3, 'sawtooth', A.horn); }
     if (save.musique) { const g = A.mus.gain; g.cancelScheduledValues(t); g.setValueAtTime(.06, t); g.setTargetAtTime(.24, t + d, .15); }
   }
-  if (folies && state === 'jeu') { folies.event('honk'); folies.honk(); if (walkers) walkers.honk(P); } for (const t of traffic) if (Math.hypot(t.x - P.x, t.z - P.z) < 45) t.flee = 2.5;
+  if (folies && state === 'jeu') { folies.event('honk'); folies.honk(); if (streets && streets.honk(P.x, P.z)) talk(T('Ah, le feu ne boude plus !', 'There, the light stopped sulking!')); if (walkers) walkers.honk(P); } for (const t of traffic) if (Math.hypot(t.x - P.x, t.z - P.z) < 45) t.flee = 2.5;
 }
 function volumes() { if (A.ctx) { A.mus.gain.cancelScheduledValues(0); A.out.gain.value = save.son ? .5 : 0; A.mus.gain.value = save.musique ? .24 : 0; } }
 
@@ -293,7 +294,7 @@ function loop(now) {
   if (state === 'jeu' || state === 'fin') { acc += dt; while (acc >= 1 / 120) { drive(1 / 120); acc -= 1 / 120; } cars(dt); if (state === 'jeu') tick(dt); car.position.set(P.x, P.y, P.z); car.rotation.set(P.tilt || 0, -P.a - P.spin2, 0, 'YXZ'); camera(dt); folies.update(dt, save.q === 'leger'); if (frame % 6 === 0) near = city.nearest(P.x, P.z, 1); if (frame % 3 === 0 && state !== 'fin') { minimap(); hud(); }
     if (state === 'jeu') { slow = dt > .045 ? slow + 1 : Math.max(0, slow - 1); if (slow > 150 && save.q !== 'leger') { save.q = save.q === 'beau' ? 'normal' : 'leger'; slow = 0; size(); sky(); shout(T('Graphismes allégés', 'Lighter graphics'), 900); } } }
   else if (state === 'menu' && stand) { const t = now / 1000, a = stand.a + Math.sin(t * .25) * .22, wide = innerWidth > 900; pose(stand.g, save.driver, t); cam.position.set(P.x - Math.sin(a) * 6.6, 1.75, P.z + Math.cos(a) * 6.6); cam.lookAt(P.x, 1.75, P.z); if (cam.fov !== 50) { cam.fov = 50; cam.updateProjectionMatrix(); } if (wide) cam.setViewOffset(innerWidth, innerHeight, -innerWidth * .23, 0, innerWidth, innerHeight); else cam.clearViewOffset(); }
-  if (city && state !== 'charge' && streets) { streets.update(P.x, P.z, state === 'pause' || state === 'plan' ? 0 : dt, 1); if (state !== 'pause' && state !== 'plan') walkers.update(dt, P, save.sky === 'pluie'); }
+  if (city && state !== 'charge' && streets) { streets.update(P.x, P.z, state === 'pause' || state === 'plan' ? 0 : dt, 1); if (state === 'jeu' && clock0 > feuAt) { const l = streets.croise(P.x, P.z); if (l) { feuAt = clock0 + 14; talk(pick(FEUX.filter(f => f[0] === l[4]))[1]); } } if (state !== 'pause' && state !== 'plan') walkers.update(dt, P, save.sky === 'pluie'); }
   if (state === 'pause' || state === 'plan') input(); city.update(P.x, P.z, 1); if (rain) { rain.position.set(cam.position.x, -((now / 28) % 25) + cam.position.y - 8, cam.position.z); } sun.target.position.set(0, 0, 0); renderer.render(scene, cam);
 }
 function place(x, z) { const n = city.nearest(x, z, 6), p = city.at(n.e, clamp(n.s, 8, Math.max(8, n.e.len - 8))), o = n.e.one ? 0 : n.e.w / 4; Object.assign(P, { x: p.x - p.dz * o, z: p.z + p.dx * o, a: Math.atan2(p.dx, -p.dz), vx: 0, vz: 0, st: 0, f: 0, l: 0, ca: undefined, y: 0, vy: 0, air: 0, spin2: 0, gy: 0, lift: 0, cy: 0, from: null, tilt: 0 }); }
