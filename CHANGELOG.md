@@ -2,6 +2,10 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.10.15-beta — 2027-01-02
+
+- **Importer une clé Nostr (important) :** la clé importée crée maintenant un nouveau compte. Avant, elle remplaçait la clé du compte sélectionné. Un compte déjà présent n'est pas créé en double, et si une clé est remplacée, une copie chiffrée de l'ancienne est gardée.
+
 ## 0.10.14-beta — 2027-01-02
 
 - **Avatars plus visibles :** vos profils ont leur visage dans « Mes adresses » (page Contacts), et les avatars sont deux fois plus grands dans Contacts et Zaps. Si une photo publiée n'existe plus, le visage calculé la remplace au lieu d'un cadre vide.
