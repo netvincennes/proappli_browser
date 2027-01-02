@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 0.10.14-beta — 2027-01-02
+
+- **Avatars plus visibles :** vos profils ont leur visage dans « Mes adresses » (page Contacts), et les avatars sont deux fois plus grands dans Contacts et Zaps. Si une photo publiée n'existe plus, le visage calculé la remplace au lieu d'un cadre vide.
+- **Taxi Gaga 1.9.1** (déjà en ligne) : camions-tremplins, panneaux absurdes, feux fantaisistes, manifestants qui barrent la rue.
+
 ## 0.10.13-beta — 2027-01-02
 
 - **Lunettes des avatars redessinées :** verres transparents, formes bien distinctes et montures de sept couleurs. Avant, la couleur des montures ne se voyait pas : elles paraissaient toutes noires. Le reste du visage ne change pas ; les profils existants sont redessinés au démarrage.
