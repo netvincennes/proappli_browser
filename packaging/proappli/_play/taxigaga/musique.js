@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Taxi Gaga : trois musiques originales, jouées en direct par le navigateur (aucun fichier son).
+// Taxi Gaga : les musiques de chaque chauffeur (fichiers du dossier musiques/, licence Pixabay, voir musiques/LISEZMOI.md),
+// et trois musiques originales jouées en direct, qui servent aussi de secours quand un fichier manque.
 // Une mesure = 16 pas. Mélodie en notes MIDI (8 par mesure, 0 = silence) ; elle accélère quand la police arrive.
 const m = [0, 3, 7], M = [0, 4, 7], hz = n => 440 * 2 ** ((n - 69) / 12);
 export const TITRES = [
@@ -33,4 +34,24 @@ export class Musique {
     if (x(T.comp)) for (const n of q) this.voice(hz(root + 12 + n), t, s * (T.arp ? 1.5 : 1.2), .13, 'sawtooth', T.boogie ? 2600 : 1900); if (T.arp) this.voice(hz(root + 24 + [...q, 12][this.i % 4]), t, s * .9, .09, 'square', 3200);
     if (k % 2 === 0 && (T.boogie || bar % 32 < 24 || k < 8)) { const n = T.mel[bar % T.mel.length][k / 2]; if (n) { const d = s * 2.1, f = hz(n); if (T.lead === 'accordeon') { this.voice(f, t, d, .17, 'square', 3200, -7); this.voice(f, t, d, .17, 'sawtooth', 3600, 8); if (bar % 16 > 7) this.voice(f / 2, t, d, .1, 'square', 2200); } else if (T.lead === 'synthe') { this.voice(f, t, d * 1.2, .16, 'sawtooth', 5200, -11); this.voice(f, t, d * 1.2, .16, 'sawtooth', 5200, 11); } else { this.voice(f, t, d, .2, 'sawtooth', 4200, 0); this.voice(f * 1.5, t, d, .08, 'square', 2600, 5); } } }
   }
+}
+
+// Deux morceaux par chauffeur : [fichier, titre, auteur].
+export const PISTES = {
+  malik: [['malik-1', '80s Vice Synthwave', 'Osynthw'], ['malik-2', 'Cyberpunk', 'AlexGuz']],
+  linh: [['linh-1', 'Byte Blast', 'ZTMusic'], ['linh-2', 'Against Villainous Robot', '']],
+  gerard: [['gerard-1', 'Surf Rock Summer', 'BFCMUSIC'], ['gerard-2', 'Surf Rock', 'Abydos_Music']],
+  samira: [['samira-1', 'Verona Soprano', 'JuliusH'], ['samira-2', 'Cherubino, Noces de Figaro', 'Anneliese Von Koenig']],
+  josette: [['josette-1', 'Rock And Roll', 'bearstockmusic'], ['josette-2', 'Hard Rock Drive', 'bearstockmusic']] };
+export class Platine extends Musique {
+  constructor(ctx, out, noise) {
+    super(ctx, out, noise); const a = this.a = new Audio(), g = ctx.createGain(); g.gain.value = 1.5; a.preload = 'auto'; ctx.createMediaElementSource(a).connect(g); g.connect(out); this.disc = null; this.bad = false; this.ext = a.canPlayType('audio/ogg; codecs=opus') ? '.ogg' : '.mp3';
+    a.addEventListener('ended', () => { if (this.list) this.load(this.list[(this.list.indexOf(this.disc) + 1) % this.list.length]); }); a.addEventListener('error', () => { this.bad = true; });
+  }
+  load(p) { this.disc = p; this.bad = false; this.a.src = 'musiques/' + p[0] + this.ext + '?v=1.5.0'; }
+  choose(titre, driver) {                 // musique du chauffeur, sauf si un morceau précis est demandé
+    if (TITRES.some(t => t.id === titre)) { this.disc = this.list = null; this.a.pause(); return this.set(titre).nom; }
+    const l = PISTES[driver]; if (this.list !== l) { this.list = l; this.load(l[Math.floor(Math.random() * l.length)]); } return this.disc[1] + (this.disc[2] && ' – ' + this.disc[2]);
+  }
+  play(on, hot) { const a = this.a; if (!this.disc || this.bad) return super.play(on, hot); this.next = this.c.currentTime + .06; a.playbackRate = hot ? 1.08 : 1; if (on && a.paused) a.play().catch(() => {}); else if (!on && !a.paused) a.pause(); }
 }
